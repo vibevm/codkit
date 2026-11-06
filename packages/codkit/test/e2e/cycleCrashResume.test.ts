@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CYCLE_TEST_CRASH_ENV, CYCLE_TEST_CRASH_EXIT_CODE, type CycleTestCrashCheckpoint } from '../../src/lib/cycleTestCrash.ts';
 import { CYCLE_STATE_PATH } from '../../src/lib/cycleState.ts';
 import { stabilizeDocumentSchema } from '../../src/lib/cycleStabilizeReport.ts';
+import { fixtureCommit } from '../fixtures/makeUpstream.ts';
 import {
 	CODKIT_E2E_TEST_BUILD,
 	CODKIT_E2E_TIMEOUT_MS,
@@ -66,8 +67,9 @@ describe('cycle hard-crash resume matrix', () => {
 			prepare(fixture);
 			const migration = fixture.json(['config', 'migrate', '--write'], testEnv(fixture));
 			expect(migration.run.status, migration.run.stderr).toBe(0);
-			expect(fixture.patchGit(['add', 'codkit.json']).status).toBe(0);
-			expect(fixture.patchGit(['commit', '-m', 'fixture: migrate config']).status).toBe(0);
+			// The commit carries the fixture identity: git here reads no global
+			// configuration, so a host without a resolvable name has none to lend.
+			fixtureCommit(fixture.patchesDir, 'fixture: migrate config', '2026-01-03T00:00:00Z');
 			const target = kind === 'tag' ? fixture.upstream.t2.tag : fixture.upstream.t2.sha;
 			const crashed = fixture.run(['cycle', 'start', target, '--ci'], testEnv(fixture, { [CYCLE_TEST_CRASH_ENV]: 'init-state-written' }));
 			expect(crashed.status, crashed.stderr).toBe(CYCLE_TEST_CRASH_EXIT_CODE);

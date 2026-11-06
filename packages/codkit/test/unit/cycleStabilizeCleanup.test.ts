@@ -6,8 +6,16 @@ import type { ForkDirResolution } from '../../src/lib/paths.ts';
 import { projectType as stubProjectType } from '../fixtures/stubType.ts';
 
 const mocks = vi.hoisted(() => ({
-	down: vi.fn(async (_root: string, channel: string) => Promise.reject(new Error(`cannot stop ${channel}`)))
+	down: vi.fn(async (_root: string, channel: string) => Promise.reject(new Error(`cannot stop ${channel}`))),
+	// Every pass opens with the fresh load of the development mode
+	// (PROP-009 ##PHASE-STABILIZE); the tree of this test is no repository.
+	load: vi.fn(() => ({ exitCode: 0, status: 'applied' }))
 }));
+
+vi.mock('../../src/lib/syncEngine.ts', async (importOriginal) => {
+	const original = await importOriginal<typeof import('../../src/lib/syncEngine.ts')>();
+	return { ...original, runSync: mocks.load };
+});
 
 vi.mock('../../src/lib/buildWrap.ts', () => ({
 	loadBuildWatch: () => ({ channels: [{ name: 'transpile' }, { name: 'typecheck' }] }),
@@ -42,6 +50,7 @@ describe('concrete cycle stabilization cleanup', () => {
 
 		const result = await runConcreteStabilization({ patchesDir: '/patchset', resolution, config, type: stubProjectType });
 
+		expect(mocks.load).toHaveBeenCalledWith(expect.objectContaining({ fresh: true, generatedBranch: false, inputs: 'pinned' }));
 		expect(mocks.down.mock.calls.map((call) => call[1])).toEqual(['transpile', 'typecheck']);
 		expect(result.cleanupErrors.map((error) => error.message)).toEqual(['cannot stop transpile', 'cannot stop typecheck']);
 		expect(result.errors).toEqual([]);
