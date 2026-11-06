@@ -18,12 +18,12 @@
 // A lock whose owner is still alive is the counter-proof of the lock class:
 // the same run that removes a dead owner's lock keeps a live one and says why.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BRANCH_BUILD_CRASH_ENV, BRANCH_BUILD_CRASH_EXIT_CODE } from '../../src/lib/branchBuildCrash.ts';
 import { loadConfig } from '../../src/lib/configFile.ts';
 import { treeId } from '../../src/lib/fingerprint.ts';
 import { gitLocal, runGit } from '../../src/lib/gitx.ts';
@@ -36,8 +36,9 @@ import { pendingFileName } from '../../src/lib/pendingHeader.ts';
 import { SYNC_TEST_CRASH_ENV, SYNC_TEST_CRASH_EXIT_CODE, SYNC_TRANSACTION_RELATIVE_PATH } from '../../src/lib/syncTransaction.ts';
 import { CONSUMED_REF_PREFIX } from '../../src/lib/treeCommits.ts';
 import { EXAMPLE_PART_PATH } from '../fixtures/makeUpstream.ts';
-import { CODKIT_E2E_TEST_BUILD, makeCliFixture, runCli, STUB_TYPE_ENV, TEST_BUILD_CONDITION, withStubType } from '../support/cliFixture.ts';
+import { CODKIT_E2E_TEST_BUILD, makeCliFixture, runCli, withStubType } from '../support/cliFixture.ts';
 import type { CliFixture, Envelope, Run } from '../support/cliFixture.ts';
+import { makeInputRepository } from '../support/inputRepository.ts';
 import { cleanupTempRoots, makeTempRoot } from '../support/tmp.ts';
 
 /** F: the file whose patch artifact the patchset side moves (the sync conflict). */
@@ -59,9 +60,6 @@ const IDENTITY: GitEnv = {
 	GIT_COMMITTER_EMAIL: 'human@example.invalid',
 	GIT_COMMITTER_DATE: '2026-09-06T12:00:00Z'
 };
-
-const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const launcher = join(packageRoot, 'bin', 'codkit.mjs');
 
 /** A plan row of the --json envelope. */
 type PlanRow = { action: string; class: string; path: string; reason: string };
@@ -185,72 +183,31 @@ function consumedRefs(fixture: CliFixture): readonly { ref: string; sha: string 
 }
 
 /**
- * The one crashed buildBranch of S28: a real `load --fresh` subprocess killed
- * the moment its scratch appears under `.codkit/tmp`, so the `finally` that
- * cleans the scratch and the lock release never run - the exact debris the
- * class exists for. The launcher re-execs the real CLI as its own child, so
- * the kill goes to the whole process group (detached leader), not just the
- * launcher; killing only the launcher would let the real run finish cleanly
- * and take its debris with it.
+ * The one crashed buildBranch of S28: a real `codkit ci` that dies the moment
+ * its branch build has the scratch index on disk under `.codkit/tmp`, so the
+ * `finally` that cleans the scratch and the lock release never run - the exact
+ * debris the class exists for. The history is written in one git process that
+ * leaves no file behind, so only the branch build of a generated branch whose
+ * inputs are commits keeps a scratch: the run declares one input of its own
+ * and the declaration is taken back afterwards. The seam stops the run inside
+ * that window on every host (PROP-013 ##BRANCH-BUILD-CRASH-TESTS).
  */
-async function crashDuringBranchBuild(fixture: CliFixture, key: string): Promise<void> {
+function crashDuringBranchBuild(fixture: CliFixture, key: string): void {
 	const scratch = fixture.patchesPath('.codkit/tmp');
 	rmSync(scratch, { recursive: true, force: true });
-	const env: Record<string, string> = {};
-	for (const [name, value] of Object.entries(process.env)) {
-		if (value !== undefined && name !== 'CODKIT_FORK_DIR' && name !== 'CODKIT_PATCHES_DIR') {
-			env[name] = value;
-		}
-	}
-	Object.assign(env, STUB_TYPE_ENV);
-	const child = spawn(
-		process.execPath,
-		[TEST_BUILD_CONDITION, launcher, '--patches-dir', fixture.patchesDir, '--fork-dir', fixture.treeDir, 'load', '--fresh'],
-		{
-			cwd: fixture.patchesDir,
-			env,
-			stdio: 'ignore',
-			detached: true
-		}
-	);
-	const exited = new Promise<number | null>((resolve) => {
-		child.on('exit', (code) => {
-			resolve(code);
-		});
-	});
-	const killGroup = (): void => {
-		const pid = child.pid;
-		if (pid === undefined) {
-			return;
-		}
-		try {
-			process.kill(-pid, 'SIGKILL');
-		} catch {
-			child.kill('SIGKILL');
-		}
-	};
-	const deadline = Date.now() + 60_000;
-	for (;;) {
-		if (existsSync(scratch) && readdirSync(scratch).some((name) => name === `${key}.index` || name === `${key}.blob`)) {
-			killGroup();
-			break;
-		}
-		if (Date.now() > deadline) {
-			killGroup();
-			throw new Error('the branch build never exposed its scratch; the crash window was missed');
-		}
-		blockFor(2);
-	}
-	expect(await exited).not.toBe(0);
+	const configPath = fixture.patchesPath('codkit.json');
+	const declared = readFileSync(configPath);
+	const input = makeInputRepository('gc-s28');
+	const config = JSON.parse(declared.toString('utf8')) as Record<string, unknown>;
+	writeFileSync(configPath, `${JSON.stringify({ ...config, inputs: [input.declaration()] }, null, 2)}\n`, 'utf8');
+	const crashed = fixture.run(['ci'], { [BRANCH_BUILD_CRASH_ENV]: 'scratch-written' });
+	writeFileSync(configPath, declared);
+	expect(crashed.status, `${crashed.stdout}\n${crashed.stderr}`).toBe(BRANCH_BUILD_CRASH_EXIT_CODE);
 	// A missed window must fail here, loudly, at its source: later assertions
 	// describe debris that is supposed to exist from this moment on.
-	const debris = existsSync(scratch) ? readdirSync(scratch).filter((name) => name === `${key}.index` || name === `${key}.blob`) : [];
-	expect(debris, 'the killed branch build left no scratch under .codkit/tmp').not.toHaveLength(0);
-}
-
-/** Synchronous sleep: the poller must not yield while it waits for the scratch. */
-function blockFor(milliseconds: number): void {
-	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+	expect(existsSync(scratch) ? readdirSync(scratch) : [], 'the killed branch build left no scratch under .codkit/tmp').toContain(
+		`${key}.index`
+	);
 }
 
 /** A pid that is provably gone: a child that already exited. */
@@ -328,7 +285,7 @@ describe('S28: gc removes spent state and never a transaction', () => {
 	/** Disk facts captured between the dry run and the real run: the later tests describe the dry-run world. */
 	let tmpAfterDryRun: readonly string[];
 
-	beforeAll(async () => {
+	beforeAll(() => {
 		fixture = makeCliFixture('gc-s28');
 		expect(fixture.run(['load']).status).toBe(0);
 
@@ -350,7 +307,7 @@ describe('S28: gc removes spent state and never a transaction', () => {
 
 		// The one crashed buildBranch: tmp scratch plus a dead tree lock.
 		key = treeId(fixture.treeDir);
-		await crashDuringBranchBuild(fixture, key);
+		crashDuringBranchBuild(fixture, key);
 		expect(readLock(lockPath(fixture.patchesDir, key))).not.toBeNull();
 
 		// A pending draft an unfinished marker new leaves behind (D22 keeps it).
@@ -394,7 +351,9 @@ describe('S28: gc removes spent state and never a transaction', () => {
 		// exactly the plan the dry run printed, one to one (R14).
 		plantStaleLock(fixture, key);
 		applied = fixture.json(['gc']);
-	});
+		// A dozen real CLI runs and the build of an input: well past the default
+		// hook budget on a slow host.
+	}, 120_000);
 
 	it('lists every candidate with its class, the kept ones named as kept', () => {
 		expect(dryRun.run.status, dryRun.run.stderr).toBe(0);

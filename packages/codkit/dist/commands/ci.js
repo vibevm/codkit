@@ -10,8 +10,10 @@
 //
 // The engine keeps the steps and their verdicts; this file is the flags, the
 // lock and the envelope.
+import { BRANCH_BUILD_CRASH_ENV, branchBuildCrashCheckpoint } from '../lib/branchBuildCrash.js';
 import { commandFlagValue, forkResolution, requireProjectType } from '../lib/command.js';
 import { CI_PROFILES, runCi } from '../lib/ciEngine.js';
+import { isCycleTestBuild } from '../lib/cycleTestCrash.js';
 import { treeId } from '../lib/fingerprint.js';
 import { disciplineOf } from '../lib/discipline.js';
 import { acquireLock } from '../lib/lock.js';
@@ -32,6 +34,10 @@ async function run(ctx) {
     ctx.out.info(`discipline: ${disciplineOf(config)}`);
     const profile = requireProfile(commandFlagValue(ctx.commandFlags, PROFILE));
     const passTimeoutMs = requireTimeout(commandFlagValue(ctx.commandFlags, TIMEOUT));
+    // Test-only crash injection, validated at this boundary like the sync and
+    // save replay ones: an unknown stage or a non-test runtime is a config
+    // error before the lock is taken.
+    const branchCheckpoint = branchBuildCrashCheckpoint(ctx.env[BRANCH_BUILD_CRASH_ENV], isCycleTestBuild(process.execArgv));
     // Not a reminder but the contract: nothing below ever passes netAllowed, so
     // every network subcommand is refused by gitx (PROP-011 sec. 2).
     ctx.out.info(`ci ${profile}: --ci is implied; codkit makes no network call in this run`);
@@ -49,7 +55,8 @@ async function run(ctx) {
             effectiveDiffBase: commandFlagValue(ctx.commandFlags, EFFECTIVE_DIFF),
             pinGuardBase: commandFlagValue(ctx.commandFlags, PIN_GUARD_BASE),
             verbose: ctx.flags.verbose,
-            ...(passTimeoutMs === null ? {} : { passTimeoutMs })
+            ...(passTimeoutMs === null ? {} : { passTimeoutMs }),
+            ...(branchCheckpoint === undefined ? {} : { branchCheckpoint })
         });
         ctx.out.setData({ ...dataOf(result), discipline: disciplineOf(config) });
         return result.exitCode;

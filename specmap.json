@@ -941,7 +941,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:abd434091d85bf7b3728e345c0926bbc52a3187e934f036e8ce0a89e3b6c4a8f",
+      "content_hash": "sha256:b96a1d1676ae04b655cbdac88b19e15f0dc12f2a0b6210c533a8622884d32d12",
       "doc_path": "modules/codkit/FEAT-002",
       "file": "vibevm/vibespecs/modules/codkit/FEAT-002-acceptance-scenarios.xml",
       "heading": "codkit FEAT-002: End-to-end acceptance scenarios S01–S28 (Given/When/Then)",
@@ -1472,7 +1472,7 @@
     },
     {
       "anchor": "s28",
-      "content_hash": "sha256:7146688b6517919a3d9d49e3e5da21920d251d81851550ca22eb8e6da603c13b",
+      "content_hash": "sha256:2951c81ef919287d7cb65b7e594772de1effe9c0f2f18f5dcf5eb4a850c56454",
       "doc_path": "modules/codkit/FEAT-002",
       "file": "vibevm/vibespecs/modules/codkit/FEAT-002-acceptance-scenarios.xml",
       "heading": "S28 — gc removes what is spent and never touches transactions",
@@ -1481,10 +1481,10 @@
     },
     {
       "anchor": "S28",
-      "content_hash": "sha256:001d944be876ea9a6c354354610cc3d980b4b675e9791d533371c52ea78182ae",
+      "content_hash": "sha256:8a0dbbbc2a1cc74d30236f274601a0e8197c5e83928335b4a00a3f6d7a0fb14f",
       "doc_path": "modules/codkit/FEAT-002",
       "file": "vibevm/vibespecs/modules/codkit/FEAT-002-acceptance-scenarios.xml",
-      "heading": "**Given** (campaign TREE-COMMITS-SAVE, Phase 9, decision D22; e2e `gc.test.ts`): three `save` runs with tree commits — three consumed refs; one `buildBranch` crash (a hard death of a real process in the rebuild window — the scratch `.codkit/tmp/<treeId>.index|.blob` and a tree lock with a dead pid); a `sync` crash through the seam `CODKIT_TEST_SYNC_CRASH_AT=transaction-written` — a live transaction file; a second tree, loaded and then deleted — a `.codkit/trees/` cache with a non-existent `treePath`; an unclosed `marker new` — a pending draft; a live lock of another tree whose owner is running. **When**: `codkit --json gc --dry-run`. **Then**: exit 0; the plan lists EVERY candidate with its class and action — consumed refs/tmp/the stale lock/the cache of the non-existent tree/out as remove, the transaction file, the pending draft and the lock of the living owner (with the pid and the command) as **keep**; among the removals — only the stale own lock (which the acquisition itself removes, as always). **When**: `codkit gc`. **Then**: exactly what the dry run listed is removed (the lists compared one to one, R14); the transaction and the pending draft are byte for byte (the sha256 comparison before/after is printed); the consumed refs are untouched (younger than the default window). **When**: `codkit gc --keep-consumed 1 --older-than 0`. **Then**: exactly one ref is left; the transaction is still byte for byte; only consumed refs are removed. An invalid `--keep-consumed`/`--older-than` — exit 2 before any lock. @status:impl/done",
+      "heading": "**Given** (campaign TREE-COMMITS-SAVE, Phase 9, decision D22; e2e `gc.test.ts`): three `save` runs with tree commits — three consumed refs; one `buildBranch` crash (a hard death of a real process in the rebuild window — a `codkit ci` over one declared input, stopped through the seam `CODKIT_TEST_BRANCH_BUILD_CRASH_AT=scratch-written` of PROP-013 `##BRANCH-BUILD-CRASH-TESTS` — the scratch `.codkit/tmp/<treeId>.index` and a tree lock with a dead pid); a `sync` crash through the seam `CODKIT_TEST_SYNC_CRASH_AT=transaction-written` — a live transaction file; a second tree, loaded and then deleted — a `.codkit/trees/` cache with a non-existent `treePath`; an unclosed `marker new` — a pending draft; a live lock of another tree whose owner is running. **When**: `codkit --json gc --dry-run`. **Then**: exit 0; the plan lists EVERY candidate with its class and action — consumed refs/tmp/the stale lock/the cache of the non-existent tree/out as remove, the transaction file, the pending draft and the lock of the living owner (with the pid and the command) as **keep**; among the removals — only the stale own lock (which the acquisition itself removes, as always). **When**: `codkit gc`. **Then**: exactly what the dry run listed is removed (the lists compared one to one, R14); the transaction and the pending draft are byte for byte (the sha256 comparison before/after is printed); the consumed refs are untouched (younger than the default window). **When**: `codkit gc --keep-consumed 1 --older-than 0`. **Then**: exactly one ref is left; the transaction is still byte for byte; only consumed refs are removed. An invalid `--keep-consumed`/`--older-than` — exit 2 before any lock. @status:impl/done",
       "line": 92,
       "uri": "spec://codkit/modules/codkit/FEAT-002#S28"
     },
@@ -9158,7 +9158,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:de2b7b0b5bf76ca8fc5a8db4365fb7942b38e394ea47c5381ca40c1bacb5f26d",
+      "content_hash": "sha256:f38fa608f73e371915b03aab7d4717e2695bf87bb8bedfdde409a8397ab61342",
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "codkit PROP-013: How codkit itself is tested",
@@ -9320,7 +9320,7 @@
     },
     {
       "anchor": "resumability",
-      "content_hash": "sha256:60831d9af96310e5c69b2b15c5486625d348b3bbec6f7d9899ded83e5f325d4d",
+      "content_hash": "sha256:51d572b6034fb4d7478fa7a18f3a8424d78e05a9d63d6cb6942b9c37237dd9a0",
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "5. Tests of the orchestrator's resumability",
@@ -9346,12 +9346,21 @@
       "uri": "spec://codkit/modules/codkit/PROP-013#SYNC-CRASH-TESTS"
     },
     {
+      "anchor": "BRANCH-BUILD-CRASH-TESTS",
+      "content_hash": "sha256:c5a0206166dd7d3373d0c4ab09a5cd4b8aaf693350052df8aa0a457787439b8d",
+      "doc_path": "modules/codkit/PROP-013",
+      "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
+      "heading": "The crash residue of the branch build that `codkit gc` classifies (S28, the e2e `gc.test.ts`): the env `CODKIT_TEST_BRANCH_BUILD_CRASH_AT=<stage>` (the test build only, a hard exit 86 in the style of `CODKIT_TEST_SAVE_REPLAY_CRASH_AT`), validated by `codkit ci` before it takes the tree lock and handed to every branch build of the run. Its one stage `scratch-written` fires once the branch build has its scratch index `.codkit/tmp/<treeId>.index` on disk. The history of the patch set is written in one Git process that leaves no file behind, so the only branch build with a scratch is the one of a generated branch that carries the inputs as commits (PROP-007 `##INPUTS-GENERATED`): the first fresh apply of `ci` over a declared input. The exit bypasses every `finally`, so the scratch and the tree lock with its dead pid stay exactly as an uncatchable process loss in that window leaves them; an unknown stage or a run outside the test build is `CK-E-CONFIG` before any lock is taken. @status:impl/done",
+      "line": 62,
+      "uri": "spec://codkit/modules/codkit/PROP-013#BRANCH-BUILD-CRASH-TESTS"
+    },
+    {
       "anchor": "determinism",
       "content_hash": "sha256:d9399f9d250182af1f5ceb5c8e4f2676a3ad3c3cee190e72704b0838670e6405",
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "6. Determinism, cross-platform support, air-gapped",
-      "line": 63,
+      "line": 64,
       "uri": "spec://codkit/modules/codkit/PROP-013#determinism"
     },
     {
@@ -9360,7 +9369,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "The current automated floor and the standalone disjoint-root e2e were executed on Linux. @status:impl/done",
-      "line": 65,
+      "line": 66,
       "uri": "spec://codkit/modules/codkit/PROP-013#DET-LINUX-CURRENT"
     },
     {
@@ -9369,7 +9378,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "The native macOS/Windows matrix stays an acceptance gate: unit + e2e + the Bash/PowerShell launcher + S16 + Git and path semantics. Emulation or a platform-neutral review does not close the row. @status:spec/plan",
-      "line": 66,
+      "line": 67,
       "uri": "spec://codkit/modules/codkit/PROP-013#DET-NATIVE-MATRIX"
     },
     {
@@ -9378,7 +9387,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "The Windows row includes paths with spaces and Unicode, the longpaths warning, the CRLF guard, PowerShell argv/exit propagation and the process-tree lifecycle. @status:spec/plan",
-      "line": 67,
+      "line": 68,
       "uri": "spec://codkit/modules/codkit/PROP-013#DET-WINDOWS"
     },
     {
@@ -9387,7 +9396,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "The air-gapped test: an e2e run with `netAllowed=false` and a mock that fails on any networked git command, including `ls-remote`; plus, on the polygon, `docker run --network none` (S14; the method: a container without a network — any attempt to connect gives an error, and the test checks that there are no network errors in the output). A separate publish test proves that the network is enabled only with the bot flag, that `--ci` is not used, and that `ls-remote` precedes the first mutation. @status:spec/done",
-      "line": 68,
+      "line": 69,
       "uri": "spec://codkit/modules/codkit/PROP-013#DET-AIRGAP"
     },
     {
@@ -9396,7 +9405,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "7. The test «a double regeneration gives an empty diff» (normative)",
-      "line": 71,
+      "line": 72,
       "uri": "spec://codkit/modules/codkit/PROP-013#double-regen"
     },
     {
@@ -9405,7 +9414,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "The steps: fixture → `load` → a deterministic edit → `save` → a snapshot of the patch bytes → a return → the same edit → `save` → an empty `git diff -- delta/` and an unchanged mtime on the untouched artifacts. Linux runs this in the current PR floor; macOS and Windows run the same test natively before cross-platform acceptance is declared. @status:spec/done",
-      "line": 72,
+      "line": 73,
       "uri": "spec://codkit/modules/codkit/PROP-013#DOUBLE-REGEN-STEPS"
     },
     {
@@ -9414,7 +9423,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "8. Coverage and discipline",
-      "line": 74,
+      "line": 75,
       "uri": "spec://codkit/modules/codkit/PROP-013#discipline"
     },
     {
@@ -9423,7 +9432,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "Every error code of the registry of PROP-012 §2 is covered by at least one test that triggers it. @status:spec/done",
-      "line": 76,
+      "line": 77,
       "uri": "spec://codkit/modules/codkit/PROP-013#COVERAGE-ERROR-CODES"
     },
     {
@@ -9432,7 +9441,7 @@
       "doc_path": "modules/codkit/PROP-013",
       "file": "vibevm/vibespecs/modules/codkit/PROP-013-testing.xml",
       "heading": "Every change of behavior is closed together with a unit or e2e proof of the corresponding addressable contract; an external execution plan is not the source of this norm. @status:spec/done",
-      "line": 77,
+      "line": 78,
       "uri": "spec://codkit/modules/codkit/PROP-013#TASK-DONE-WITH-TESTS"
     },
     {

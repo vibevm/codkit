@@ -11,11 +11,13 @@
 // The engine keeps the steps and their verdicts; this file is the flags, the
 // lock and the envelope.
 
+import { BRANCH_BUILD_CRASH_ENV, branchBuildCrashCheckpoint } from '../lib/branchBuildCrash.ts';
 import type { CommandContext, CommandDefinition } from '../lib/command.ts';
 import { commandFlagValue, forkResolution, requireProjectType } from '../lib/command.ts';
 import { CI_PROFILES, runCi } from '../lib/ciEngine.ts';
 import type { CiProfile, CiResult } from '../lib/ciEngine.ts';
 import type { CodkitConfig } from '../lib/configFile.ts';
+import { isCycleTestBuild } from '../lib/cycleTestCrash.ts';
 import { treeId } from '../lib/fingerprint.ts';
 import { disciplineOf } from '../lib/discipline.ts';
 import type { JsonValue } from '../lib/jsonOut.ts';
@@ -41,6 +43,11 @@ async function run(ctx: CommandContext): Promise<number> {
 	const profile = requireProfile(commandFlagValue(ctx.commandFlags, PROFILE));
 	const passTimeoutMs = requireTimeout(commandFlagValue(ctx.commandFlags, TIMEOUT));
 
+	// Test-only crash injection, validated at this boundary like the sync and
+	// save replay ones: an unknown stage or a non-test runtime is a config
+	// error before the lock is taken.
+	const branchCheckpoint = branchBuildCrashCheckpoint(ctx.env[BRANCH_BUILD_CRASH_ENV], isCycleTestBuild(process.execArgv));
+
 	// Not a reminder but the contract: nothing below ever passes netAllowed, so
 	// every network subcommand is refused by gitx (PROP-011 sec. 2).
 	ctx.out.info(`ci ${profile}: --ci is implied; codkit makes no network call in this run`);
@@ -59,7 +66,8 @@ async function run(ctx: CommandContext): Promise<number> {
 			effectiveDiffBase: commandFlagValue(ctx.commandFlags, EFFECTIVE_DIFF),
 			pinGuardBase: commandFlagValue(ctx.commandFlags, PIN_GUARD_BASE),
 			verbose: ctx.flags.verbose,
-			...(passTimeoutMs === null ? {} : { passTimeoutMs })
+			...(passTimeoutMs === null ? {} : { passTimeoutMs }),
+			...(branchCheckpoint === undefined ? {} : { branchCheckpoint })
 		});
 		ctx.out.setData({ ...dataOf(result), discipline: disciplineOf(config) });
 		return result.exitCode;

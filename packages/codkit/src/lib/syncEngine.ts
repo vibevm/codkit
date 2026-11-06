@@ -290,6 +290,8 @@ export type SyncEngineOptions = {
 	readonly forceApply?: boolean;
 	/** Test seam around the only two post-checkout durable metadata windows. */
 	readonly checkpoint?: (checkpoint: 'worktree-moved' | 'mark-written') => void;
+	/** Test seam of the branch build: its scratch index is on disk (PROP-013 ##BRANCH-BUILD-CRASH-TESTS). */
+	readonly branchCheckpoint?: (checkpoint: 'scratch-written') => void;
 	/**
 	 * Only the two-way `codkit sync` sets this (campaign decision D20): it owns
 	 * the live transaction on disk and calls the engine for its halves, so the
@@ -1323,6 +1325,7 @@ function buildBranch(
 				{ args: ['read-tree', parent], cwd: tree, env: indexEnv },
 				{ code: 'ARTIFACT-BROKEN', message: 'cannot read the generated tree for inputs' }
 			);
+			options.branchCheckpoint?.('scratch-written');
 			parent = appendInputCommits({
 				treeDir: tree,
 				indexEnv,

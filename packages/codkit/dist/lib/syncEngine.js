@@ -956,6 +956,7 @@ function buildBranch(options, plan, context, id, inputs = []) {
         };
         try {
             gitOk({ args: ['read-tree', parent], cwd: tree, env: indexEnv }, { code: 'ARTIFACT-BROKEN', message: 'cannot read the generated tree for inputs' });
+            options.branchCheckpoint?.('scratch-written');
             parent = appendInputCommits({
                 treeDir: tree,
                 indexEnv,

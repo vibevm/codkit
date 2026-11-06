@@ -188,6 +188,8 @@ export type CiOptions = {
 	readonly organizationPolicyDirectory?: string;
 	/** Injectable seam for the synchronous upstream checks; production uses spawnSync. */
 	readonly runCommand?: CiCommandRunner;
+	/** Test seam handed to every branch build of the run (PROP-013 ##BRANCH-BUILD-CRASH-TESTS). */
+	readonly branchCheckpoint?: (checkpoint: 'scratch-written') => void;
 };
 
 export type CiCommand = {
@@ -271,6 +273,7 @@ export async function runCi(options: CiOptions): Promise<CiResult> {
 	// PROP-007 ##INPUTS-GENERATED: every pass of ci takes the inputs from their
 	// pinned commits, and a generated branch carries them as commits.
 	const pinnedInputs = { inputs: 'pinned', commitInputs: true } as const;
+	const branchSeam = options.branchCheckpoint === undefined ? {} : { branchCheckpoint: options.branchCheckpoint };
 
 	const done = (exitCode: number): CiResult => {
 		summarize(out, profile, steps.steps, exitCode);
@@ -396,7 +399,8 @@ export async function runCi(options: CiOptions): Promise<CiResult> {
 		generatedBranch: profile !== 'build',
 		omitLicenceNotice: options.omitLicenceNotice === true,
 		...immutableSource,
-		...pinnedInputs
+		...pinnedInputs,
+		...branchSeam
 	});
 	branchTip = applied.branchTip;
 	generatedOwnPaths = applied.generatedOwnPaths;
@@ -465,7 +469,8 @@ export async function runCi(options: CiOptions): Promise<CiResult> {
 			generatedBranch: true,
 			omitLicenceNotice: options.omitLicenceNotice === true,
 			...immutableSource,
-			...pinnedInputs
+			...pinnedInputs,
+			...branchSeam
 		});
 		branchTip = applied.branchTip;
 		generatedOwnPaths = applied.generatedOwnPaths;

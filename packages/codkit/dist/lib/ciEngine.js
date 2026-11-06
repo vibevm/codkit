@@ -146,6 +146,7 @@ export async function runCi(options) {
     // PROP-007 ##INPUTS-GENERATED: every pass of ci takes the inputs from their
     // pinned commits, and a generated branch carries them as commits.
     const pinnedInputs = { inputs: 'pinned', commitInputs: true };
+    const branchSeam = options.branchCheckpoint === undefined ? {} : { branchCheckpoint: options.branchCheckpoint };
     const done = (exitCode) => {
         summarize(out, profile, steps.steps, exitCode);
         return { exitCode, profile, steps: steps.steps, branchTip, effectiveDiff };
@@ -255,7 +256,8 @@ export async function runCi(options) {
         generatedBranch: profile !== 'build',
         omitLicenceNotice: options.omitLicenceNotice === true,
         ...immutableSource,
-        ...pinnedInputs
+        ...pinnedInputs,
+        ...branchSeam
     });
     branchTip = applied.branchTip;
     generatedOwnPaths = applied.generatedOwnPaths;
@@ -317,7 +319,8 @@ export async function runCi(options) {
             generatedBranch: true,
             omitLicenceNotice: options.omitLicenceNotice === true,
             ...immutableSource,
-            ...pinnedInputs
+            ...pinnedInputs,
+            ...branchSeam
         });
         branchTip = applied.branchTip;
         generatedOwnPaths = applied.generatedOwnPaths;
