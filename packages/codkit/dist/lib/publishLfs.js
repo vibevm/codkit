@@ -13,9 +13,9 @@
 // the tree and its attribute files are read there before it is asked.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readBlobs } from './gitHistory.js';
 import { gitOk, runGit } from './gitx.js';
 import { ckError } from './messages.js';
-import { readBlobs } from './publishRelease.js';
 import { COMMIT_AUTHOR_EMAIL, COMMIT_AUTHOR_NAME } from './treeCommits.js';
 /** The first line of a git-lfs pointer, with its line feed. */
 export const LFS_POINTER_HEADER = 'version https://git-lfs.github.com/spec/v1\n';

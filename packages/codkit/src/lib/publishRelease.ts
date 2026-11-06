@@ -10,7 +10,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { decodeUtf8Strict, encodeUtf8 } from './bytes.ts';
 import { messageOf } from './configFile.ts';
-import { gitOk, runGit, runGitBytes } from './gitx.ts';
+import { readBlobs } from './gitHistory.ts';
+import { gitOk, runGit } from './gitx.ts';
 import type { GitEnv } from './gitx.ts';
 import type { Output } from './jsonOut.ts';
 import type { MarkerConventions } from './markers.ts';
@@ -71,8 +72,6 @@ const AUTHOR = /^([^<>\r\n]*)<([^<>\s]+)>$/;
 const UTF8_BOM: readonly number[] = [0xef, 0xbb, 0xbf];
 const LEFTOVER_TEXT_LIMIT = 200;
 const PATHS_PER_CALL = 50;
-const BLOBS_PER_CALL = 500;
-const BLOB_BUFFER = 1024 * 1024 * 1024;
 const NO_SOURCES: VocabularySources = { interventionIds: [], specDocuments: [], settings: EMPTY_SETTINGS };
 
 /** A scrubbed file written to the scratch directory, to be stored and staged. */
@@ -354,30 +353,6 @@ function stageScrubbed(treeDir: string, env: GitEnv, staged: readonly StagedFile
 		{ args: ['update-index', '-z', '--index-info'], cwd: treeDir, env, input: entries },
 		{ code: 'CONFIG', message: 'cannot stage the scrubbed files of the release' }
 	);
-}
-
-/** Blobs of the object database, read through `cat-file --batch`, a few hundred per git process. */
-export function readBlobs(treeDir: string, shas: readonly string[]): ReadonlyMap<string, Uint8Array> {
-	const unique = [...new Set(shas)];
-	const blobs = new Map<string, Uint8Array>();
-	for (let index = 0; index < unique.length; index += BLOBS_PER_CALL) {
-		const chunk = unique.slice(index, index + BLOBS_PER_CALL);
-		const result = runGitBytes({ args: ['cat-file', '--batch'], cwd: treeDir, input: `${chunk.join('\n')}\n`, maxBuffer: BLOB_BUFFER });
-		if (result.status !== 0) throw ckError('CONFIG', `cannot read the delivered blobs: ${firstLine(result.stderr)}`);
-		const out = Buffer.from(result.stdout.buffer, result.stdout.byteOffset, result.stdout.byteLength);
-		let at = 0;
-		for (const sha of chunk) {
-			const eol = out.indexOf(0x0a, at);
-			const header = out.toString('utf8', at, eol === -1 ? out.length : eol).split(' ');
-			const size = Number.parseInt(header[2] ?? '', 10);
-			if (eol === -1 || header[0] !== sha || header[1] !== 'blob' || !Number.isInteger(size)) {
-				throw ckError('CONFIG', `cannot read the delivered blob ${sha}: ${header.join(' ')}`);
-			}
-			blobs.set(sha, new Uint8Array(out.subarray(eol + 1, eol + 1 + size)));
-			at = eol + 1 + size + 1;
-		}
-	}
-	return blobs;
 }
 
 function git(cwd: string, args: readonly string[], env: GitEnv, message: string): string {

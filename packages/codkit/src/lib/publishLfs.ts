@@ -14,10 +14,10 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readBlobs } from './gitHistory.ts';
 import { gitOk, runGit } from './gitx.ts';
 import type { GitEnv } from './gitx.ts';
 import { ckError } from './messages.ts';
-import { readBlobs } from './publishRelease.ts';
 import { COMMIT_AUTHOR_EMAIL, COMMIT_AUTHOR_NAME } from './treeCommits.ts';
 
 /** The first line of a git-lfs pointer, with its line feed. */

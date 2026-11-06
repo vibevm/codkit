@@ -1,9 +1,12 @@
 /** @scope spec://codkit/modules/codkit/PROP-008#root */
 // Build deterministic objects in one Git process. The private import branch is
 // reset before the import finishes: no ref, index or working file is changed.
+// Blobs are read the same way, a few hundred per Git process; the engine and
+// publish both take that reader from here, below the two of them, so no engine
+// module imports the publish layer for it.
 
 import { randomUUID } from 'node:crypto';
-import { gitOk } from './gitx.ts';
+import { gitOk, runGitBytes } from './gitx.ts';
 import { ckError } from './messages.ts';
 
 export type HistoryChange =
@@ -11,6 +14,33 @@ export type HistoryChange =
 
 export type HistoryCommit = { readonly message: string; readonly changes: readonly HistoryChange[] };
 export type TreeEntry = { readonly mode: string; readonly oid: string };
+
+const BLOBS_PER_CALL = 500;
+const BLOB_BUFFER = 1024 * 1024 * 1024;
+
+/** Blobs of the object database, read through `cat-file --batch`, a few hundred per git process. */
+export function readBlobs(treeDir: string, shas: readonly string[]): ReadonlyMap<string, Uint8Array> {
+	const unique = [...new Set(shas)];
+	const blobs = new Map<string, Uint8Array>();
+	for (let index = 0; index < unique.length; index += BLOBS_PER_CALL) {
+		const chunk = unique.slice(index, index + BLOBS_PER_CALL);
+		const result = runGitBytes({ args: ['cat-file', '--batch'], cwd: treeDir, input: `${chunk.join('\n')}\n`, maxBuffer: BLOB_BUFFER });
+		if (result.status !== 0) throw ckError('CONFIG', `cannot read the delivered blobs: ${firstLine(result.stderr)}`);
+		const out = Buffer.from(result.stdout.buffer, result.stdout.byteOffset, result.stdout.byteLength);
+		let at = 0;
+		for (const sha of chunk) {
+			const eol = out.indexOf(0x0a, at);
+			const header = out.toString('utf8', at, eol === -1 ? out.length : eol).split(' ');
+			const size = Number.parseInt(header[2] ?? '', 10);
+			if (eol === -1 || header[0] !== sha || header[1] !== 'blob' || !Number.isInteger(size)) {
+				throw ckError('CONFIG', `cannot read the delivered blob ${sha}: ${header.join(' ')}`);
+			}
+			blobs.set(sha, new Uint8Array(out.subarray(eol + 1, eol + 1 + size)));
+			at = eol + 1 + size + 1;
+		}
+	}
+	return blobs;
+}
 
 /** One NUL-delimited listing, including directories, independent of path quoting. */
 export function readTreeEntries(treeDir: string, ref: string): ReadonlyMap<string, TreeEntry> {
@@ -106,4 +136,8 @@ function quotePath(path: string): string {
 		else quoted += String.fromCharCode(byte);
 	}
 	return `${quoted}"`;
+}
+
+function firstLine(text: string): string {
+	return text.trim().split('\n')[0] ?? '';
 }

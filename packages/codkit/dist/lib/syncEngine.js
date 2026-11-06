@@ -34,8 +34,7 @@ import { generatedOwnCommit, assertGeneratedTargetOwnership, generatedHistoryFin
 import { NO_OWN_EXTENSIONS, classifyOwnExtensions, materializerOf, ownExtensionTreePrefixes, strandedExtensionClassifier, syncOwnExtensions } from './layers/ownExtensions.js';
 import { loadOwnManifest } from './layers/ownManifest.js';
 import { gitOk, runGit, runGitUserPathResolution } from './gitx.js';
-import { readTreeEntries, writeHistory } from './gitHistory.js';
-import { readBlobs } from './publishRelease.js';
+import { readBlobs, readTreeEntries, writeHistory } from './gitHistory.js';
 import { HOOK_MARKER, isOurs } from './hooksPatchSet.js';
 import { inputsOnThisMachine } from './inputsDeclaration.js';
 import { assertInputPlacement } from './inputsPlacement.js';
