@@ -69,7 +69,7 @@ the circuit — so every tarball the manifest lists goes into the same command:
 cd /import/codkit-kit
 node -e 'for (const p of require("./kit-manifest.json").packages) console.log(`${p.sha256}  ${p.file}`)' \
   | sha256sum --check
-npm install --offline \
+npm install --offline --prefix . \
   ./codkit-<version>.tgz ./codkit-type-api-<version>.tgz \
   ./codkit-type-generic-<version>.tgz ./codkit-type-theia-<version>.tgz \
   ./codkit-type-vscode-<version>.tgz ./codkit-type-vscode-extension-<version>.tgz
@@ -79,10 +79,13 @@ npm install --offline \
 The `node … | sha256sum --check` line checks every tarball against the sha256
 the manifest records for it. The `npm install` line is the manifest's
 `install.command`; a kit of a later version may list more type tarballs, so run
-that line as the manifest has it. npm installs into the nearest directory, this
-one or above, that holds a `package.json` or `node_modules`: keep the kit
-directory outside any npm project, or the kit lands in that project's
-`node_modules` and is written into its `package.json`.
+that line as the manifest has it. Its `--prefix .` keeps npm in the kit
+directory: a directory without a `package.json` is not where npm installs — it
+climbs to the nearest directory above that holds a `package.json` or
+`node_modules`, so without the flag a kit directory inside an npm project lands
+in that project's `node_modules` and is written into its `package.json`. The
+line in the manifest of the published 1.0.0 kit predates the flag: add
+`--prefix .` to it by hand, or keep the kit directory outside any npm project.
 
 `codkit types` prints one row per registered type with its package, version and
 capabilities; that row set is the acceptance check that the delivery is

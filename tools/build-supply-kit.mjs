@@ -78,7 +78,12 @@ function main() {
 			// One `npm install` for the whole kit: the type tarballs stand in
 			// for the registry the CLI package's dependencies would otherwise
 			// be resolved from, so nothing reaches out of the circuit.
-			command: `npm install --offline ${rows.map((row) => `./${row.file}`).join(' ')}`,
+			// `--prefix .` holds the install to the kit directory. A directory
+			// without a package.json is not where npm installs: it climbs to
+			// the nearest directory above that holds a package.json or
+			// node_modules, so a kit unpacked inside a project would land in
+			// that project and be written into its package.json.
+			command: `npm install --offline --prefix . ${rows.map((row) => `./${row.file}`).join(' ')}`,
 			requires: 'the third-party dependencies of the shipped npm-shrinkwrap files, from an internal registry or a pre-filled npm cache'
 		}
 	};

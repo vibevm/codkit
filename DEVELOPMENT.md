@@ -118,11 +118,12 @@ npm install --offline --prefix . ./codkit-1.0.0.tgz ./codkit-type-api-1.0.0.tgz 
 ./node_modules/.bin/codkit types
 ```
 
-Это `install.command` манифеста и ещё `--prefix .`. Каталог без `package.json`
-npm местом установки не считает: он поднимается к ближайшему каталогу выше,
-где есть `package.json` или `node_modules`, а над `target/supply-kit` это корень
-репозитория — без флага комплект встал бы в его `node_modules` и прописался бы
-в его `package.json`. Тарболы типов нужны в той же команде: `@codkit/type-*` не
+Это ровно `install.command` манифеста; её же последней строкой печатает
+`npm run kit`. `--prefix .` в ней держит npm в каталоге комплекта: каталог без
+`package.json` npm местом установки не считает — он поднимается к ближайшему
+каталогу выше, где есть `package.json` или `node_modules`, а над
+`target/supply-kit` это корень репозитория, и без флага комплект встал бы в его
+`node_modules` и прописался бы в его `package.json`. Тарболы типов нужны в той же команде: `@codkit/type-*` не
 лежат ни в одном реестре, и без любого из них npm уходит за ним в сеть
 (`--offline` отвечает `ENOTCACHED`). Сторонние зависимости `--offline` берёт из
 npm-кэша или внутреннего реестра — их пины лежат в `npm-shrinkwrap.json` внутри

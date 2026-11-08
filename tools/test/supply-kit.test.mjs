@@ -32,6 +32,22 @@ function build(out) {
 	});
 }
 
+/** Where npm started in `cwd` with `flags` would install: its local prefix. */
+function npmPrefix(cwd, flags) {
+	// The outer `npm run` exports its own configuration as npm_config_*; the
+	// probe asks npm the way a fresh shell in the kit directory would.
+	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_config_/i.test(name)));
+	const asked = spawnSync(process.execPath, [npmCli, 'prefix', ...flags], {
+		cwd,
+		encoding: 'utf8',
+		env,
+		timeout: 60_000,
+		windowsHide: true
+	});
+	equal(asked.status, 0, `${asked.stdout}\n${asked.stderr}`);
+	return realpathSync(asked.stdout.trim());
+}
+
 test('supply kit contains the complete registration unit with verified tarball hashes', () =>
 	isolated((directory) => {
 		equal(existsSync(npmCli), true, 'run through npm run supply:check or provide the installed npm CLI');
@@ -58,7 +74,19 @@ test('supply kit contains the complete registration unit with verified tarball h
 			equal(createHash('sha256').update(bytes).digest('hex'), row.sha256);
 			match(manifest.install.command, new RegExp(row.file.replaceAll('.', '\\.')));
 		}
+		equal(manifest.install.command, `npm install --offline --prefix . ${manifest.packages.map((row) => `./${row.file}`).join(' ')}`);
 		equal(readdirSync(out).length, manifest.packages.length + 1);
+
+		// The flags of the command hold npm to the kit directory: inside a
+		// project, npm without them climbs to that project and installs there.
+		writeFileSync(join(directory, 'package.json'), '{ "private": true }\n');
+		const words = manifest.install.command.split(' ');
+		const flags = words.slice(
+			2,
+			words.findIndex((word) => word.startsWith('./'))
+		);
+		equal(npmPrefix(out, []), directory);
+		equal(npmPrefix(out, flags), realpathSync(out));
 	}));
 
 test('kit preparation refuses a foreign file and preserves its exact bytes', () =>
