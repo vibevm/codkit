@@ -67,17 +67,28 @@ the circuit — so every tarball the manifest lists goes into the same command:
 
 ```bash
 cd /import/codkit-kit
-sha256sum --check kit-manifest.sha256   # or compare against kit-manifest.json
+node -e 'for (const p of require("./kit-manifest.json").packages) console.log(`${p.sha256}  ${p.file}`)' \
+  | sha256sum --check
 npm install --offline \
   ./codkit-<version>.tgz ./codkit-type-api-<version>.tgz \
-  ./codkit-type-generic-<version>.tgz ./codkit-type-vscode-<version>.tgz
+  ./codkit-type-generic-<version>.tgz ./codkit-type-theia-<version>.tgz \
+  ./codkit-type-vscode-<version>.tgz ./codkit-type-vscode-extension-<version>.tgz
 ./node_modules/.bin/codkit types
 ```
+
+The `node … | sha256sum --check` line checks every tarball against the sha256
+the manifest records for it. The `npm install` line is the manifest's
+`install.command`; a kit of a later version may list more type tarballs, so run
+that line as the manifest has it. npm installs into the nearest directory, this
+one or above, that holds a `package.json` or `node_modules`: keep the kit
+directory outside any npm project, or the kit lands in that project's
+`node_modules` and is written into its `package.json`.
 
 `codkit types` prints one row per registered type with its package, version and
 capabilities; that row set is the acceptance check that the delivery is
 complete. Installing the CLI tarball alone fails with `ENOTCACHED` on
-`@codkit/type-api`: the missing tarball, not a broken package.
+`@codkit/type-api`, and leaving out a type tarball fails the same way on that
+type's package: the missing tarball, not a broken package.
 
 ## Network and publication boundaries
 

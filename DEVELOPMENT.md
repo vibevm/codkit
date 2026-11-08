@@ -98,6 +98,8 @@ git clone https://gitverse.ru/vibevm/codkit.git
 5. `npm install` (обновит `npm-shrinkwrap.json`), затем `npm run floor`.
 6. `npm run kit` — комплект обязан нести новый пакет; сборка комплекта
    отказывает, когда реестр называет пакет, которого нет в workspace.
+   Допиши тарбол пакета в команду установки в разделе «Комплект поставки»
+   ниже и в `docs/codkit/ci-examples/air-gapped-supply-kit.md`.
 
 ## Комплект поставки
 
@@ -110,15 +112,23 @@ git clone https://gitverse.ru/vibevm/codkit.git
 ```sh
 npm run kit
 cd target/supply-kit
-npm install --offline ./codkit-1.0.0.tgz ./codkit-type-api-1.0.0.tgz \
-  ./codkit-type-generic-1.0.0.tgz ./codkit-type-vscode-1.0.0.tgz
+npm install --offline --prefix . ./codkit-1.0.0.tgz ./codkit-type-api-1.0.0.tgz \
+  ./codkit-type-generic-1.0.0.tgz ./codkit-type-theia-1.0.0.tgz \
+  ./codkit-type-vscode-1.0.0.tgz ./codkit-type-vscode-extension-1.0.0.tgz
 ./node_modules/.bin/codkit types
 ```
 
-Тарболы типов нужны в той же команде: `@codkit/type-*` не лежат ни в одном
-реестре, и установка одного CLI-тарбола уходит за ними в сеть. Сторонние
-зависимости `--offline` берёт из npm-кэша или внутреннего реестра — их пины
-лежат в `npm-shrinkwrap.json` внутри тарболов. Человеческая процедура приёмки —
+Это `install.command` манифеста и ещё `--prefix .`. Каталог без `package.json`
+npm местом установки не считает: он поднимается к ближайшему каталогу выше,
+где есть `package.json` или `node_modules`, а над `target/supply-kit` это корень
+репозитория — без флага комплект встал бы в его `node_modules` и прописался бы
+в его `package.json`. Тарболы типов нужны в той же команде: `@codkit/type-*` не
+лежат ни в одном реестре, и без любого из них npm уходит за ним в сеть
+(`--offline` отвечает `ENOTCACHED`). Сторонние зависимости `--offline` берёт из
+npm-кэша или внутреннего реестра — их пины лежат в `npm-shrinkwrap.json` внутри
+тарболов. После пробы удалите `target/supply-kit`: в каталог, где кроме
+комплекта лежат другие файлы, следующий `npm run kit` писать откажется.
+Человеческая процедура приёмки —
 [08-release-ci](docs/codkit/protocol/human/08-release-ci.md).
 
 ## Проверки
