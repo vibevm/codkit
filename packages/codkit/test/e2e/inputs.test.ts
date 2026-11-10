@@ -270,6 +270,31 @@ describe('publish takes the inputs from their pinned commits', () => {
 		expect(squashed.envelope.data).toMatchObject({ inputs: [{ name: 'pages', commit: pinned, files: 3 }], scrub: { leftovers: [] } });
 	}, 600_000);
 
+	it('finds a repository named relative to the patch-set root, not to the snapshot of the commit it publishes', async () => {
+		// ##INPUTS-LOCAL-REPOSITORY under publish: the run reads the published
+		// commit from a snapshot in a temporary directory, and `../handbook`
+		// beside the patch set is still found beside the patch set.
+		const fixture = makeCliFixture('inputs-publish-relative');
+		const repo = makeInputRepository('inputs-publish-relative');
+		const pinned = repo.head();
+		const beside = relative(fixture.patchesDir, repo.dir).split(sep).join('/');
+		expect(beside.startsWith('../')).toBe(true);
+		declareAndCommit(fixture, { ...repo.declaration(), repository: beside }, 1);
+		const remote = makeRemote(fixture, 'inputs-publish-relative');
+		configureRemote(fixture, remote);
+
+		const published = await invoke(fixture, {});
+		expect(published.exitCode, JSON.stringify(published.envelope.errors)).toBe(0);
+		const sha = fixture.patchGit(['rev-parse', 'HEAD']).stdout.trim();
+		const tip = remoteSha(remote, `refs/heads/codkit/release/${sha.slice(0, 12)}+${fixture.upstream.t1.tag}`);
+		expect(tip).toMatch(/^[0-9a-f]{40}$/);
+		if (tip === null) return;
+		expect(remoteOut(remote, ['show', `${tip}:handbook/guide.md`])).toBe('# Guide\n\nThe first page.');
+		expect(published.envelope.data).toMatchObject({ inputs: [{ name: 'pages', commit: pinned, to: 'handbook', files: 3 }] });
+		const declared = JSON.parse(readFileSync(fixture.patchesPath('codkit.json'), 'utf8')) as { inputs: InputConfig[] };
+		expect(declared.inputs[0]).toMatchObject({ repository: beside });
+	}, 600_000);
+
 	it('refuses a ref the repository lacks, a failing build and a place the pin owns, before any remote write', async () => {
 		const fixture = makeCliFixture('inputs-publish-refusals');
 		const repo = makeInputRepository('inputs-publish-refusals');

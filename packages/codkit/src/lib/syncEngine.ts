@@ -477,8 +477,11 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 	// directories are hidden like the owned ones - those declared, and those the
 	// tree still carries from an earlier declaration until this run takes them
 	// away. They are committed instead only on a generated branch of `ci` and
-	// `publish` (##INPUTS-GENERATED).
-	const declaredInputs = inputsOnThisMachine(patchesDir, config.inputs ?? []);
+	// `publish` (##INPUTS-GENERATED). A relative repository is located against
+	// the root of the patch set, where codkit.json and codkit.local.json are
+	// (##INPUTS-LOCAL-REPOSITORY): a run that reads a patchset commit from a
+	// snapshot locates it against the repository that commit belongs to.
+	const declaredInputs = inputsOnThisMachine(options.generatedModeSource?.repositoryRoot ?? patchesDir, config.inputs ?? []);
 	const inputMode = options.inputs;
 	const committingInputs = generatedBranch && options.commitInputs === true && inputMode !== undefined && declaredInputs.length > 0;
 	if (committingInputs && inputMode !== 'pinned') {
