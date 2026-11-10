@@ -199,7 +199,7 @@ function componentSurfaces(options, area) {
         });
     }
     if (runtimeLibraryDelivered(options.patchesDir)) {
-        const text = readFileSync(join(options.toolRoot, CODKIT_LICENCE_FILE), 'utf8');
+        const text = toolLicenceText(readFileSync(join(options.toolRoot, CODKIT_LICENCE_FILE), 'utf8'));
         const treePath = componentTreePath(area, CODKIT_COMPONENT);
         components.push({
             component: CODKIT_COMPONENT,
@@ -209,6 +209,23 @@ function componentSurfaces(options, area) {
         });
     }
     return components;
+}
+/**
+ * ##GEN-LICENSING: the tool's own licence text a product carries - the part of
+ * the tool's licence file above its first `---` line, its copyright notice and
+ * its licence. The notes below that line describe the tool's own repository -
+ * its npm dependencies, its specifications, its Vibe packages - none of which
+ * the delivered runtime library brings along, and the release scrub refuses
+ * their paths (PROP-007 ##PUBLISH-SCRUB-FAIL-CLOSED). A file without such a
+ * line is the licence as a whole. Its line endings stay as they are.
+ */
+export function toolLicenceText(file) {
+    const lines = file.split('\n');
+    const rule = lines.findIndex((line) => line.trim() === '---');
+    const kept = rule === -1 ? lines : lines.slice(0, rule);
+    while (kept.length > 0 && (kept[kept.length - 1] ?? '').trim() === '')
+        kept.pop();
+    return `${kept.join('\n')}\n`;
 }
 /** Whether the tool's runtime library is delivered into the own layer: the version file of the library is under the delivered directory. */
 export function runtimeLibraryDelivered(patchesDir) {

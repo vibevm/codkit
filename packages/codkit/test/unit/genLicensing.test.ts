@@ -29,6 +29,7 @@ import {
 import type { LicensingPlan, LicensingPlanOptions } from '../../src/lib/genLicensing.ts';
 import { renderLicenceRtf } from '../../src/lib/licenceRtf.ts';
 import { readLicensingProfile } from '../../src/lib/licensingProfile.ts';
+import { toolLicenceText } from '../../src/lib/licensingSurfaces.ts';
 import type { LicensingProfile } from '../../src/lib/licensingProfile.ts';
 import { isCkError } from '../../src/lib/messages.ts';
 import { parseCkpatch } from '../../src/lib/patchFormat.ts';
@@ -334,9 +335,30 @@ describe('planLicensing with an exclusion of the distributable (S97)', () => {
 
 		mkdirSync(join(delivered, 'common'), { recursive: true });
 		writeFileSync(join(delivered, 'common', 'version.ts'), "export const CODKIT_RUNTIME_VERSION = '1.0.0';\n", 'utf8');
-		const paths = plan().files.map((file) => file.path);
+		const planned = plan();
+		const paths = planned.files.map((file) => file.path);
 		expect(paths).toContain(component);
 		expect(paths.indexOf(component)).toBe(paths.indexOf(COMPONENT_PATCH) + 1);
+
+		// The product carries the licence of the tool - its copyright notice and
+		// the licence above the `---` line - and none of the notes about the tool's
+		// own repository below it: the release scrub would refuse their paths.
+		const patch = parseCkpatch(encodeUtf8(textOf(planned, component)), loadConventions(withExclusion, own.patchesDir), component);
+		expect(patch.isAddFile).toBe(true);
+		const shipped = `${patch.hunks.flatMap((hunk) => hunk.lines.filter((line) => line.kind === '+').map((line) => line.text)).join('\n')}\n`;
+		const file = readFileSync(join(packageRoot, 'LICENSE.md'), 'utf8');
+		const rule = file.indexOf('\n---\n');
+		expect(rule).toBeGreaterThan(0);
+		expect(shipped).toBe(`${file.slice(0, rule).trimEnd()}\n`);
+		expect(shipped).toContain('The Universal Permissive License (UPL), Version 1.0');
+		expect(shipped).not.toMatch(/codkit:begin|codkit:end|spec:\/\/|vibevm/iu);
+	});
+
+	it("keeps the tool's licence above its first `---` line, with its line endings, and the whole file when it has none", () => {
+		expect(toolLicenceText('Copyright\nLicence text.\n\n---\n\n### Notes\nSee `vibevm/x`.\n')).toBe('Copyright\nLicence text.\n');
+		expect(toolLicenceText('Copyright\r\nLicence text.\r\n\r\n---\r\nNotes\r\n')).toBe('Copyright\r\nLicence text.\r\n');
+		expect(toolLicenceText('Copyright\nLicence text.\n\n\n')).toBe('Copyright\nLicence text.\n');
+		expect(toolLicenceText('Copyright\nLicence text.')).toBe('Copyright\nLicence text.\n');
 	});
 
 	it('refuses an ignore file the pin does not carry, or one without a marker form', () => {
