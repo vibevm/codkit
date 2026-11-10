@@ -42,7 +42,7 @@ export async function runPublishReceipt(options) {
                     branchRef: `refs/heads/${facts.branch}`,
                     tagRef: facts.tag === null ? null : `refs/tags/${facts.tag}`,
                     tip: facts.tip,
-                    keepLfs: options.noLfs !== true,
+                    keepLfs: options.noLfs !== true && options.embedLfs !== true,
                     forkTree: options.resolution.path,
                     pinSha: facts.config.pin.sha,
                     out: new Output({
@@ -86,7 +86,9 @@ export async function runPublishReceipt(options) {
                     squash: options.squash ?? null,
                     orphan: options.orphan ?? false,
                     scrub: options.scrub ?? false,
-                    noLfs: options.noLfs ?? false
+                    noLfs: options.noLfs ?? false,
+                    // Present only when given, so the recipe of every other run hashes as before.
+                    ...(options.embedLfs === true ? { embedLfs: true } : {})
                 }
             });
             if (!release.ok)

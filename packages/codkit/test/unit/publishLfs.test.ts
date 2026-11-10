@@ -4,12 +4,15 @@
 // repository whose own configuration tries to mislead it.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runGit } from '../../src/lib/gitx.ts';
+import { CkError } from '../../src/lib/messages.ts';
+import { lfsObjectsOf } from '../../src/lib/publishExportLfs.ts';
 import {
 	dropLfsContent,
+	embedLfsContent,
 	isLfsPointer,
 	lfsContentOf,
 	linesNamingLfsFilter,
@@ -17,6 +20,7 @@ import {
 	rewriteAttributes,
 	setsLfsFilter
 } from '../../src/lib/publishLfs.ts';
+import { lfsObjectPath } from '../fixtures/lfsUpstream.ts';
 import { fixtureCommit, fixtureGit } from '../fixtures/makeUpstream.ts';
 import { cleanupTempRoots, makeTempRoot } from '../support/tmp.ts';
 
@@ -148,7 +152,7 @@ describe('the transformation of a tree', () => {
 			{ path: 'assets/cache/a.sqlite', pointer: { oid: sha256('a sqlite database\n'), size: 18 } }
 		]);
 		const outcome = dropLfsContent({ treeDir: repo.dir, scratchDir: scratch('lfs-drop'), tree: repo.tree });
-		expect(outcome.report).toEqual({ dropped: ['assets/cache/a.sqlite'], attributes: ['assets/.gitattributes'] });
+		expect(outcome.report).toEqual({ dropped: ['assets/cache/a.sqlite'], embedded: [], attributes: ['assets/.gitattributes'] });
 		expect(outcome.rewrites).toEqual([{ path: 'assets/.gitattributes', rules: 1, removed: false }]);
 		expect(outcome.leftovers).toEqual([]);
 		expect(files(repo.dir, outcome.tree)).toEqual(['README.md', 'assets/.gitattributes', 'assets/cache/b.sqlite', 'assets/cache/notes.md']);
@@ -162,7 +166,7 @@ describe('the transformation of a tree', () => {
 	it('leaves a tree with no git-lfs content and no rule as it is', () => {
 		const repo = repository('lfs-none', { '.gitattributes': '* text=auto\n*.png binary\n', 'a.txt': 'a\n' });
 		const outcome = dropLfsContent({ treeDir: repo.dir, scratchDir: scratch('lfs-none'), tree: repo.tree });
-		expect(outcome).toEqual({ tree: repo.tree, report: { dropped: [], attributes: [] }, rewrites: [], leftovers: [] });
+		expect(outcome).toEqual({ tree: repo.tree, report: { dropped: [], embedded: [], attributes: [] }, rewrites: [], leftovers: [] });
 	});
 
 	it('removes a file the rewrite leaves empty from the tree', () => {
@@ -180,7 +184,7 @@ describe('the transformation of a tree', () => {
 		const macro = '[attr]lfsdata filter=lfs diff=lfs merge=lfs -text\n*.db lfsdata\n';
 		const kept = repository('lfs-macro-path', { '.gitattributes': macro, 'data/x.db': pointer('x\n'), 'data/y.db': 'not a pointer\n' });
 		const outcome = dropLfsContent({ treeDir: kept.dir, scratchDir: scratch('lfs-macro-path'), tree: kept.tree });
-		expect(outcome.report).toEqual({ dropped: ['data/x.db'], attributes: [] });
+		expect(outcome.report).toEqual({ dropped: ['data/x.db'], embedded: [], attributes: [] });
 		expect(outcome.leftovers).toEqual([
 			{ path: 'data/y.db', rules: [{ file: '.gitattributes', line: 1, text: '[attr]lfsdata filter=lfs diff=lfs merge=lfs -text' }] }
 		]);
@@ -191,6 +195,138 @@ describe('the transformation of a tree', () => {
 		]);
 	});
 });
+
+// PROP-007 ##PUBLISH-EMBED-LFS: the same transformation, with an ordinary blob
+// of each object in place of its pointer instead of the path left out.
+describe('the embedding of a tree', () => {
+	it('puts a blob of each object in place of its pointer, keeps the mode of the path and rewrites the rule', () => {
+		const repo = repository('lfs-embed', {
+			'assets/.gitattributes': VSCODE_COPILOT_ATTRIBUTES,
+			'assets/cache/a.sqlite': pointer('a sqlite database\n'),
+			'assets/cache/b.sqlite': 'SQLite format 3\u0000 not a pointer\n',
+			'bin/.gitattributes': '*.bin filter=lfs -text\n',
+			'bin/tool.bin': pointer('a tool\n'),
+			'README.md': '# fixture\n'
+		});
+		fixtureGit(repo.dir, ['update-index', '--chmod=+x', 'bin/tool.bin']);
+		fixtureCommit(repo.dir, 'fixture: an executable git-lfs path', '2026-01-02T00:00:00Z');
+		const tree = fixtureGit(repo.dir, ['rev-parse', 'HEAD^{tree}']).stdout.trim();
+		const asked: (readonly string[])[] = [];
+		const outcome = embedLfsContent({
+			treeDir: repo.dir,
+			scratchDir: scratch('lfs-embed'),
+			tree,
+			blobsOf: (content) => {
+				asked.push(content.map((entry) => entry.path));
+				return new Map([
+					['assets/cache/a.sqlite', storeBlob(repo.dir, 'a sqlite database\n')],
+					['bin/tool.bin', storeBlob(repo.dir, 'a tool\n')]
+				]);
+			}
+		});
+		expect(asked).toEqual([['assets/cache/a.sqlite', 'bin/tool.bin']]);
+		expect(outcome.report).toEqual({
+			dropped: [],
+			embedded: ['assets/cache/a.sqlite', 'bin/tool.bin'],
+			attributes: ['assets/.gitattributes', 'bin/.gitattributes']
+		});
+		expect(outcome.rewrites).toEqual([
+			{ path: 'assets/.gitattributes', rules: 1, removed: false },
+			{ path: 'bin/.gitattributes', rules: 1, removed: true }
+		]);
+		expect(outcome.leftovers).toEqual([]);
+		expect(files(repo.dir, outcome.tree)).toEqual([
+			'README.md',
+			'assets/.gitattributes',
+			'assets/cache/a.sqlite',
+			'assets/cache/b.sqlite',
+			'bin/tool.bin'
+		]);
+		expect(show(repo.dir, `${outcome.tree}:assets/cache/a.sqlite`)).toBe('a sqlite database\n');
+		expect(show(repo.dir, `${outcome.tree}:bin/tool.bin`)).toBe('a tool\n');
+		expect(fixtureGit(repo.dir, ['ls-tree', outcome.tree, 'bin/tool.bin']).stdout).toMatch(/^100755 blob /);
+		expect(show(repo.dir, `${outcome.tree}:assets/.gitattributes`)).toBe('* text=auto eol=lf\n');
+		// The file that is no pointer stays as it is.
+		expect(show(repo.dir, `${outcome.tree}:assets/cache/b.sqlite`)).toBe(show(repo.dir, `${tree}:assets/cache/b.sqlite`));
+	});
+
+	it('leaves a tree with no git-lfs content and no rule as it is, and asks for no blob', () => {
+		const repo = repository('lfs-embed-none', { '.gitattributes': '* text=auto\n', 'a.txt': 'a\n' });
+		const outcome = embedLfsContent({
+			treeDir: repo.dir,
+			scratchDir: scratch('lfs-embed-none'),
+			tree: repo.tree,
+			blobsOf: () => {
+				throw new Error('no blob is needed for a tree without git-lfs content');
+			}
+		});
+		expect(outcome).toEqual({ tree: repo.tree, report: { dropped: [], embedded: [], attributes: [] }, rewrites: [], leftovers: [] });
+	});
+
+	it('fails closed on a macro: the embedded path still resolves to lfs', () => {
+		const macro = '[attr]lfsdata filter=lfs diff=lfs merge=lfs -text\n*.db lfsdata\n';
+		const repo = repository('lfs-embed-macro', { '.gitattributes': macro, 'data/x.db': pointer('x\n') });
+		const outcome = embedLfsContent({
+			treeDir: repo.dir,
+			scratchDir: scratch('lfs-embed-macro'),
+			tree: repo.tree,
+			blobsOf: () => new Map([['data/x.db', storeBlob(repo.dir, 'x\n')]])
+		});
+		expect(outcome.report).toEqual({ dropped: [], embedded: ['data/x.db'], attributes: [] });
+		expect(outcome.leftovers).toEqual([
+			{ path: 'data/x.db', rules: [{ file: '.gitattributes', line: 1, text: '[attr]lfsdata filter=lfs diff=lfs merge=lfs -text' }] }
+		]);
+	});
+});
+
+describe('the objects git-lfs content names', () => {
+	it('come from the git-lfs storage of the fork tree, each checked against its pointer; a missing or damaged one is CK-E-LFS', () => {
+		const repo = repository('lfs-objects', {
+			'assets/.gitattributes': VSCODE_COPILOT_ATTRIBUTES,
+			'assets/cache/a.sqlite': pointer('a sqlite database\n'),
+			'assets/cache/same.sqlite': pointer('a sqlite database\n')
+		});
+		const content = lfsContentOf({ treeDir: repo.dir, scratchDir: scratch('lfs-objects'), tree: repo.tree });
+		const oid = sha256('a sqlite database\n');
+		const source = lfsObjectPath(join(repo.dir, '.git', 'lfs'), oid);
+		mkdirSync(dirname(source), { recursive: true });
+		writeFileSync(source, 'a sqlite database\n', 'utf8');
+		// One object for the two paths that name it.
+		expect(lfsObjectsOf(content, { forkTree: repo.dir, pinSha: 'pin' })).toEqual([
+			{ oid, size: 18, paths: ['assets/cache/a.sqlite', 'assets/cache/same.sqlite'], source }
+		]);
+
+		writeFileSync(source, 'a sqlite DATABASE\n', 'utf8');
+		const damaged = thrown(() => lfsObjectsOf(content, { forkTree: repo.dir, pinSha: 'pin' }));
+		expect(damaged.code).toBe('LFS');
+		expect(damaged.message).toContain(`sha256 ${oid} in the git-lfs storage of the fork tree does not match its pointer`);
+
+		rmSync(source);
+		const missing = thrown(() => lfsObjectsOf(content, { forkTree: repo.dir, pinSha: 'pin' }));
+		expect(missing.code).toBe('LFS');
+		expect(missing.message).toContain(
+			`assets/cache/a.sqlite, assets/cache/same.sqlite: sha256 ${oid} is not in the git-lfs storage of the fork tree`
+		);
+		expect(missing.hint).toContain(`lfs fetch origin pin`);
+	});
+});
+
+/** A blob of `text` in the objects of `dir`, written as it is. */
+function storeBlob(dir: string, text: string): string {
+	const stored = runGit({ args: ['hash-object', '-w', '--no-filters', '--stdin'], cwd: dir, input: text });
+	expect(stored.status, stored.stderr).toBe(0);
+	return stored.stdout.trim();
+}
+
+function thrown(run: () => unknown): CkError {
+	try {
+		run();
+	} catch (error) {
+		if (error instanceof CkError) return error;
+		throw error;
+	}
+	throw new Error('expected a codkit error');
+}
 
 function repository(label: string, content: Readonly<Record<string, string>>): { readonly dir: string; readonly tree: string } {
 	const dir = makeTempRoot(`${label}-repo`);

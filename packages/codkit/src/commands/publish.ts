@@ -27,6 +27,7 @@ const AUTHOR = '--author';
 const MESSAGE_FILE = '--message-file';
 const SCRUB = '--scrub';
 const NO_LFS = '--no-lfs';
+const EMBED_LFS = '--embed-lfs';
 const EXPORT_BARE = '--export-bare';
 const EXPORT_REPO = '--export-repo';
 const BOT_CONFIRMATION = '--yes-i-am-publish-bot';
@@ -64,6 +65,7 @@ async function run(ctx: CommandContext): Promise<number> {
 		orphan: commandFlagGiven(ctx.commandFlags, ORPHAN),
 		scrub: commandFlagGiven(ctx.commandFlags, SCRUB),
 		noLfs: commandFlagGiven(ctx.commandFlags, NO_LFS),
+		embedLfs: commandFlagGiven(ctx.commandFlags, EMBED_LFS),
 		export: exportRequest(ctx)
 	});
 	ctx.out.setData(dataOf(result));
@@ -142,7 +144,10 @@ function dataOf(result: PublishReceiptResult): JsonValue {
 						leftovers: result.scrub.leftovers.map((leftover) => ({ ...leftover, tokens: [...leftover.tokens] })),
 						vocabulary: { ...result.scrub.vocabulary }
 					},
-		lfs: result.lfs === null ? null : { dropped: [...result.lfs.dropped], attributes: [...result.lfs.attributes] },
+		lfs:
+			result.lfs === null
+				? null
+				: { dropped: [...result.lfs.dropped], embedded: [...result.lfs.embedded], attributes: [...result.lfs.attributes] },
 		export: result.export === null ? null : { ...result.export },
 		inputs: result.inputs.map((input) => ({ ...input }))
 	};
@@ -163,6 +168,7 @@ export const publishCommand: CommandDefinition = {
 		MESSAGE_FILE,
 		SCRUB,
 		NO_LFS,
+		EMBED_LFS,
 		EXPORT_BARE,
 		EXPORT_REPO,
 		BOT_CONFIRMATION,

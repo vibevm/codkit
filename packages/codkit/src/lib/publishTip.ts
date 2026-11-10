@@ -4,18 +4,20 @@
 // (##PUBLISH-SQUASH), or one squashed commit without a parent
 // (##PUBLISH-ORPHAN) - the squashed tree scrubbed under --scrub
 // (##PUBLISH-SCRUB), and every form without its git-lfs content under --no-lfs
-// (##PUBLISH-NO-LFS). Every object is written into the disposable fork; nothing
-// here pushes.
+// (##PUBLISH-NO-LFS) or with it embedded under --embed-lfs (##PUBLISH-EMBED-LFS).
+// Every object is written into the disposable fork; nothing here pushes.
 
 import { join } from 'node:path';
 import type { ProjectType } from '@codkit/type-api';
 import type { CodkitConfig, PublishConfig } from './configFile.ts';
 import { loadConventions } from './conventionsFile.ts';
+import { gitOk } from './gitx.ts';
 import type { Output } from './jsonOut.ts';
 import { ckError } from './messages.ts';
 import type { CkError } from './messages.ts';
-import { dropLfsContent, lfsCommit } from './publishLfs.ts';
-import type { LfsOutcome, LfsReport } from './publishLfs.ts';
+import { lfsObjectsOf } from './publishExportLfs.ts';
+import { dropLfsContent, embedLfsContent, lfsCommit } from './publishLfs.ts';
+import type { LfsBlobs, LfsOutcome, LfsReport } from './publishLfs.ts';
 import { reportScrub, scrubReleaseTree, squashCommit, treeOf } from './publishRelease.ts';
 import type { ScrubReport, SquashRequest } from './publishRelease.ts';
 import { scrubSettingsOf, vocabularySources } from './publishVocabulary.ts';
@@ -48,6 +50,9 @@ export type TipRequest = {
 	readonly orphan: boolean;
 	readonly scrub: boolean;
 	readonly noLfs: boolean;
+	readonly embedLfs: boolean;
+	/** The fork tree whose git-lfs storage holds the objects `--embed-lfs` writes in. */
+	readonly forkTree: string;
 	/** The joined `publish` section of the published commit and of this machine. */
 	readonly publishConfig: PublishConfig | undefined;
 	readonly exclude: readonly string[];
@@ -69,6 +74,15 @@ export type ShapedTip =
 			readonly lfs: LfsReport | null;
 	  };
 
+/** ##PUBLISH-EMBED-LFS: `--no-lfs` and `--embed-lfs` exclude each other; both are refused before any gate. */
+export function lfsFlagsRefusal(): CkError {
+	return ckError(
+		'CONFIG',
+		'--no-lfs and --embed-lfs exclude each other',
+		'--no-lfs leaves the git-lfs content out of the release, --embed-lfs puts it in as ordinary files: give one of them'
+	);
+}
+
 /** ##PUBLISH-ORPHAN: `--orphan` is a modifier of `--squash`; alone it is refused before any gate. */
 export function orphanRefusal(): CkError {
 	return ckError(
@@ -81,10 +95,11 @@ export function orphanRefusal(): CkError {
 /**
  * The published tip in the form the flags ask for. Without `--squash` it is the
  * checked tip - followed by one generated commit that leaves out the git-lfs
- * content under `--no-lfs`; with it, one commit over the tree the checked
- * history ends at - scrubbed under `--scrub`, without git-lfs content under
- * `--no-lfs` - on the pin, or without a parent under `--orphan`. A scrub or a
- * rewrite that leaves anything behind is reported, and nothing is committed.
+ * content under `--no-lfs`, or embeds it under `--embed-lfs`; with it, one
+ * commit over the tree the checked history ends at - scrubbed under `--scrub`,
+ * without git-lfs content under `--no-lfs`, with it embedded under
+ * `--embed-lfs` - on the pin, or without a parent under `--orphan`. A scrub or
+ * a rewrite that leaves anything behind is reported, and nothing is committed.
  */
 export function shapeTip(request: TipRequest): ShapedTip {
 	if (request.squash === null || request.squashDate === null) return generatedTip(request);
@@ -98,8 +113,8 @@ export function shapeTip(request: TipRequest): ShapedTip {
 		tree = scrubbed.tree;
 	}
 	let lfsReport: LfsReport | null = null;
-	if (request.noLfs) {
-		const outcome = withoutLfs(request, tree);
+	if (request.noLfs || request.embedLfs) {
+		const outcome = lfsShaped(request, tree);
 		lfsReport = outcome.report;
 		if (outcome.leftovers.length > 0) return { ok: false, status: 'lfs-failed', scrub: scrubReport, lfs: outcome.report };
 		tree = outcome.tree;
@@ -112,14 +127,15 @@ export function shapeTip(request: TipRequest): ShapedTip {
 	return { ok: true, tip, squash: { parent, tree, unsquashedTip: request.checkedTip, author }, scrub: scrubReport, lfs: lfsReport };
 }
 
-/** The third form: the checked history, and under `--no-lfs` one more generated commit when the tree changes. */
+/** The third form: the checked history, and under a git-lfs flag one more generated commit when the tree changes. */
 function generatedTip(request: TipRequest): ShapedTip {
-	if (!request.noLfs) return { ok: true, tip: request.checkedTip, squash: null, scrub: null, lfs: null };
+	if (!request.noLfs && !request.embedLfs) return { ok: true, tip: request.checkedTip, squash: null, scrub: null, lfs: null };
 	const tree = treeOf(request.treeDir, request.checkedTip);
-	const outcome = withoutLfs(request, tree);
+	const outcome = lfsShaped(request, tree);
 	if (outcome.leftovers.length > 0) return { ok: false, status: 'lfs-failed', scrub: null, lfs: outcome.report };
 	if (outcome.tree === tree) return { ok: true, tip: request.checkedTip, squash: null, scrub: null, lfs: outcome.report };
 	const tip = lfsCommit({
+		kind: request.embedLfs ? 'embed' : 'drop',
 		treeDir: request.treeDir,
 		parent: request.checkedTip,
 		tree: outcome.tree,
@@ -128,38 +144,78 @@ function generatedTip(request: TipRequest): ShapedTip {
 		pinSha: request.config.pin.sha,
 		date: pinCommitDate(request.treeDir, request.config.pin.sha)
 	});
-	request.out.info(`no-lfs: ${request.checkedTip.slice(0, 12)} -> ${tip.slice(0, 12)} (tree ${outcome.tree.slice(0, 12)})`);
+	request.out.info(`${lfsWord(request)}: ${request.checkedTip.slice(0, 12)} -> ${tip.slice(0, 12)} (tree ${outcome.tree.slice(0, 12)})`);
 	return { ok: true, tip, squash: null, scrub: null, lfs: outcome.report };
 }
 
-/** ##PUBLISH-NO-LFS over one tree, reported line by line; every leftover of the check is an error. */
-function withoutLfs(request: TipRequest, tree: string): LfsOutcome {
-	const outcome = dropLfsContent({ treeDir: request.treeDir, scratchDir: join(request.workspaceRoot, 'lfs'), tree });
+/** The word of the git-lfs flag of the run, as its info lines open. */
+function lfsWord(request: TipRequest): 'embed-lfs' | 'no-lfs' {
+	return request.embedLfs ? 'embed-lfs' : 'no-lfs';
+}
+
+/**
+ * ##PUBLISH-NO-LFS or ##PUBLISH-EMBED-LFS over one tree, reported line by line;
+ * every leftover of the check is an error.
+ */
+function lfsShaped(request: TipRequest, tree: string): LfsOutcome {
+	const word = lfsWord(request);
+	const scratchDir = join(request.workspaceRoot, 'lfs');
+	const embedded = { objects: 0, bytes: 0 };
+	const outcome = request.embedLfs
+		? embedLfsContent({ treeDir: request.treeDir, scratchDir, tree, blobsOf: objectBlobs(request, embedded) })
+		: dropLfsContent({ treeDir: request.treeDir, scratchDir, tree });
 	for (const leftover of outcome.leftovers) {
 		const rules = leftover.rules.map((rule) => `${rule.file}:${rule.line} (${rule.text})`).join(', ');
 		request.out.addError({
 			code: 'CONFIG',
 			message:
 				leftover.path === null
-					? `--no-lfs left a rule that names filter=lfs: ${rules}`
-					: `--no-lfs left ${leftover.path} to git-lfs: its filter still resolves to lfs; the rule comes from ${rules === '' ? 'an attribute file above it that names no filter=lfs in a line of its own' : rules}`,
-			hint: 'the rewrite removes a rule that names a pattern and filter=lfs, not a macro or another form: change the attributes through the patch set, or publish without --no-lfs; nothing was pushed or exported'
+					? `--${word} left a rule that names filter=lfs: ${rules}`
+					: `--${word} left ${leftover.path} to git-lfs: its filter still resolves to lfs; the rule comes from ${rules === '' ? 'an attribute file above it that names no filter=lfs in a line of its own' : rules}`,
+			hint: `the rewrite removes a rule that names a pattern and filter=lfs, not a macro or another form: change the attributes through the patch set, or publish without --${word}; nothing was pushed or exported`
 		});
 	}
 	if (outcome.leftovers.length > 0) return outcome;
 	if (outcome.tree === tree) {
-		request.out.info('no-lfs: the tree carries no git-lfs content and no git-lfs rule; nothing was left out');
+		request.out.info(
+			`${word}: the tree carries no git-lfs content and no git-lfs rule; nothing was ${request.embedLfs ? 'embedded' : 'left out'}`
+		);
 		return outcome;
 	}
 	for (const rewrite of outcome.rewrites) {
 		request.out.info(
-			`no-lfs: ${rewrite.path}: ${rewrite.rules} rule(s) removed${rewrite.removed ? '; nothing is left, the file is left out' : ''}`
+			`${word}: ${rewrite.path}: ${rewrite.rules} rule(s) removed${rewrite.removed ? '; nothing is left, the file is left out' : ''}`
 		);
 	}
 	request.out.info(
-		`no-lfs: ${outcome.report.dropped.length} git-lfs path(s) left out, ${outcome.report.attributes.length} attribute file(s) changed`
+		request.embedLfs
+			? `embed-lfs: ${outcome.report.embedded.length} git-lfs path(s) embedded from ${embedded.objects} object(s) of ${embedded.bytes} byte(s), ${outcome.report.attributes.length} attribute file(s) changed`
+			: `no-lfs: ${outcome.report.dropped.length} git-lfs path(s) left out, ${outcome.report.attributes.length} attribute file(s) changed`
 	);
 	return outcome;
+}
+
+/**
+ * ##PUBLISH-EMBED-LFS: the blob of each path's object, the object found in the
+ * git-lfs storage of the fork tree and checked against its pointer before it is
+ * written into the disposable fork as it is - no filter runs. `embedded` counts
+ * the objects and their bytes.
+ */
+function objectBlobs(request: TipRequest, embedded: { objects: number; bytes: number }): LfsBlobs {
+	return (content) => {
+		const objects = lfsObjectsOf(content, { forkTree: request.forkTree, pinSha: request.config.pin.sha });
+		const stored = gitOk(
+			{
+				args: ['hash-object', '-w', '--no-filters', '--stdin-paths'],
+				cwd: request.treeDir,
+				input: objects.map((object) => `${object.source}\n`).join('')
+			},
+			{ code: 'LFS', message: 'cannot write the git-lfs objects of the release into the disposable fork' }
+		).stdout.split('\n');
+		embedded.objects = objects.length;
+		embedded.bytes = objects.reduce((sum, object) => sum + object.size, 0);
+		return new Map(objects.flatMap((object, index) => object.paths.map((path) => [path, stored[index] ?? ''] as const)));
+	};
 }
 
 /** ##PUBLISH-SCRUB: the scrubbed release tree, every leftover reported as an error. */

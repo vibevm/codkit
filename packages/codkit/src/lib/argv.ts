@@ -140,6 +140,7 @@ const COMMAND_FLAG_KINDS: ReadonlyMap<string, 'boolean' | 'value' | 'repeatable'
 	['--message-file', 'value'],
 	['--scrub', 'boolean'],
 	['--no-lfs', 'boolean'],
+	['--embed-lfs', 'boolean'],
 	['--export-bare', 'value'],
 	['--export-repo', 'value'],
 	['--yes-i-am-publish-bot', 'boolean'],

@@ -1,7 +1,9 @@
 /** @scope spec://codkit/modules/codkit/PROP-007#PUBLISH-NO-LFS */
 // `publish --no-lfs` (PROP-007 ##PUBLISH-NO-LFS, ##PUBLISH-NO-LFS-REWRITE,
 // ##PUBLISH-NO-LFS-FAIL-CLOSED): the release tree without the content git-lfs
-// tracks and without the rules that make it track anything.
+// tracks and without the rules that make it track anything. `--embed-lfs`
+// (##PUBLISH-EMBED-LFS) is the same transformation with the bytes of each
+// object in place of its pointer instead of the path left out.
 //
 // The attributes of a tree are resolved from the .gitattributes files of that
 // tree and of nothing else. `git check-attr --source=<tree>` reads them from the
@@ -96,35 +98,66 @@ export function linesNamingLfsFilter(file, bytes) {
  * and is checked all the same.
  */
 export function dropLfsContent(options) {
+    return transformLfs(options, null);
+}
+/**
+ * ##PUBLISH-EMBED-LFS: the tree with an ordinary blob of each object in place
+ * of the pointer that names it - the blob `blobsOf` answers for the path, with
+ * the path's own mode - and without the rules that name `filter=lfs`, written
+ * into `treeDir`, and what the fail-closed check found in it.
+ */
+export function embedLfsContent(options) {
+    return transformLfs(options, options.blobsOf);
+}
+/** ##PUBLISH-NO-LFS steps 1-4: the paths left out without `blobsOf`, replaced by its blobs with it. */
+function transformLfs(options, blobsOf) {
     const oracle = attributeOracle(options.treeDir, options.scratchDir);
     const before = classify(oracle, options.tree);
     const content = lfsContent(oracle, before);
     const rewrites = before.attributes
         .map((file) => ({ file, rewrite: rewriteAttributes(file.bytes) }))
         .filter((entry) => entry.rewrite.rules > 0);
-    const dropped = content.map((entry) => entry.path);
-    const changed = dropped.length > 0 || rewrites.length > 0;
-    const tree = changed ? writeReleaseTree(options, dropped, rewrites) : options.tree;
+    const paths = content.map((entry) => entry.path);
+    const dropped = blobsOf === null ? paths : [];
+    const replaced = blobsOf === null || content.length === 0 ? [] : replacementsOf(before, content, blobsOf(content));
+    const changed = paths.length > 0 || rewrites.length > 0;
+    const tree = changed ? writeReleaseTree(options, dropped, replaced, rewrites) : options.tree;
     return {
         tree,
-        report: { dropped, attributes: rewrites.map((entry) => entry.file.path) },
+        report: { dropped, embedded: blobsOf === null ? [] : paths, attributes: rewrites.map((entry) => entry.file.path) },
         rewrites: rewrites.map((entry) => ({ path: entry.file.path, rules: entry.rewrite.rules, removed: entry.rewrite.bytes === null })),
         leftovers: leftoversOf(classify(oracle, tree))
     };
+}
+/** Each path of the git-lfs content with its own mode and the blob that takes the place of its pointer. */
+function replacementsOf(classified, content, blobs) {
+    const modes = new Map(classified.regular.map((entry) => [entry.path, entry.mode]));
+    return content.map((entry) => {
+        const blob = blobs.get(entry.path);
+        const mode = modes.get(entry.path);
+        if (blob === undefined || mode === undefined)
+            throw ckError('INTERNAL', `--embed-lfs has no blob for ${entry.path}`);
+        return { path: entry.path, mode, blob };
+    });
 }
 /** The git-lfs content of a tree (##PUBLISH-NO-LFS), sorted by path: what an export that keeps git-lfs carries. */
 export function lfsContentOf(options) {
     const oracle = attributeOracle(options.treeDir, options.scratchDir);
     return lfsContent(oracle, classify(oracle, options.tree));
 }
+/** The subject of the generated commit of each git-lfs flag, and what its failure to write says. */
+const LFS_COMMIT = {
+    drop: { subject: 'codkit: leave out git-lfs content', failure: 'cannot write the commit that leaves out the git-lfs content' },
+    embed: { subject: 'codkit: embed git-lfs content', failure: 'cannot write the commit that embeds the git-lfs content' }
+};
 /**
- * The generated commit that ends the history under `--no-lfs` without
- * `--squash`: the identity and date of every generated commit, the canonical
- * trailers and no `Codkit-Artifact`.
+ * The generated commit that ends the history under `--no-lfs` or `--embed-lfs`
+ * without `--squash`: the identity and date of every generated commit, the
+ * canonical trailers and no `Codkit-Artifact`.
  */
 export function lfsCommit(options) {
     const message = [
-        'codkit: leave out git-lfs content',
+        LFS_COMMIT[options.kind].subject,
         '',
         `Codkit-Patchset-Commit: ${options.patchSetCommit}`,
         `Codkit-Upstream-Pin: ${options.pinTag}@${options.pinSha}`
@@ -137,7 +170,7 @@ export function lfsCommit(options) {
         GIT_COMMITTER_EMAIL: COMMIT_AUTHOR_EMAIL,
         GIT_COMMITTER_DATE: options.date
     };
-    return gitOk({ args: ['commit-tree', options.tree, '-p', options.parent, '-m', message], cwd: options.treeDir, env }, { code: 'CONFIG', message: 'cannot write the commit that leaves out the git-lfs content' }).stdout.trim();
+    return gitOk({ args: ['commit-tree', options.tree, '-p', options.parent, '-m', message], cwd: options.treeDir, env }, { code: 'CONFIG', message: LFS_COMMIT[options.kind].failure }).stdout.trim();
 }
 /** The oracle of the attributes: a bare repository of the scratch that reads the objects of `treeDir`. */
 function attributeOracle(treeDir, scratchDir) {
@@ -154,7 +187,7 @@ function attributeOracle(treeDir, scratchDir) {
 /** The regular files of a tree, the ones whose filter is lfs, and its attribute files with their bytes. */
 function classify(oracle, tree) {
     if (git(oracle, ['cat-file', '-t', tree], `cannot read the tree ${tree}`) !== 'tree') {
-        throw ckError('CONFIG', `--no-lfs was given ${tree}, which is not a tree`);
+        throw ckError('CONFIG', `the git-lfs transformation was given ${tree}, which is not a tree`);
     }
     const regular = treeEntries(oracle, tree).filter((entry) => entry.mode === '100644' || entry.mode === '100755');
     const files = regular.filter((entry) => entry.path === ATTRIBUTES || entry.path.endsWith(`/${ATTRIBUTES}`));
@@ -218,15 +251,19 @@ function attributeFilesAbove(path) {
         .concat(ATTRIBUTES)
         .reverse();
 }
-/** The tree with the paths removed and the attribute files rewritten, in a temporary index of `treeDir`. */
-function writeReleaseTree(options, dropped, rewrites) {
+/**
+ * The tree with the paths removed, the pointers replaced and the attribute
+ * files rewritten, in a temporary index of `treeDir`.
+ */
+function writeReleaseTree(options, dropped, replaced, rewrites) {
     const env = { GIT_INDEX_FILE: join(options.scratchDir, 'lfs.index') };
-    gitOk({ args: ['read-tree', options.tree], cwd: options.treeDir, env }, { code: 'CONFIG', message: 'cannot read the release tree for --no-lfs' });
+    gitOk({ args: ['read-tree', options.tree], cwd: options.treeDir, env }, { code: 'CONFIG', message: 'cannot read the release tree for its git-lfs content' });
     const removed = [...dropped, ...rewrites.filter((entry) => entry.rewrite.bytes === null).map((entry) => entry.file.path)];
     for (let index = 0; index < removed.length; index += PATHS_PER_CALL) {
         gitOk({ args: ['update-index', '--force-remove', '--', ...removed.slice(index, index + PATHS_PER_CALL)], cwd: options.treeDir, env }, { code: 'CONFIG', message: 'cannot leave the git-lfs content out of the release tree' });
     }
     const kept = rewrites.filter((entry) => entry.rewrite.bytes !== null);
+    const staged = replaced.map((entry) => `${entry.mode} ${entry.blob}\t${entry.path}\0`);
     if (kept.length > 0) {
         const scratch = kept.map((entry, index) => {
             const path = join(options.scratchDir, `attributes-${index}`);
@@ -239,10 +276,12 @@ function writeReleaseTree(options, dropped, rewrites) {
             env,
             input: scratch.map((path) => `${path}\n`).join('')
         }, { code: 'CONFIG', message: 'cannot store the rewritten attribute files of the release' }).stdout.split('\n');
-        const entries = kept.map((entry, index) => `${entry.file.mode} ${stored[index] ?? ''}\t${entry.file.path}\0`).join('');
-        gitOk({ args: ['update-index', '-z', '--index-info'], cwd: options.treeDir, env, input: entries }, { code: 'CONFIG', message: 'cannot stage the rewritten attribute files of the release' });
+        staged.push(...kept.map((entry, index) => `${entry.file.mode} ${stored[index] ?? ''}\t${entry.file.path}\0`));
     }
-    return gitOk({ args: ['write-tree'], cwd: options.treeDir, env }, { code: 'CONFIG', message: 'cannot write the release tree without git-lfs content' }).stdout.trim();
+    if (staged.length > 0) {
+        gitOk({ args: ['update-index', '-z', '--index-info'], cwd: options.treeDir, env, input: staged.join('') }, { code: 'CONFIG', message: 'cannot stage the rewritten git-lfs content of the release' });
+    }
+    return gitOk({ args: ['write-tree'], cwd: options.treeDir, env }, { code: 'CONFIG', message: 'cannot write the release tree of the git-lfs transformation' }).stdout.trim();
 }
 /** `ls-tree -r -l` of a tree: every entry with its mode, object, size and path; a commit entry has no size. */
 function treeEntries(oracle, tree) {

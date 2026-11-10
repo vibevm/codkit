@@ -4,7 +4,8 @@
 // tip's tree, not of the history - copied from the lfs storage of the fork
 // tree into its own and checked against the pointers. Every object is found
 // and checked in the fork tree before the export exists; codkit never fetches
-// one.
+// one. `--embed-lfs` (##PUBLISH-EMBED-LFS) takes its objects the same way,
+// before it writes them in place of the pointers.
 import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,7 +21,16 @@ const READ_CHUNK = 1024 * 1024;
  */
 export function tipLfsObjects(options) {
     const tree = gitOk({ args: ['rev-parse', '--verify', `${options.tip}^{tree}`], cwd: options.forkDir }, { code: 'CONFIG', message: `cannot read the tree of ${options.tip}` }).stdout.trim();
-    const content = lfsContentOf({ treeDir: options.forkDir, scratchDir: options.scratchDir, tree });
+    return lfsObjectsOf(lfsContentOf({ treeDir: options.forkDir, scratchDir: options.scratchDir, tree }), options);
+}
+/**
+ * The objects the pointers of `content` name - what an export carries, and
+ * what `--embed-lfs` writes in place of the pointers - each found in the lfs
+ * storage of the fork tree and checked against its pointer; a missing or
+ * mismatched object, or a pointer that names none, is exit 2 `CK-E-LFS`
+ * naming every path and id.
+ */
+export function lfsObjectsOf(content, options) {
     if (content.length === 0)
         return [];
     const storage = join(gitOk({ args: ['rev-parse', '--path-format=absolute', '--git-common-dir'], cwd: options.forkTree }, { code: 'LFS', message: `cannot locate the git-lfs storage of the fork tree ${options.forkTree}` }).stdout.trim(), 'lfs');

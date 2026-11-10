@@ -144,7 +144,7 @@ describe('git-lfs in an export', () => {
 		expect(result.exitCode, JSON.stringify(result.envelope.errors)).toBe(0);
 		expect(objectData(result.envelope)).toMatchObject({
 			export: { kind: 'repository', path, lfsObjects: 0 },
-			lfs: { dropped: [LFS_EXTRA_PATH, LFS_SAMPLE_PATH], attributes: [LFS_ATTRIBUTES_PATH] }
+			lfs: { dropped: [LFS_EXTRA_PATH, LFS_SAMPLE_PATH], embedded: [], attributes: [LFS_ATTRIBUTES_PATH] }
 		});
 		expect(existsSync(join(path, '.git', 'lfs'))).toBe(false);
 		const config = readFileSync(join(path, '.git', 'config'), 'utf8');

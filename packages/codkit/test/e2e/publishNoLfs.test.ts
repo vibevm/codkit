@@ -44,7 +44,7 @@ import { cleanupTempRoots } from '../support/tmp.ts';
 afterAll(cleanupTempRoots);
 
 const DROPPED = [LFS_EXTRA_PATH, LFS_SAMPLE_PATH];
-const LFS_REPORT = { dropped: DROPPED, attributes: [LFS_ATTRIBUTES_PATH] };
+const LFS_REPORT = { dropped: DROPPED, embedded: [], attributes: [LFS_ATTRIBUTES_PATH] };
 const REWRITE_DIFF = `M\t${LFS_ATTRIBUTES_PATH}\nD\t${LFS_EXTRA_PATH}\nD\t${LFS_SAMPLE_PATH}`;
 const LFS_INSTALLED = runGit({ args: ['lfs', 'version'], cwd: process.cwd() }).status === 0;
 
@@ -181,7 +181,7 @@ describe('publish --no-lfs where there is nothing to leave out, or where it cann
 		expect(same.envelope.data).toMatchObject({
 			status: 'up-to-date',
 			tip: objectData(plain.envelope)['tip'],
-			lfs: { dropped: [], attributes: [] }
+			lfs: { dropped: [], embedded: [], attributes: [] }
 		});
 		expect(infoLines(same.envelope)).toContain('no-lfs: the tree carries no git-lfs content and no git-lfs rule; nothing was left out');
 
@@ -193,7 +193,7 @@ describe('publish --no-lfs where there is nothing to leave out, or where it cann
 		expect(again.envelope.data).toMatchObject({
 			status: 'up-to-date',
 			tip: objectData(squashed.envelope)['tip'],
-			lfs: { dropped: [], attributes: [] }
+			lfs: { dropped: [], embedded: [], attributes: [] }
 		});
 	}, 300_000);
 
@@ -213,7 +213,11 @@ describe('publish --no-lfs where there is nothing to leave out, or where it cann
 		]) {
 			const refused = await invokePublish(fixture, flags);
 			expect(refused.exitCode).toBe(1);
-			expect(refused.envelope.data).toMatchObject({ status: 'lfs-failed', tip: null, lfs: { dropped: [LFS_MACRO_PATH], attributes: [] } });
+			expect(refused.envelope.data).toMatchObject({
+				status: 'lfs-failed',
+				tip: null,
+				lfs: { dropped: [LFS_MACRO_PATH], embedded: [], attributes: [] }
+			});
 			expect(refused.envelope.errors).toEqual([
 				expect.objectContaining({ code: 'CK-E-CONFIG', message: `--no-lfs left a rule that names filter=lfs: ${rule}` })
 			]);

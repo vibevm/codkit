@@ -23,7 +23,7 @@ import { assertExportTarget, writeExport } from './publishExport.ts';
 import type { ExportRequest, PublishExport } from './publishExport.ts';
 import type { LfsReport } from './publishLfs.ts';
 import type { ScrubReport, SquashRequest } from './publishRelease.ts';
-import { orphanRefusal, shapeTip } from './publishTip.ts';
+import { lfsFlagsRefusal, orphanRefusal, shapeTip } from './publishTip.ts';
 import type { PublishSquash } from './publishTip.ts';
 import { materializeWorkspace } from './publishWorkspace.ts';
 import type { PublishWorkspace } from './publishWorkspace.ts';
@@ -86,6 +86,8 @@ export type PublishOptions = {
 	readonly organizationPolicyDirectory?: string;
 	/** `--no-lfs`: a tip that needs no git-lfs (##PUBLISH-NO-LFS). */
 	readonly noLfs?: boolean;
+	/** `--embed-lfs`: a tip that needs no git-lfs and keeps every file (##PUBLISH-EMBED-LFS). */
+	readonly embedLfs?: boolean;
 	/** `--export-bare` or `--export-repo`: a new local repository instead of the remote (##PUBLISH-EXPORT). */
 	readonly export?: ExportRequest | null;
 	readonly checkpoint?: (checkpoint: PublishCheckpoint) => void;
@@ -109,7 +111,7 @@ export type PublishResult = {
 	readonly checks: CiResult | null;
 	readonly squash: PublishSquash | null;
 	readonly scrub: ScrubReport | null;
-	/** What `--no-lfs` left out; null without the flag (##PUBLISH-NO-LFS). */
+	/** What `--no-lfs` left out or `--embed-lfs` embedded; null without either flag (##PUBLISH-NO-LFS, ##PUBLISH-EMBED-LFS). */
 	readonly lfs: LfsReport | null;
 	/** The repository an export created; null without an export flag (##PUBLISH-EXPORT). */
 	readonly export: PublishExport | null;
@@ -124,6 +126,7 @@ const UNOBSERVED: RemoteObservation = { branch: null, tag: null };
 
 export async function runPublish(options: PublishOptions): Promise<PublishResult> {
 	if (options.orphan === true && (options.squash ?? null) === null) throw orphanRefusal();
+	if (options.noLfs === true && options.embedLfs === true) throw lfsFlagsRefusal();
 	assertPublishGate(options);
 	const destination = options.export ?? null;
 	// An export has no remote: publishRemoteUrl is neither required nor read (##PUBLISH-EXPORT).
@@ -225,6 +228,8 @@ export async function runPublish(options: PublishOptions): Promise<PublishResult
 			orphan: options.orphan === true,
 			scrub,
 			noLfs: options.noLfs === true,
+			embedLfs: options.embedLfs === true,
+			forkTree: options.resolution.path,
 			publishConfig,
 			exclude,
 			out: options.out
@@ -260,7 +265,7 @@ export async function runPublish(options: PublishOptions): Promise<PublishResult
 				branchRef,
 				tagRef,
 				tip,
-				keepLfs: options.noLfs !== true,
+				keepLfs: options.noLfs !== true && options.embedLfs !== true,
 				forkTree: options.resolution.path,
 				pinSha: snapshotConfig.pin.sha,
 				out: options.out,

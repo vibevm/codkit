@@ -14,7 +14,7 @@ import { resolvePatchSetRef } from './inventory.js';
 import { acquireLock } from './lock.js';
 import { ckError } from './messages.js';
 import { assertExportTarget, writeExport } from './publishExport.js';
-import { orphanRefusal, shapeTip } from './publishTip.js';
+import { lfsFlagsRefusal, orphanRefusal, shapeTip } from './publishTip.js';
 import { materializeWorkspace } from './publishWorkspace.js';
 const ZERO_SHA = '0'.repeat(40);
 const SHA = /^[0-9a-f]{40}$/;
@@ -24,6 +24,8 @@ const UNOBSERVED = { branch: null, tag: null };
 export async function runPublish(options) {
     if (options.orphan === true && (options.squash ?? null) === null)
         throw orphanRefusal();
+    if (options.noLfs === true && options.embedLfs === true)
+        throw lfsFlagsRefusal();
     assertPublishGate(options);
     const destination = options.export ?? null;
     // An export has no remote: publishRemoteUrl is neither required nor read (##PUBLISH-EXPORT).
@@ -107,6 +109,8 @@ export async function runPublish(options) {
             orphan: options.orphan === true,
             scrub,
             noLfs: options.noLfs === true,
+            embedLfs: options.embedLfs === true,
+            forkTree: options.resolution.path,
             publishConfig,
             exclude,
             out: options.out
@@ -143,7 +147,7 @@ export async function runPublish(options) {
                 branchRef,
                 tagRef,
                 tip,
-                keepLfs: options.noLfs !== true,
+                keepLfs: options.noLfs !== true && options.embedLfs !== true,
                 forkTree: options.resolution.path,
                 pinSha: snapshotConfig.pin.sha,
                 out: options.out,

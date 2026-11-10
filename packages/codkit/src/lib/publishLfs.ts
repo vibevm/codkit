@@ -1,7 +1,9 @@
 /** @scope spec://codkit/modules/codkit/PROP-007#PUBLISH-NO-LFS */
 // `publish --no-lfs` (PROP-007 ##PUBLISH-NO-LFS, ##PUBLISH-NO-LFS-REWRITE,
 // ##PUBLISH-NO-LFS-FAIL-CLOSED): the release tree without the content git-lfs
-// tracks and without the rules that make it track anything.
+// tracks and without the rules that make it track anything. `--embed-lfs`
+// (##PUBLISH-EMBED-LFS) is the same transformation with the bytes of each
+// object in place of its pointer instead of the path left out.
 //
 // The attributes of a tree are resolved from the .gitattributes files of that
 // tree and of nothing else. `git check-attr --source=<tree>` reads them from the
@@ -28,8 +30,28 @@ export const LFS_POINTER_LIMIT = 1024;
 /** The object a pointer names. */
 export type LfsPointer = { readonly oid: string; readonly size: number };
 
-/** What `--no-lfs` did to a tree: the paths it left out and the attribute files it changed. */
-export type LfsReport = { readonly dropped: readonly string[]; readonly attributes: readonly string[] };
+/**
+ * What `--no-lfs` or `--embed-lfs` did to a tree: the paths it left out, the
+ * paths it embedded - one of the two is always empty - and the attribute files
+ * it changed.
+ */
+export type LfsReport = {
+	readonly dropped: readonly string[];
+	readonly embedded: readonly string[];
+	readonly attributes: readonly string[];
+};
+
+/** The tree a transformation reads, in the disposable fork, and the scratch of its oracle and index. */
+export type LfsTreeOptions = { readonly treeDir: string; readonly scratchDir: string; readonly tree: string };
+
+/**
+ * ##PUBLISH-EMBED-LFS: the blob that takes the place of each pointer, by path -
+ * written into `treeDir` by the caller from the objects the pointers name.
+ */
+export type LfsBlobs = (content: readonly LfsContent[]) => ReadonlyMap<string, string>;
+
+/** The kind of the generated commit that ends the history under a git-lfs flag without `--squash`. */
+export type LfsCommitKind = 'drop' | 'embed';
 
 /** A line of an attribute file that names `filter=lfs`: `<file>:<line>`, and its text. */
 export type LfsRuleLine = { readonly file: string; readonly line: number; readonly text: string };
@@ -52,6 +74,7 @@ export type AttributesRewrite = { readonly rules: number; readonly bytes: Uint8A
 
 type Line = { readonly text: string; readonly ending: string };
 type TreeEntry = { readonly mode: string; readonly object: string; readonly size: number; readonly path: string };
+type Replacement = { readonly path: string; readonly mode: string; readonly blob: string };
 type AttributeFile = { readonly path: string; readonly mode: string; readonly bytes: Uint8Array };
 type Classified = {
 	readonly regular: readonly TreeEntry[];
@@ -130,40 +153,75 @@ export function linesNamingLfsFilter(file: string, bytes: Uint8Array): readonly 
  * found in it. A tree the transformation leaves as it is comes back as it is -
  * and is checked all the same.
  */
-export function dropLfsContent(options: { readonly treeDir: string; readonly scratchDir: string; readonly tree: string }): LfsOutcome {
+export function dropLfsContent(options: LfsTreeOptions): LfsOutcome {
+	return transformLfs(options, null);
+}
+
+/**
+ * ##PUBLISH-EMBED-LFS: the tree with an ordinary blob of each object in place
+ * of the pointer that names it - the blob `blobsOf` answers for the path, with
+ * the path's own mode - and without the rules that name `filter=lfs`, written
+ * into `treeDir`, and what the fail-closed check found in it.
+ */
+export function embedLfsContent(options: LfsTreeOptions & { readonly blobsOf: LfsBlobs }): LfsOutcome {
+	return transformLfs(options, options.blobsOf);
+}
+
+/** ##PUBLISH-NO-LFS steps 1-4: the paths left out without `blobsOf`, replaced by its blobs with it. */
+function transformLfs(options: LfsTreeOptions, blobsOf: LfsBlobs | null): LfsOutcome {
 	const oracle = attributeOracle(options.treeDir, options.scratchDir);
 	const before = classify(oracle, options.tree);
 	const content = lfsContent(oracle, before);
 	const rewrites = before.attributes
 		.map((file) => ({ file, rewrite: rewriteAttributes(file.bytes) }))
 		.filter((entry) => entry.rewrite.rules > 0);
-	const dropped = content.map((entry) => entry.path);
-	const changed = dropped.length > 0 || rewrites.length > 0;
-	const tree = changed ? writeReleaseTree(options, dropped, rewrites) : options.tree;
+	const paths = content.map((entry) => entry.path);
+	const dropped = blobsOf === null ? paths : [];
+	const replaced = blobsOf === null || content.length === 0 ? [] : replacementsOf(before, content, blobsOf(content));
+	const changed = paths.length > 0 || rewrites.length > 0;
+	const tree = changed ? writeReleaseTree(options, dropped, replaced, rewrites) : options.tree;
 	return {
 		tree,
-		report: { dropped, attributes: rewrites.map((entry) => entry.file.path) },
+		report: { dropped, embedded: blobsOf === null ? [] : paths, attributes: rewrites.map((entry) => entry.file.path) },
 		rewrites: rewrites.map((entry) => ({ path: entry.file.path, rules: entry.rewrite.rules, removed: entry.rewrite.bytes === null })),
 		leftovers: leftoversOf(classify(oracle, tree))
 	};
 }
 
+/** Each path of the git-lfs content with its own mode and the blob that takes the place of its pointer. */
+function replacementsOf(
+	classified: Classified,
+	content: readonly LfsContent[],
+	blobs: ReadonlyMap<string, string>
+): readonly Replacement[] {
+	const modes = new Map(classified.regular.map((entry) => [entry.path, entry.mode]));
+	return content.map((entry) => {
+		const blob = blobs.get(entry.path);
+		const mode = modes.get(entry.path);
+		if (blob === undefined || mode === undefined) throw ckError('INTERNAL', `--embed-lfs has no blob for ${entry.path}`);
+		return { path: entry.path, mode, blob };
+	});
+}
+
 /** The git-lfs content of a tree (##PUBLISH-NO-LFS), sorted by path: what an export that keeps git-lfs carries. */
-export function lfsContentOf(options: {
-	readonly treeDir: string;
-	readonly scratchDir: string;
-	readonly tree: string;
-}): readonly LfsContent[] {
+export function lfsContentOf(options: LfsTreeOptions): readonly LfsContent[] {
 	const oracle = attributeOracle(options.treeDir, options.scratchDir);
 	return lfsContent(oracle, classify(oracle, options.tree));
 }
 
+/** The subject of the generated commit of each git-lfs flag, and what its failure to write says. */
+const LFS_COMMIT: Readonly<Record<LfsCommitKind, { readonly subject: string; readonly failure: string }>> = {
+	drop: { subject: 'codkit: leave out git-lfs content', failure: 'cannot write the commit that leaves out the git-lfs content' },
+	embed: { subject: 'codkit: embed git-lfs content', failure: 'cannot write the commit that embeds the git-lfs content' }
+};
+
 /**
- * The generated commit that ends the history under `--no-lfs` without
- * `--squash`: the identity and date of every generated commit, the canonical
- * trailers and no `Codkit-Artifact`.
+ * The generated commit that ends the history under `--no-lfs` or `--embed-lfs`
+ * without `--squash`: the identity and date of every generated commit, the
+ * canonical trailers and no `Codkit-Artifact`.
  */
 export function lfsCommit(options: {
+	readonly kind: LfsCommitKind;
 	readonly treeDir: string;
 	readonly parent: string;
 	readonly tree: string;
@@ -173,7 +231,7 @@ export function lfsCommit(options: {
 	readonly date: string;
 }): string {
 	const message = [
-		'codkit: leave out git-lfs content',
+		LFS_COMMIT[options.kind].subject,
 		'',
 		`Codkit-Patchset-Commit: ${options.patchSetCommit}`,
 		`Codkit-Upstream-Pin: ${options.pinTag}@${options.pinSha}`
@@ -188,7 +246,7 @@ export function lfsCommit(options: {
 	};
 	return gitOk(
 		{ args: ['commit-tree', options.tree, '-p', options.parent, '-m', message], cwd: options.treeDir, env },
-		{ code: 'CONFIG', message: 'cannot write the commit that leaves out the git-lfs content' }
+		{ code: 'CONFIG', message: LFS_COMMIT[options.kind].failure }
 	).stdout.trim();
 }
 
@@ -216,7 +274,7 @@ function attributeOracle(treeDir: string, scratchDir: string): string {
 /** The regular files of a tree, the ones whose filter is lfs, and its attribute files with their bytes. */
 function classify(oracle: string, tree: string): Classified {
 	if (git(oracle, ['cat-file', '-t', tree], `cannot read the tree ${tree}`) !== 'tree') {
-		throw ckError('CONFIG', `--no-lfs was given ${tree}, which is not a tree`);
+		throw ckError('CONFIG', `the git-lfs transformation was given ${tree}, which is not a tree`);
 	}
 	const regular = treeEntries(oracle, tree).filter((entry) => entry.mode === '100644' || entry.mode === '100755');
 	const files = regular.filter((entry) => entry.path === ATTRIBUTES || entry.path.endsWith(`/${ATTRIBUTES}`));
@@ -286,16 +344,20 @@ function attributeFilesAbove(path: string): readonly string[] {
 		.reverse();
 }
 
-/** The tree with the paths removed and the attribute files rewritten, in a temporary index of `treeDir`. */
+/**
+ * The tree with the paths removed, the pointers replaced and the attribute
+ * files rewritten, in a temporary index of `treeDir`.
+ */
 function writeReleaseTree(
-	options: { readonly treeDir: string; readonly scratchDir: string; readonly tree: string },
+	options: LfsTreeOptions,
 	dropped: readonly string[],
+	replaced: readonly Replacement[],
 	rewrites: readonly { readonly file: AttributeFile; readonly rewrite: AttributesRewrite }[]
 ): string {
 	const env: GitEnv = { GIT_INDEX_FILE: join(options.scratchDir, 'lfs.index') };
 	gitOk(
 		{ args: ['read-tree', options.tree], cwd: options.treeDir, env },
-		{ code: 'CONFIG', message: 'cannot read the release tree for --no-lfs' }
+		{ code: 'CONFIG', message: 'cannot read the release tree for its git-lfs content' }
 	);
 	const removed = [...dropped, ...rewrites.filter((entry) => entry.rewrite.bytes === null).map((entry) => entry.file.path)];
 	for (let index = 0; index < removed.length; index += PATHS_PER_CALL) {
@@ -305,6 +367,7 @@ function writeReleaseTree(
 		);
 	}
 	const kept = rewrites.filter((entry) => entry.rewrite.bytes !== null);
+	const staged = replaced.map((entry) => `${entry.mode} ${entry.blob}\t${entry.path}\0`);
 	if (kept.length > 0) {
 		const scratch = kept.map((entry, index) => {
 			const path = join(options.scratchDir, `attributes-${index}`);
@@ -320,15 +383,17 @@ function writeReleaseTree(
 			},
 			{ code: 'CONFIG', message: 'cannot store the rewritten attribute files of the release' }
 		).stdout.split('\n');
-		const entries = kept.map((entry, index) => `${entry.file.mode} ${stored[index] ?? ''}\t${entry.file.path}\0`).join('');
+		staged.push(...kept.map((entry, index) => `${entry.file.mode} ${stored[index] ?? ''}\t${entry.file.path}\0`));
+	}
+	if (staged.length > 0) {
 		gitOk(
-			{ args: ['update-index', '-z', '--index-info'], cwd: options.treeDir, env, input: entries },
-			{ code: 'CONFIG', message: 'cannot stage the rewritten attribute files of the release' }
+			{ args: ['update-index', '-z', '--index-info'], cwd: options.treeDir, env, input: staged.join('') },
+			{ code: 'CONFIG', message: 'cannot stage the rewritten git-lfs content of the release' }
 		);
 	}
 	return gitOk(
 		{ args: ['write-tree'], cwd: options.treeDir, env },
-		{ code: 'CONFIG', message: 'cannot write the release tree without git-lfs content' }
+		{ code: 'CONFIG', message: 'cannot write the release tree of the git-lfs transformation' }
 	).stdout.trim();
 }
 

@@ -4,7 +4,8 @@
 // tip's tree, not of the history - copied from the lfs storage of the fork
 // tree into its own and checked against the pointers. Every object is found
 // and checked in the fork tree before the export exists; codkit never fetches
-// one.
+// one. `--embed-lfs` (##PUBLISH-EMBED-LFS) takes its objects the same way,
+// before it writes them in place of the pointers.
 
 import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { gitOk, runGit } from './gitx.ts';
 import { ckError } from './messages.ts';
 import { lfsContentOf } from './publishLfs.ts';
-import type { LfsPointer } from './publishLfs.ts';
+import type { LfsContent, LfsPointer } from './publishLfs.ts';
 import { LFS_FILTER_CONFIG } from './publishWorkspace.ts';
 
 /** One object of the tip: what its pointer names, the paths that name it, where the fork tree keeps it. */
@@ -36,7 +37,20 @@ export function tipLfsObjects(options: {
 		{ args: ['rev-parse', '--verify', `${options.tip}^{tree}`], cwd: options.forkDir },
 		{ code: 'CONFIG', message: `cannot read the tree of ${options.tip}` }
 	).stdout.trim();
-	const content = lfsContentOf({ treeDir: options.forkDir, scratchDir: options.scratchDir, tree });
+	return lfsObjectsOf(lfsContentOf({ treeDir: options.forkDir, scratchDir: options.scratchDir, tree }), options);
+}
+
+/**
+ * The objects the pointers of `content` name - what an export carries, and
+ * what `--embed-lfs` writes in place of the pointers - each found in the lfs
+ * storage of the fork tree and checked against its pointer; a missing or
+ * mismatched object, or a pointer that names none, is exit 2 `CK-E-LFS`
+ * naming every path and id.
+ */
+export function lfsObjectsOf(
+	content: readonly LfsContent[],
+	options: { readonly forkTree: string; readonly pinSha: string }
+): readonly ExportLfsObject[] {
 	if (content.length === 0) return [];
 	const storage = join(
 		gitOk(

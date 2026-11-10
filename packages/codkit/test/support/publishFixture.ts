@@ -44,6 +44,7 @@ export type PublishFlags = {
 	readonly messageFile?: string;
 	readonly scrub?: boolean;
 	readonly noLfs?: boolean;
+	readonly embedLfs?: boolean;
 	readonly exportBare?: string;
 	readonly exportRepo?: string;
 };
@@ -129,7 +130,8 @@ function commandFlagsOf(flags: PublishFlags): Map<string, string | true> {
 		['--squash', flags.squash],
 		['--orphan', flags.orphan],
 		['--scrub', flags.scrub],
-		['--no-lfs', flags.noLfs]
+		['--no-lfs', flags.noLfs],
+		['--embed-lfs', flags.embedLfs]
 	];
 	for (const [name, given] of booleans) if (given === true) map.set(name, true);
 	return map;
