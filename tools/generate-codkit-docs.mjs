@@ -427,7 +427,7 @@ const commandGuidance = {
 			"Move the pin (`ref` in `codkit.json`) of the named inputs, or of every input with `--all`, to the HEAD of each input's repository, rewriting `codkit.json` canonically. A repository with uncommitted changes is refused with its paths before anything is written, because a pin names committed content; commit the new pin together with the change that needs it."
 	},
 	bundles: {
-		positional: '<add | update>',
+		positional: '<add | update | remove>',
 		detail:
 			'A namespace, not a command: bare `codkit bundles` prints its subcommands and exits 2 before any root is resolved. A bundle is a unit the product ships inside its distribution - a built-in extension of the first family - built by another repository and delivered as an archive the upstream build already takes; the bundles are declared in the top-level `bundles` list of `codkit.json`, provisioned into the cache of the upstream build by `load` and `package`, and need a project type that answers the bundles layer (capability `bundles`).'
 	},
@@ -440,6 +440,11 @@ const commandGuidance = {
 		positional: '[name ...]',
 		detail:
 			'Read the archives of the named bundles - of every bundle with `--all` - again and rewrite the version and the hash in the overlay record and in the guard test of each (the guard written whole, its header from the profile again), printing `bundle <name>: <old> (<hash>) -> <new> (<hash>)` or `already current`. A name `codkit.json` does not declare, an archive that is not there, an archive that holds another unit, a record it cannot find, and names together with `--all` or neither are refused; every named bundle is checked before one is written.'
+	},
+	'bundles remove': {
+		positional: '<name> ...',
+		detail:
+			"Take the named bundles out of the patch set - what `bundles add` put in: the entry of each in `bundles` of `codkit.json`, removed canonically under the configuration lock (the key itself once the list is empty), its overlay record `delta/overlays/<target>.bundle-<name>.overlay.json`, deleted whole with every operation the product wrote into it for the unit, and its guard test at the path the type's generator gives it. A name `codkit.json` does not declare and a record that appends the unit from another overlay are refused (`CK-E-CONFIG`), and a file at the path of the guard that declares no suite of the record's id is refused as not the guard (`CK-E-ARTIFACT-BROKEN`); every named bundle is checked before anything is written, and a record or a guard that is not there is a line of the report. No fork tree is touched: the next `load` - or `package` - withdraws the unit from the cache where codkit unpacked it, by the stamp, and `status` names it until then. An entry of `codkit.local.json` for the name is this machine's and is not rewritten; the run names it."
 	},
 	gen: {
 		positional: '<feature | brand | licensing>',

@@ -1,6 +1,6 @@
 // e2e: the bundles of a patch set through the real CLI over the stub type
-// (PROP-007 ##CMD-BUNDLES-ADD, ##CMD-BUNDLES-UPDATE, ##CMD-LOAD-BUNDLES,
-// ##CMD-STATUS-BUNDLES, ##CMD-PACKAGE-BUNDLES; PROP-008 ##BUNDLES-LOAD;
+// (PROP-007 ##CMD-BUNDLES-ADD, ##CMD-BUNDLES-UPDATE, ##CMD-BUNDLES-REMOVE,
+// ##CMD-LOAD-BUNDLES, ##CMD-STATUS-BUNDLES, ##CMD-PACKAGE-BUNDLES; PROP-008 ##BUNDLES-LOAD;
 // PROP-006 ##BUNDLES-STAMP). The archive is an add-on of the stub layout made
 // in the test; the engine reads it through the type's bundles layer and never
 // learns what an add-on is.
@@ -219,6 +219,124 @@ describe('codkit bundles over the stub type', () => {
 	}, 900000);
 });
 
+describe('codkit bundles remove', () => {
+	const OTHER = 'acme.other';
+	const OTHER_ID = 'CK-product-920';
+	const OTHER_RECORD = `delta/overlays/manifest.json.bundle-${OTHER}.overlay.json`;
+	const OTHER_GUARD = `delta/own/test/node/bundles/${OTHER}.test.ts`;
+	const OTHER_CACHE = `.build/addons/${OTHER}`;
+	let fixture: CliFixture;
+	let archives: string;
+
+	const declaredNames = (): readonly string[] =>
+		((readJson(fixture.patchesPath('codkit.json'))['bundles'] as Entry[] | undefined) ?? []).map((bundle) => String(bundle['name']));
+
+	beforeAll(() => {
+		fixture = makeCliFixture('bundles-remove');
+		archives = makeTempRoot('bundles-remove-archives');
+		writeArchive(join(archives, 'acme-pack.zip'), NAME, '1.0.0');
+		writeArchive(join(archives, 'acme-other.zip'), OTHER, '0.1.0');
+		for (const [file, id] of [
+			['acme-pack.zip', ID],
+			['acme-other.zip', OTHER_ID]
+		] as const) {
+			const added = fixture.run(['bundles', 'add', join(archives, file), '--id', id, '--owner', 'product']);
+			expect(added.status, text(added)).toBe(0);
+		}
+		const loaded = fixture.json(['load']);
+		expect(loaded.run.status, text(loaded.run)).toBe(0);
+		expect(bundlesOf(loaded.envelope).map((bundle) => bundle['state'])).toEqual(['provisioned', 'provisioned']);
+	}, 900000);
+
+	it('needs a name, and refuses one codkit.json does not declare before anything is written', () => {
+		expect(fixture.run(['bundles', 'remove']).status).toBe(2);
+		const unknown = fixture.run(['bundles', 'remove', NAME, 'acme.none']);
+		expect(unknown.status).toBe(2);
+		expect(unknown.stderr).toContain('codkit.json declares no bundle named acme.none');
+		expect(declaredNames()).toEqual([NAME, OTHER]);
+		expect(existsSync(fixture.patchesPath(RECORD))).toBe(true);
+	}, 600000);
+
+	it('refuses a file at the path of the guard that is not the guard of the record, and leaves everything', () => {
+		const guard = readFileSync(fixture.patchesPath(GUARD), 'utf8');
+		writeFileSync(fixture.patchesPath(GUARD), "describe('CK-product-999', () => {});\n", 'utf8');
+		const refused = fixture.run(['bundles', 'remove', NAME]);
+		expect(refused.status).toBe(1);
+		expect(refused.stderr).toContain('CK-E-ARTIFACT-BROKEN');
+		expect(refused.stderr).toContain(`${GUARD} declares no suite ${ID}`);
+		expect(declaredNames()).toEqual([NAME, OTHER]);
+		expect(existsSync(fixture.patchesPath(RECORD))).toBe(true);
+		writeFileSync(fixture.patchesPath(GUARD), guard, 'utf8');
+	}, 600000);
+
+	it('refuses a record that appends the unit from another overlay', () => {
+		const moved = 'delta/overlays/manifest.json.overlay.json';
+		writeFileSync(fixture.patchesPath(moved), readFileSync(fixture.patchesPath(RECORD), 'utf8'), 'utf8');
+		unlinkSync(fixture.patchesPath(RECORD));
+		const refused = fixture.run(['bundles', 'remove', NAME]);
+		expect(refused.status).toBe(2);
+		expect(refused.stderr).toContain(`${moved} appends it to manifest.json`);
+		expect(refused.stderr).toContain(`take the append of ${NAME} out of ${moved} by hand`);
+		expect(declaredNames()).toEqual([NAME, OTHER]);
+		writeFileSync(fixture.patchesPath(RECORD), readFileSync(fixture.patchesPath(moved), 'utf8'), 'utf8');
+		unlinkSync(fixture.patchesPath(moved));
+	}, 600000);
+
+	it('takes out the declaration, the record and the guard; the tree keeps the unit until load withdraws it', () => {
+		writeFileSync(fixture.patchesPath('codkit.local.json'), `${JSON.stringify({ bundles: [{ name: NAME, file: null }] })}\n`, 'utf8');
+		const removed = fixture.json(['bundles', 'remove', NAME]);
+		expect(removed.run.status, text(removed.run)).toBe(0);
+		expect(removed.envelope.data['bundles']).toEqual([{ name: NAME, cachePath: CACHE, artifacts: ['codkit.json', RECORD, GUARD] }]);
+		expect(removed.run.stderr).toContain(`bundle ${NAME}: removed from codkit.json`);
+		expect(removed.run.stderr).toContain(`removed ${RECORD}`);
+		expect(removed.run.stderr).toContain(`removed ${GUARD}`);
+		expect(removed.run.stderr).toContain(`codkit.local.json names bundle ${NAME}, which codkit.json declares no more`);
+		expect(removed.run.stderr).toContain(`next: codkit load withdraws ${CACHE} from the fork tree`);
+		expect(removed.run.stderr).toContain('commit the removal');
+		expect(declaredNames()).toEqual([OTHER]);
+		expect(existsSync(fixture.patchesPath(RECORD))).toBe(false);
+		expect(existsSync(fixture.patchesPath(GUARD))).toBe(false);
+		expect(existsSync(fixture.patchesPath(OTHER_RECORD))).toBe(true);
+		expect(existsSync(fixture.patchesPath(OTHER_GUARD))).toBe(true);
+		// No fork tree is touched: the cache stays until the next load.
+		expect(existsSync(fixture.treePath(`${CACHE}/main.js`))).toBe(true);
+		unlinkSync(fixture.patchesPath('codkit.local.json'));
+		expect(fixture.json(['status']).run.stderr).toContain(`${NAME}@1.0.0 -> ${CACHE}: declared no more (codkit load withdraws it)`);
+
+		const loaded = fixture.json(['load']);
+		expect(loaded.run.status, text(loaded.run)).toBe(0);
+		expect(bundlesOf(loaded.envelope).map((bundle) => [bundle['name'], bundle['state']])).toEqual([
+			[OTHER, 'unchanged'],
+			[NAME, 'withdrawn']
+		]);
+		expect(existsSync(fixture.treePath(CACHE))).toBe(false);
+		expect(existsSync(fixture.treePath(`${OTHER_CACHE}/main.js`))).toBe(true);
+		const channel = readJson(fixture.treePath('manifest.overrides.json'));
+		expect((channel['builtInAddons'] as Entry[]).map((entry) => entry['name'])).toEqual([OTHER]);
+		expect(fixture.run(['bundles', 'remove', NAME]).status).toBe(2);
+	}, 900000);
+
+	it('takes the key out with the last bundle, and status still names the unit load is to withdraw', () => {
+		const removed = fixture.json(['bundles', 'remove', OTHER]);
+		expect(removed.run.status, text(removed.run)).toBe(0);
+		expect(Object.keys(readJson(fixture.patchesPath('codkit.json')))).not.toContain('bundles');
+		expect(existsSync(fixture.patchesPath(OTHER_RECORD))).toBe(false);
+		expect(existsSync(fixture.patchesPath(OTHER_GUARD))).toBe(false);
+		const status = fixture.json(['status']);
+		expect(status.run.stderr).toContain('bundles: 0 declared, 0 provisioned, 0 not provisioned');
+		expect(status.run.stderr).toContain(`${OTHER}@0.1.0 -> ${OTHER_CACHE}: declared no more (codkit load withdraws it)`);
+
+		const loaded = fixture.json(['load']);
+		expect(loaded.run.status, text(loaded.run)).toBe(0);
+		expect(bundlesOf(loaded.envelope).map((bundle) => [bundle['name'], bundle['state']])).toEqual([[OTHER, 'withdrawn']]);
+		expect(existsSync(fixture.treePath(OTHER_CACHE))).toBe(false);
+		// The last overlay of the target is gone, so the dev channel it fed is refreshed empty.
+		expect(readJson(fixture.treePath('manifest.overrides.json'))).toEqual({});
+		expect(bundlesOf(fixture.json(['load']).envelope)).toEqual([]);
+		expect(fixture.json(['status']).run.stderr).not.toContain('bundles:');
+	}, 900000);
+});
+
 describe('the guard of a bundle record under a licensing profile', () => {
 	let fixture: CliFixture;
 	let lic: LicensingFixture;
@@ -323,5 +441,14 @@ describe('a bundle built per target', () => {
 		const refused = fixture.run(['bundles', 'update', NAME]);
 		expect(refused.status).toBe(2);
 		expect(refused.stderr).toContain('is declared as the archive of linux-x64');
+	}, 600000);
+
+	it('remove takes the unit out without reading its archives', () => {
+		const removed = fixture.json(['bundles', 'remove', NAME]);
+		expect(removed.run.status, text(removed.run)).toBe(0);
+		expect(removed.envelope.data['bundles']).toEqual([{ name: NAME, cachePath: CACHE, artifacts: ['codkit.json', RECORD, GUARD] }]);
+		expect(Object.keys(readJson(fixture.patchesPath('codkit.json')))).not.toContain('bundles');
+		expect(existsSync(fixture.patchesPath(RECORD))).toBe(false);
+		expect(existsSync(fixture.patchesPath(GUARD))).toBe(false);
 	}, 600000);
 });

@@ -20,6 +20,7 @@ import { loadLocalConfig } from '../lib/configFile.ts';
 import { bundleStatusLine, inspectBundles } from '../lib/bundles.ts';
 import type { BundleReport } from '../lib/bundles.ts';
 import { unmatchedLocalBundles } from '../lib/bundlesDeclaration.ts';
+import { readBundleStore } from '../lib/bundlesStore.ts';
 import { inputsOnThisMachine } from '../lib/inputsDeclaration.ts';
 import { inputRepositoryState } from '../lib/inputsRepository.ts';
 import { inspectInputCopies } from '../lib/inputsTree.ts';
@@ -315,7 +316,9 @@ function reportBundles(ctx: CommandContext, config: CodkitConfig, tree: string):
 	const declared = config.bundles ?? [];
 	const local = loadLocalConfig(ctx.patchesDir);
 	const unmatched = unmatchedLocalBundles(declared, local?.bundles);
-	if (declared.length === 0 && unmatched.length === 0) return [];
+	// A unit the stamp still holds is reported even when nothing is declared any
+	// more: `load` withdraws it, and status says so (##CMD-STATUS-BUNDLES).
+	if (declared.length === 0 && unmatched.length === 0 && readBundleStore(tree, () => {}).length === 0) return [];
 	const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(ctx.patchesDir));
 	let reports: readonly BundleReport[];
 	try {

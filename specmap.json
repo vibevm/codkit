@@ -5666,7 +5666,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:5936a8061fcb7c1cfba04bc7cddd435740ceb2e485ca71ef3f912dec3445bbf6",
+      "content_hash": "sha256:4e2929a29d6e557e8837869469b551d63e84f93d5c74142063ae9309b7dc88a5",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "codkit PROP-007: CLI commands - contracts",
@@ -5873,7 +5873,7 @@
     },
     {
       "anchor": "cmd-status",
-      "content_hash": "sha256:7a8688c2515dd459fc8100eb36ce308f5366250ff8b0e3e68d2bab05769d201e",
+      "content_hash": "sha256:916a48a1b7ab2601a2bb4a20912ef139c042cff9f1f13d2906dbf15c98f745f4",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "6. codkit status",
@@ -5909,10 +5909,10 @@
     },
     {
       "anchor": "CMD-STATUS-BUNDLES",
-      "content_hash": "sha256:72ca21d20b4d2bb06e525b985aaf09b699cad20d2f1bfb0ca7e79e424352b797",
+      "content_hash": "sha256:c724e7f12b92e965926e69cb351023cf5ca39d43857fd311caf8050ea8521f8e",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
-      "heading": "`status` reports the bundles after the inputs: `bundles: N declared, K provisioned, M not provisioned`, then one line per bundle - `<name>@<version> -> <cache>: provisioned (sha256 <12>)`, `not provisioned (<file> is not there)`, `archive differs from the record (codkit bundles update <name>)` or `switched off in codkit.local.json` - and a bundle the composed manifest does not carry is named with the recipe. None of it changes the exit code: a missing archive is the state of this machine, not work left in the tree. `data.bundles` is the list `load` reports (PROP-007 `CMD-LOAD-BUNDLES`), with `file` resolved. @status:impl/done",
+      "heading": "`status` reports the bundles after the inputs: `bundles: N declared, K provisioned, M not provisioned`, then one line per bundle - `<name>@<version> -> <cache>: provisioned (sha256 <12>)`, `not provisioned (<file> is not there)`, `archive differs from the record (codkit bundles update <name>)` or `switched off in codkit.local.json` - and a bundle the composed manifest does not carry is named with the recipe. A unit the stamp holds that `codkit.json` declares no more - after `codkit bundles remove`, say - is `declared no more (codkit load withdraws it)`, also when no bundle is declared any more (`CMD-BUNDLES-REMOVE`). None of it changes the exit code: a missing archive is the state of this machine, not work left in the tree. `data.bundles` is the list `load` reports (PROP-007 `CMD-LOAD-BUNDLES`), with `file` resolved. @status:impl/done",
       "line": 38,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-STATUS-BUNDLES"
     },
@@ -7259,7 +7259,7 @@
     },
     {
       "anchor": "cmd-inputs",
-      "content_hash": "sha256:2e470a021670d15e4c2370d34dd6e1b1525fdbbf01b3b1767360fc45fa5a2498",
+      "content_hash": "sha256:6bcfd459ab468284b721dec8aaa8091f0dd1f5e2a973fac917f4bd2baa514524",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "28. Inputs from other repositories, and codkit inputs pin name…|--all",
@@ -7393,12 +7393,21 @@
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-BUNDLES-UPDATE"
     },
     {
+      "anchor": "CMD-BUNDLES-REMOVE",
+      "content_hash": "sha256:e26198814110d0293864f9392677a6e5368a7a889fe842a017b0b0906753163c",
+      "doc_path": "modules/codkit/PROP-007",
+      "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
+      "heading": "`codkit bundles remove <name>...` takes a bundle out of the patch set - what `codkit bundles add` put in: its entry of `bundles` in `codkit.json`, removed canonically under the configuration lock, and the key itself once the list is empty; its overlay record `delta/overlays/<target>.bundle-<name>.overlay.json`, deleted whole with every operation the product wrote into it for the unit; and the guard test of the record, at the path the type's generator gives it. Every named bundle is checked before anything is written: a name `codkit.json` does not declare is `CK-E-CONFIG`, and so is a record that appends the unit from another overlay - the command never takes one operation out of an overlay it did not write, and the hint names that overlay; a file at the path of the guard that declares no suite of the record's id is `CK-E-ARTIFACT-BROKEN` - it is not the guard of the record, and it stays. A record or a guard that is not there is a line of the report, not a refusal: the declaration is the key. The command touches no fork tree: the next `load` withdraws the unit from the cache where codkit unpacked it, by the stamp (PROP-008 `BUNDLES-LOAD`), and so does `package` before its build; `status` names it until then (`CMD-STATUS-BUNDLES`). An entry of `codkit.local.json` for the name is this machine's and is not rewritten: the run names it. Output: `bundle <name>: removed from codkit.json`, `removed <path>` for each artifact, `next: codkit load withdraws <cache> from the fork tree` and `commit the removal`; `data` is `{bundles: [{name, cachePath, artifacts: [...]}]}`. The mechanism stays with the type: a patch set without bundles is a patch set without the key (the owner's decision of 2026-11-11, when a product took its bundled unit out of a release so that the patch set names it nowhere, and the tool had only the way in). @status:impl/done",
+      "line": 432,
+      "uri": "spec://codkit/modules/codkit/PROP-007#CMD-BUNDLES-REMOVE"
+    },
+    {
       "anchor": "DECISION-INPUTS-TOP-LEVEL-KEY",
       "content_hash": "sha256:23c9151958b0b9417022eb9e1b1bc8ab918d548258428e68d785be8bc18a95ed",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**Decision:** the inputs are declared in a top-level `inputs` list of `codkit.json`, not in the `publish` section.\r\n\r\n**Why:** `load` delivers them into the developer tree and `ci` commits them on the generated branch, so they are an input of every mode of the patch set, while the `publish` section says what a release leaves out and how it is scrubbed - a concern of the release alone. One list read by the three commands keeps the developer tree and the release on the same content, and the name is the owner's word for the feature.\r\n\r\n**Considered and rejected:**\r\n- `publish.inputs` - the first shape of the feature, when only `publish` read it; `load` and `ci` reading a section named after `publish` would make the name lie;\r\n- a separate declaration file - one more document to keep in step with `codkit.json`, whose pin the declaration depends on;\r\n- another word (`sources`, `externals`) to keep clear of `package --inputs <dir>` - the flag names a directory of one command, the key names a part of the patch set, and `##CMD-LOAD-INPUTS` says which is which.\r\n\r\n**When to revisit:** when a second kind of external content needs a declaration with other fields - observed as a request for a field `inputs` cannot carry; the list then becomes one kind among several. @status:impl/done",
-      "line": 432,
+      "line": 433,
       "uri": "spec://codkit/modules/codkit/PROP-007#DECISION-INPUTS-TOP-LEVEL-KEY"
     },
     {
@@ -7407,7 +7416,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**Decision:** an input never replaces, and never merges into, a path another owner has: `to` is refused when it meets a path of the pin, a target the patch set delivers, a directory the delta owns, or a place the build, the installation or the packaging of the type writes (`##INPUTS-PLACEMENT`). There is no replace rule.\r\n\r\n**Why:** a replaced upstream file would change the bytes of the pin with no record of an intervention, and the patch, overlay and resource layers are the only ways a patch set changes an upstream path, each reviewed as such; a merge into a directory another owner writes would give one path two sources of truth, and neither `load`, nor the exclude block, nor the scrub could tell whose a file is.\r\n\r\n**Considered and rejected:**\r\n- a narrow `replace` for a directory the pin carries - the upstream files it hides are still the pin's, and an upgrade of the pin could change what the input shadows without anybody reviewing it;\r\n- a merge into an existing directory when no file collides - a file the upstream adds later collides on a pin nobody looked at, and the exclude line of the input would hide the untracked files of an upstream directory from the drift guard.\r\n\r\n**When to revisit:** when a product needs an input in place of an upstream subtree - observed as a refusal of `##INPUTS-PLACEMENT` for a path of the pin that the owner wants replaced; the replacement then goes through a layer with a record, not through this rule. @status:impl/done",
-      "line": 442,
+      "line": 443,
       "uri": "spec://codkit/modules/codkit/PROP-007#DECISION-INPUTS-NO-REPLACE"
     },
     {
@@ -7416,7 +7425,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**Decision:** a dependency root is copied into the disposable copy; it is never linked - no junction and no symbolic link.\r\n\r\n**Why:** a build may write into the root - caches, generated modules - and the repository must stay untouched; the removal of the disposable copy must never reach through a link into the repository; and a tool that finds its project from the real path of its modules would read the repository's working tree through a link instead of the copy, with content a pinned build must not see. It is the rule the disposable fork of `publish` follows (`##PUBLISH-DISPOSABLE-FORK`). The price is the time of the copy, measured on the Nimbus replica on 2026-09-24: copying a dependency root of 243 MB in 10,652 files took 4.7 to 5.6 s on a Windows workstation and removing it 0.7 s; the first `load` that built the input took 33 s in all, and a `load` that reused the stamp 4 s.\r\n\r\n**Considered and rejected:**\r\n- a junction or a symbolic link - instant, but the build then writes into the repository and a tool escapes the copy through the real path;\r\n- installing the dependencies into the copy - it needs the network, which `load` and `ci` never reach.\r\n\r\n**When to revisit:** when copying the roots dominates a load - observed as more than a minute between the start of a working-tree build and its first command on a real input; then a stamp of the roots that lets a copy be reused, or a read-only link where the platform offers one, is weighed again. @status:impl/done",
-      "line": 451,
+      "line": 452,
       "uri": "spec://codkit/modules/codkit/PROP-007#DECISION-INPUTS-DEPENDENCY-COPY"
     },
     {
@@ -7425,7 +7434,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**Decision:** the repository of an input is local; a remote address is refused, and no command fetches an input. The fetch of a remote input into a cache codkit manages is deferred.\r\n\r\n**Why:** it is the smaller of the two. `load` and `ci` never reach the network (PROP-011), so a remote input needs a fetch command, a cache location per machine with its own cleanup, and a second network gate in `publish`; a local path with the per-machine location of `codkit.local.json` covers the developer machine, the CI job - which provides the repository the way it provides the fork tree - and the air-gapped circuit alike.\r\n\r\n**Considered and rejected:**\r\n- fetching in `publish` only - the release would take content `ci` never built;\r\n- a cache of fetched repositories under `.codkit/` - a store nobody has asked for yet, with its own staleness and cleanup rules.\r\n\r\n**When to revisit:** when the repository of an input lives only on a host the machines of the project cannot clone ahead of time - then an explicit `codkit inputs fetch` into a managed cache, taking the same pinned commit, is the extension. @status:impl/done",
-      "line": 460,
+      "line": 461,
       "uri": "spec://codkit/modules/codkit/PROP-007#DECISION-INPUTS-LOCAL-ONLY"
     },
     {
@@ -7434,7 +7443,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**Decision:** an edit in the directory of an input is put back by `load` with a warning per path, refused by `save`, and named by `status` with exit 1; the guards of dirt do not see the directory.\r\n\r\n**Why:** the content belongs to another repository. Extracting it into the patch set would give it two sources of truth, and a `load` that refused over it would lock the daily command over content the patch set cannot own. The warnings, the refusal of `save` and the exit code of `status` make sure nothing vanishes without a word.\r\n\r\n**Considered and rejected:**\r\n- `load` refusing over an edited input - the only way out would be a revert by hand inside a managed tree;\r\n- `save` ignoring the edits with a warning - the next `load` would then drop them after one more line nobody reads.\r\n\r\n**When to revisit:** when an edit made in an input directory is reported lost after the warning of `##INPUTS-EDITS`; then `load` keeps a copy of what it replaces. @status:impl/done",
-      "line": 469,
+      "line": 470,
       "uri": "spec://codkit/modules/codkit/PROP-007#DECISION-INPUTS-EDITS"
     },
     {
@@ -7443,7 +7452,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "29. codkit preview [--mode name] [--host executable] [--workspace dir] [--no-build] [--clean] [--wait]",
-      "line": 479,
+      "line": 480,
       "uri": "spec://codkit/modules/codkit/PROP-007#cmd-preview"
     },
     {
@@ -7452,7 +7461,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "Show a person the product: launch a host application with the loaded fork tree, in a profile isolated from the person's own, and leave it running. It exists as the owner's deliberate exception of 2026-11-01 to the tool's hands-off posture (`spec://codkit/modules/codkit/PROP-016#DECISION-PREVIEW-IS-A-CONTRACT-AREA`), for the family whose whole feedback loop is an editor running the extension. The verb needs the capability `preview` and refuses without it (`spec://codkit/modules/codkit/PROP-016#TYPE-CAPABILITY-REFUSAL`); the recipe is the type's (`spec://codkit/modules/codkit/PROP-016#TYPE-AREA-PREVIEW`), the run is the engine's. The order of one run is fixed and printed: (1) the drift guard of `load`, with the one exemption of `##CMD-PACKAGE` step 1 - unextracted work is `CK-E-DIRTY-TREE`, exit 1; (2) the host is resolved (`##CMD-PREVIEW-HOST`) and the state directory of the mode is created or kept, or wiped first under `--clean`; (3) the overlay targets are materialized into the tree as `##CMD-PACKAGE` step 2 does, because the host reads the manifest from the tree and there is no dev channel in this family; (4) the recipe is asked with no artifact, to learn whether the mode needs one and to check its isolation (`##CMD-PREVIEW-ISOLATION`), and asked again with the built artifact after step 5, re-checked before the spawn; (5) when the recipe needs the distributable, `build.packageBuild` and `build.packageDistributable` run as in `##CMD-PACKAGE` steps 4-5 and the newest artifact of `build.packageOutputs` is the one handed to the recipe; (6) the recipe's preparation commands run in the tree, each command's output printed, unless `--no-build` skips them; (7) the launch is spawned detached, with the tree as its working directory, and its record is written (`##CMD-PREVIEW-RECORD`); (8) without `--wait` the command returns at once and prints the mode, the host, the state directory and the record; with `--wait` it blocks until the launched process exits and then restores the overlay targets this run materialized, as `##CMD-PACKAGE` step 7 does. Without `--wait` the materialization stays, and `status` names it as the known materialization of `load --fresh` (PROP-005 `OVERLAY-KNOWN-MATERIALIZATION`); `codkit load --fresh` is the way back, as after `package --keep-overlay` (plain `load` refuses over a known materialization). Flags: `--mode <name>` (one of the type's modes; the type's default otherwise), `--host <executable>`, `--workspace-dir <dir>` (an existing directory the host opens; the type's configured default, else the host's; spelled with the suffix because the global `--workspace <name>` of `##CLI-GLOBAL-FLAGS` is parsed before any command flag - implementation finding of 2026-11-01), `--no-build`, `--clean`, `--wait`, `--json`. It holds the per-tree lock while it prepares and spawns, and releases it when the host is running: a preview is a person's session, not a daemon of the tree. A refusal after step 3 and before the spawn restores what the run materialized, as `package` does in its `finally`; the artifact mode restores the packaging scratch too. Codes: 0; 1 - the guard, or a preparation or packaging command that exited non-zero (`CK-E-PACKAGE-FAILED` with the label, the exit code and the tail of its output); 2 - the environment: no host (`CK-E-PREVIEW-HOST`), an unknown mode, a workspace that does not exist, or a mode that needs the distributable and finds no package output after the build (`CK-E-CONFIG`), a recipe that breaks the isolation rule (`CK-E-PREVIEW-ISOLATION`), a host that could not be spawned (`CK-E-PREVIEW-HOST`). `--json`: `data: {mode, host, stateDir, workspace, artifact, steps:[{name,state,detail}], materialized:[…], restored:[…], launch:{command,args}, record:{pid,startedAt,path}}`. @status:impl/done",
-      "line": 480,
+      "line": 481,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-PREVIEW"
     },
     {
@@ -7461,7 +7470,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**The host is one executable, resolved once, in a fixed order:** `--host`; the environment variable `CODKIT_PREVIEW_HOST`; the host the patch set's `typeConfig` names, where the type reads one; and the type's `defaultHost`, looked up on `PATH` with the platform's executable suffixes. A value that is a path must exist; a name must be found on `PATH`; otherwise `CK-E-PREVIEW-HOST`, exit 2, naming what was tried and the hint to pass `--host`. A shell wrapper is resolved to the executable it starts when the engine can read that from its shape - on Windows a `bin/<name>.cmd` whose parent directory holds `<Name>.exe` - because a wrapper that exits after spawning the application leaves no process to record (PROP-010 `DAEMON-ORPHAN-GUARD` is the precedent). The resolved path is printed and travels in `data.host`; the custom host of a later step of the owner's is one `--host` value and nothing else changes. On Windows a bare name is found only with one of the `PATHEXT` suffixes: `bin/code` beside `bin/code.cmd` is the shell script of the same host, which the platform cannot spawn (finding of 2026-11-01); a name that already carries a suffix is found as it is. @status:impl/done",
-      "line": 481,
+      "line": 482,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-PREVIEW-HOST"
     },
     {
@@ -7470,7 +7479,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**A preview never touches the person's own profile.** The state directory of a mode is `<patchesDir>/.codkit/preview/<mode>/`, created by the run and removed whole by `--clean` before the launch; the recipe's two isolation directories must lie under it and both must appear, as whole arguments, in the launch arguments, else the run refuses with `CK-E-PREVIEW-ISOLATION`, exit 2, before anything is spawned - the check is the engine's precisely so that no type can forget it. The state directory is runtime state of the patch set (PROP-002 `PATCHSET-GITIGNORE` ignores `.codkit/`), it is bound to the tree like a daemon record (PROP-010 `DAEMON-TREE-BINDING`), and `gc` is to remove it when the tree it belongs to is gone (PROP-006 `GC-CLASSES`) - a class `gc` does not carry yet (deferred on 2026-11-01, DEF-7 of the campaign; until then `--clean` is the removal). @status:impl/done",
-      "line": 482,
+      "line": 483,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-PREVIEW-ISOLATION"
     },
     {
@@ -7479,7 +7488,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "**What a run leaves behind is one record,** `<stateDir>/record.json` - `{codkitPreview: 1, mode, host, pid, startedAt, treeId, workspace, artifact, launch: {command, args}}` - written after the spawn and rewritten by the next run of the same mode. It is a diagnostic, not custody: a second `preview` of the same mode does not refuse while the first host is running, because two windows of the same product are the person's business; the record names the last one. `--wait` reads the exit of the process it spawned and never kills it; closing the host is the person's act, and no verb of the roster stops a preview. @status:impl/done",
-      "line": 483,
+      "line": 484,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-PREVIEW-RECORD"
     },
     {
@@ -7488,7 +7497,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "22. Command roster",
-      "line": 485,
+      "line": 486,
       "uri": "spec://codkit/modules/codkit/PROP-007#cmd-summary"
     },
     {
@@ -7497,7 +7506,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "`where`, `check-tree`, `clone`, `load`, `status`, `save`, `sync`, `gc`, `marker new`, `reresolve`, `inventory`, `verify`, `overlay new|apply|check`, `build up|down|status|errors`, `cycle start|continue|status|restart`, `forecast`, `rebase-onto-pin`, `ci`, `publish`, `inputs pin`, `hooks install|check`, `imageset`, `license check|annotate|notices|consumer-check`, `standards load|check|license`, `runtime load|check`, `gen feature|brand|licensing` (`##CMD-GEN-LICENSING`, 2026-11-01), `package`, `preview` (`##CMD-PREVIEW`, 2026-11-01). Planned (PROP-016): `types`. @status:spec/done",
-      "line": 486,
+      "line": 487,
       "uri": "spec://codkit/modules/codkit/PROP-007#COMMAND-ROSTER"
     },
     {
@@ -7506,7 +7515,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "`codkit types` - the contract of the verb lives in `spec://codkit/modules/codkit/PROP-016#CMD-TYPES` and is not restated here: it prints the registered types, their package and version and the capability matrix, needs no patch set and writes nothing. Two more facts of PROP-016 bind the roster to the types: every verb keeps its name, flags and exit codes and names the type where it matters (`spec://codkit/modules/codkit/PROP-016#TYPE-VERBS-UNIVERSAL`), and a verb whose capability the type does not declare refuses with `CK-E-TYPE-CAPABILITY` before any write (`spec://codkit/modules/codkit/PROP-016#TYPE-CAPABILITY-REFUSAL`). @status:spec/plan",
-      "line": 487,
+      "line": 488,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-TYPES-XREF"
     },
     {
@@ -7515,7 +7524,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "Configuration migration",
-      "line": 489,
+      "line": 490,
       "uri": "spec://codkit/modules/codkit/PROP-007#config-migration"
     },
     {
@@ -7524,7 +7533,7 @@
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "config is a namespace. codkit config migrate previews the explicit v2-to-v3 discipline migration without loading an adapter; --write applies it under the guarded config writer. No fork is required. JSON data reports from/to, resolved discipline, whether a transition is needed and whether it was written; full opaque configuration is not dumped. Active operations and changed bytes refuse before replacement. @status:impl/done",
-      "line": 490,
+      "line": 491,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-CONFIG-MIGRATE"
     },
     {
@@ -15107,7 +15116,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:4bc13566ba87453fa32799abf0431db8f1a049c892871e3b324f97cc9ca8739e",
+      "content_hash": "sha256:73257bc32bc3a77d1af4fd643fe4730347b6b67f172b0fcceace1468dac36737",
       "doc_path": "modules/vscode/PROP-008",
       "file": "vibevm/vibespecs/modules/vscode/PROP-008-generators.xml",
       "heading": "vscode PROP-008: Generators - the feature skeleton, the brand table, the nls.ts hook",
@@ -15152,7 +15161,7 @@
     },
     {
       "anchor": "brand",
-      "content_hash": "sha256:3eec435040560d0f1b660b2671b161faaacf5541740d4e0f6052efdbd98b70c8",
+      "content_hash": "sha256:43da83a4d5d87fa4b9b84de685b5fcd098926ccc4dd1086cb4c28854dbf2fd9f",
       "doc_path": "modules/vscode/PROP-008",
       "file": "vibevm/vibespecs/modules/vscode/PROP-008-generators.xml",
       "heading": "2. The brand table and the nls hook",
@@ -15170,10 +15179,10 @@
     },
     {
       "anchor": "GEN-BUNDLE",
-      "content_hash": "sha256:1e466df3fca6e6add9d11a964ee70d4c27e9ca67e2019b4f9619d828820c722c",
+      "content_hash": "sha256:03f7c5dcfbde583ff25868bc8aebb2d0099ca013be38643cb54a8ae37f51777c",
       "doc_path": "modules/vscode/PROP-008",
       "file": "vibevm/vibespecs/modules/vscode/PROP-008-generators.xml",
-      "heading": "**`codkit bundles add` writes two files of this family through the generator of the bundles layer** (`spec://codkit/modules/codkit/PROP-007#CMD-BUNDLES-ADD`): the overlay record `delta/overlays/product.json.bundle-<name>.overlay.json` with one `append` on `[\"builtInExtensions\"]` whose value is `{name, version, sha256, repo: \"\"}` (`##VSCODE-BUNDLED-EXTENSION` of PROP-003), and the guard test `<ownRoot>/test/node/bundles/<name>.test.ts` - a `suite('<id>')` of the node layer, which the product tests of `ci --profile build` run - that reads `product.json` of the tree through `FileAccess.asFileUri('')` of `vs/base/common/network.js`, finds the entry by name and asserts its version and hash - for a unit built per target, the whole `platformSpecific` map of the record. The test is generated and says so in its header: `codkit bundles update` rewrites it with the record. The relative specifiers are counted from the materialized location of the own root (`##VSCODE-GENERATORS-ARE-TEMPLATES`), and the directory `test/node/bundles/` must be inside a unit of the own manifest, as every own test (`##GEN-TEST-LIVES-WITH-THE-FEATURE`). @status:impl/done",
+      "heading": "**`codkit bundles add` writes two files of this family through the generator of the bundles layer** (`spec://codkit/modules/codkit/PROP-007#CMD-BUNDLES-ADD`): the overlay record `delta/overlays/product.json.bundle-<name>.overlay.json` with one `append` on `[\"builtInExtensions\"]` whose value is `{name, version, sha256, repo: \"\"}` (`##VSCODE-BUNDLED-EXTENSION` of PROP-003), and the guard test `<ownRoot>/test/node/bundles/<name>.test.ts` - a `suite('<id>')` of the node layer, which the product tests of `ci --profile build` run - that reads `product.json` of the tree through `FileAccess.asFileUri('')` of `vs/base/common/network.js`, finds the entry by name and asserts its version and hash - for a unit built per target, the whole `platformSpecific` map of the record. The test is generated and says so in its header: `codkit bundles update` rewrites it with the record. `codkit bundles remove` deletes the record and the test together (`spec://codkit/modules/codkit/PROP-007#CMD-BUNDLES-REMOVE`). The relative specifiers are counted from the materialized location of the own root (`##VSCODE-GENERATORS-ARE-TEMPLATES`), and the directory `test/node/bundles/` must be inside a unit of the own manifest, as every own test (`##GEN-TEST-LIVES-WITH-THE-FEATURE`). @status:impl/done",
       "line": 12,
       "uri": "spec://codkit/modules/vscode/PROP-008#GEN-BUNDLE"
     },

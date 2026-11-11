@@ -16,6 +16,7 @@ import { EXIT_CHECK_FAILED, EXIT_ENVIRONMENT, EXIT_OK, forkResolution, requirePr
 import { loadLocalConfig } from '../lib/configFile.js';
 import { bundleStatusLine, inspectBundles } from '../lib/bundles.js';
 import { unmatchedLocalBundles } from '../lib/bundlesDeclaration.js';
+import { readBundleStore } from '../lib/bundlesStore.js';
 import { inputsOnThisMachine } from '../lib/inputsDeclaration.js';
 import { inputRepositoryState } from '../lib/inputsRepository.js';
 import { inspectInputCopies } from '../lib/inputsTree.js';
@@ -258,7 +259,9 @@ function reportBundles(ctx, config, tree) {
     const declared = config.bundles ?? [];
     const local = loadLocalConfig(ctx.patchesDir);
     const unmatched = unmatchedLocalBundles(declared, local?.bundles);
-    if (declared.length === 0 && unmatched.length === 0)
+    // A unit the stamp still holds is reported even when nothing is declared any
+    // more: `load` withdraws it, and status says so (##CMD-STATUS-BUNDLES).
+    if (declared.length === 0 && unmatched.length === 0 && readBundleStore(tree, () => { }).length === 0)
         return [];
     const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(ctx.patchesDir));
     let reports;

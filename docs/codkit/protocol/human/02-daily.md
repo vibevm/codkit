@@ -173,6 +173,11 @@ patchset, S stranded materialization(s)`. Третье число — броше
 3. На этой машине `codkit.local.json` даёт `bundles: [{ "name", "file" }]` с другим путём
    либо `"file": null`, чтобы выключить бандл здесь; `codkit status` печатает
    `bundles: N declared, K provisioned, M not provisioned` и строку на бандл.
+4. `codkit bundles remove <имя>` убирает то, что положил `add`: объявление в `codkit.json`
+   (с последним уходит и ключ `bundles`), overlay-запись и guard-тест. Дерево форка она не
+   трогает: копию в кэше снимает по штампу следующий `codkit load` или `package`, а
+   `codkit status` до тех пор пишет `declared no more`. Запись имени в `codkit.local.json`
+   принадлежит машине и убирается руками; команда её называет.
 
 ## Коммиты в дереве и что в нём запрещено
 

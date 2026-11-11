@@ -13,58 +13,50 @@
 // writes the overlay record with one `append` on the manifest's list (PROP-005
 // ##OVERLAY-APPEND) and the guard test the layer makes mandatory, through the
 // type's generator. `update` reads the archives again and rewrites the version
-// and the hash in the record and in the guard. Every refusal comes before the
-// first write, and nothing here touches a fork tree: the bytes of a bundle
-// reach the tree through `load` and `package` (PROP-008 ##BUNDLES-LOAD).
+// and the hash in the record and in the guard; `bundles remove` takes out what
+// `add` put in (bundlesRemove.ts). Every refusal comes before the first write,
+// and nothing here touches a fork tree: the bytes of a bundle reach the tree
+// through `load` and `package` (PROP-008 ##BUNDLES-LOAD).
 
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { BundleEntry, BundleLayer, ProjectType } from '@codkit/type-api';
-import { bytesEqual, encodeUtf8 } from '../lib/bytes.ts';
-import { declarationOf, declaredBundleFile, resolveBundleFile } from '../lib/bundlesDeclaration.ts';
+import type { BundleLayer, ProjectType } from '@codkit/type-api';
+import {
+	CONFIG_LOCK_ID,
+	answerBundles,
+	bundleLayer,
+	declaredBundleNamed,
+	guardGenerator,
+	previousEntry,
+	recordArtifactPath,
+	recordOf,
+	requireBundlesConfig,
+	rewriteDeclarations
+} from '../lib/bundleRecords.ts';
+import { declaredBundleFile, resolveBundleFile } from '../lib/bundlesDeclaration.ts';
 import type { BundleConfig } from '../lib/bundlesDeclaration.ts';
 import type { CommandContext, CommandDefinition } from '../lib/command.ts';
-import {
-	EXIT_CHECK_FAILED,
-	EXIT_ENVIRONMENT,
-	EXIT_OK,
-	commandFlagGiven,
-	commandFlagValue,
-	patchesRoot,
-	requireProjectType
-} from '../lib/command.ts';
-import { CONFIG_FILE_NAME, parseBaseConfig, parseConfigBytes, serializeBaseConfig } from '../lib/configFile.ts';
+import { EXIT_ENVIRONMENT, EXIT_OK, commandFlagGiven, commandFlagValue, patchesRoot, requireProjectType } from '../lib/command.ts';
+import { CONFIG_FILE_NAME } from '../lib/configFile.ts';
 import type { CodkitConfig } from '../lib/configFile.ts';
-import { readContainedFile, writeContainedFileAtomic } from '../lib/containedFile.ts';
 import { loadConventions } from '../lib/conventionsFile.ts';
 import { refuseExisting, unitReminder, writeGenerated } from '../lib/genFeature.ts';
 import { productHeader } from '../lib/genTemplates.ts';
 import { profileHeaderOf } from './gen.ts';
 import type { GeneratedFile } from '../lib/genFeature.ts';
 import type { JsonValue } from '../lib/jsonOut.ts';
-import {
-	OVERLAY_FILE_SUFFIX,
-	OVERLAY_SCHEMA_VERSION,
-	OVERLAYS_DIR,
-	loadOverlays,
-	overlayArtifactName,
-	parseOverlay,
-	serializeOverlay
-} from '../lib/layers/overlay.ts';
-import type { JsonLike, Overlay, OverlayDocument, OverlayOperation } from '../lib/layers/overlay.ts';
+import { OVERLAY_SCHEMA_VERSION, loadOverlays, parseOverlay, serializeOverlay } from '../lib/layers/overlay.ts';
+import type { JsonLike, OverlayDocument, OverlayOperation } from '../lib/layers/overlay.ts';
 import { withLock } from '../lib/lock.ts';
-import { ckError, isCkError } from '../lib/messages.ts';
+import { ckError } from '../lib/messages.ts';
 import { OWNERS_PATH, loadOwnerKeys } from '../lib/owners.ts';
 import { pinKey } from '../lib/pinIdentity.ts';
-import { requireCapability } from '../types/capability.ts';
 import { hashFile, readZipEntry } from '../lib/zipArchive.ts';
 
 const ID = '--id';
 const OWNER = '--owner';
 const REASON = '--reason';
 const ALL = '--all';
-/** The lock every writer of codkit.json takes (the pin update of a cycle included). */
-const CONFIG_LOCK_ID = 'cycle-global';
 /** The intervention type and category of a bundle record: the product extends a list of the manifest with its own unit. */
 const RECORD_TYPE = 'extend';
 const RECORD_CATEGORY = 'own';
@@ -103,7 +95,7 @@ async function runAdd(ctx: CommandContext): Promise<number> {
 	try {
 		return addBundle(ctx);
 	} catch (error) {
-		return answer(ctx, error);
+		return answerBundles(ctx, error);
 	}
 }
 
@@ -111,24 +103,12 @@ async function runUpdate(ctx: CommandContext): Promise<number> {
 	try {
 		return updateBundles(ctx);
 	} catch (error) {
-		return answer(ctx, error);
+		return answerBundles(ctx, error);
 	}
 }
 
-/**
- * PROP-007 ##CLI-EXIT-CODES, as `overlay new` reads it: a problem with what was
- * typed, with the archive or with the configuration is a startup failure (2); a
- * problem with the state of the delta - a taken id, an unknown owner, an
- * artifact that is already there - is a check that did not pass (1).
- */
-function answer(ctx: CommandContext, error: unknown): number {
-	if (!isCkError(error)) throw error;
-	ctx.out.addError(error.toPayload());
-	return error.code === 'CONFIG' || error.code === 'TYPE-CAPABILITY' ? EXIT_ENVIRONMENT : EXIT_CHECK_FAILED;
-}
-
 function addBundle(ctx: CommandContext): number {
-	const config = requireConfig(ctx.config, 'add');
+	const config = requireBundlesConfig(ctx.config, 'add');
 	const type = requireProjectType(ctx);
 	const layer = bundleLayer(type, 'bundles add');
 	const patchesDir = patchesRoot(ctx);
@@ -238,7 +218,7 @@ function addBundle(ctx: CommandContext): number {
 }
 
 function updateBundles(ctx: CommandContext): number {
-	const config = requireConfig(ctx.config, 'update');
+	const config = requireBundlesConfig(ctx.config, 'update');
 	const type = requireProjectType(ctx);
 	const layer = bundleLayer(type, 'bundles update');
 	const patchesDir = patchesRoot(ctx);
@@ -323,31 +303,7 @@ function selectedBundles(ctx: CommandContext, config: CodkitConfig): readonly Bu
 		if (declared.length === 0) throw ckError('CONFIG', 'codkit.json declares no bundles', 'declare one with codkit bundles add <archive>');
 		return declared;
 	}
-	return ctx.args.map((name) => {
-		const bundle = declared.find((candidate) => candidate.name === name);
-		if (bundle === undefined) {
-			throw ckError(
-				'CONFIG',
-				`codkit.json declares no bundle named ${name}`,
-				`the declared bundles: ${declared.map((entry) => entry.name).join(', ') || 'none'}`
-			);
-		}
-		return bundle;
-	});
-}
-
-/** The layer, after the capability: a type without it has nothing to declare a bundle against. */
-function bundleLayer(type: ProjectType, what: string): BundleLayer {
-	requireCapability(type, 'bundles', what);
-	const layer = type.layers.bundles;
-	if (layer === null) {
-		throw ckError(
-			'TYPE-CAPABILITY',
-			`${what}: the project type ${type.id} declares the capability bundles but answers no bundles layer`,
-			'report this to the author of the type'
-		);
-	}
-	return layer;
+	return ctx.args.map((name) => declaredBundleNamed(declared, name));
 }
 
 /** The archive read the way the layer says: its hash, and the identity of the unit from the manifest inside it. */
@@ -489,23 +445,6 @@ function declaredUnitOf(layer: BundleLayer, patchesDir: string, bundle: BundleCo
 	return unitOf(layer, reads);
 }
 
-/** The entry a record's value is, read back through the layer. */
-function previousEntry(layer: BundleLayer, value: unknown): BundleEntry | null {
-	let document: Record<string, unknown> = {};
-	const path = [...layer.listPath];
-	const last = path.pop();
-	if (last === undefined) return null;
-	let holder: Record<string, unknown> = document;
-	for (const key of path) {
-		const next: Record<string, unknown> = {};
-		holder[key] = next;
-		holder = next;
-	}
-	holder[last] = [value];
-	document = { ...document };
-	return layer.entries(document)[0] ?? null;
-}
-
 function sameTargets(left: Readonly<Record<string, string>> | undefined, right: Readonly<Record<string, string>> | undefined): boolean {
 	const a = Object.entries(left ?? {}).sort(([x], [y]) => x.localeCompare(y));
 	const b = Object.entries(right ?? {}).sort(([x], [y]) => x.localeCompare(y));
@@ -549,12 +488,6 @@ function ownerOf(patchesDir: string, given: string | null): string {
 	);
 }
 
-/** `delta/overlays/<target as a patch name>.bundle-<name>.overlay.json`. */
-export function recordArtifactPath(layer: BundleLayer, name: string): string {
-	const conventional = overlayArtifactName(layer.manifestTarget);
-	return `${OVERLAYS_DIR}/${conventional.slice(0, -OVERLAY_FILE_SUFFIX.length)}.bundle-${name}${OVERLAY_FILE_SUFFIX}`;
-}
-
 /** The one operation of a record: the layer's entry for the unit, appended to the list of the manifest. */
 function recordOperation(layer: BundleLayer, archive: ReadUnit): OverlayOperation {
 	const value = JSON.parse(
@@ -570,48 +503,13 @@ function recordOperation(layer: BundleLayer, archive: ReadUnit): OverlayOperatio
 	return { op: 'append', path: [...layer.listPath], value };
 }
 
-/** The record of a bundle: the overlay at the conventional path, or any overlay of the target that appends the unit by name. */
-function recordOf(
-	overlays: readonly Overlay[],
-	layer: BundleLayer,
-	name: string
-): { readonly overlay: Overlay; readonly operation: OverlayOperation } | null {
-	const conventional = recordArtifactPath(layer, name);
-	const candidates = [
-		...overlays.filter((overlay) => overlay.artifactPath === conventional),
-		...overlays.filter((overlay) => overlay.artifactPath !== conventional && overlay.target === layer.manifestTarget)
-	];
-	for (const overlay of candidates) {
-		const operation = overlay.operations.find(
-			(candidate) =>
-				candidate.op === 'append' &&
-				candidate.path.length === layer.listPath.length &&
-				candidate.path.every((segment, index) => segment === layer.listPath[index]) &&
-				typeof candidate.value === 'object' &&
-				candidate.value !== null &&
-				!Array.isArray(candidate.value) &&
-				(candidate.value as Readonly<Record<string, unknown>>)['name'] === name
-		);
-		if (operation !== undefined) return { overlay, operation };
-	}
-	return null;
-}
-
 /** The guard test the type generates for the record (PROP-007 ##CMD-BUNDLES-ADD), headed the way the product heads its files. */
 function guardOf(
 	type: ProjectType,
 	patchesDir: string,
 	request: { readonly id: string; readonly archive: ReadUnit; readonly ownRoot: string; readonly manifestTarget: string }
 ): GeneratedFile & { readonly headerWritten: boolean } {
-	const generate = type.generators.bundleGuard;
-	if (generate === undefined) {
-		throw ckError(
-			'TYPE-CAPABILITY',
-			`the project type ${type.id} answers the bundles layer but generates no guard test for a record`,
-			'report this to the author of the type'
-		);
-	}
-	const module = generate({
+	const module = guardGenerator(type)({
 		id: request.id,
 		unit: {
 			name: request.archive.name,
@@ -630,51 +528,23 @@ function guardOf(
 	return { path: module.path, text, headerWritten: header !== null };
 }
 
-/**
- * Append the declaration to codkit.json, canonically. The file is read,
- * rewritten and compared again right before the replace, so an edit that lands
- * in between survives (the way `inputs pin` moves a pin).
- */
+/** Append the declaration to codkit.json. */
 function appendDeclaration(patchesDir: string, bundle: BundleConfig): void {
-	const read = readContainedFile(patchesDir, CONFIG_FILE_NAME, { what: CONFIG_FILE_NAME });
-	if (read.state !== 'ok') {
-		throw ckError('CONFIG', `${CONFIG_FILE_NAME} does not exist`, 'run from a configured patch set', CONFIG_FILE_NAME);
-	}
-	const base = parseBaseConfig(parseConfigBytes(read.bytes), CONFIG_FILE_NAME);
-	if ((base.bundles ?? []).some((declared) => declared.name === bundle.name)) {
-		throw ckError(
-			'CONFIG',
-			`codkit.json already declares the bundle ${bundle.name}`,
-			`codkit bundles update ${bundle.name} rewrites its record`
-		);
-	}
-	const next = encodeUtf8(serializeBaseConfig({ ...base, bundles: [...(base.bundles ?? []), declarationOf(bundle)] }));
-	const current = readContainedFile(patchesDir, CONFIG_FILE_NAME, { what: CONFIG_FILE_NAME });
-	if (current.state !== 'ok' || !bytesEqual(current.bytes, read.bytes)) {
-		throw ckError(
-			'LOCKED',
-			`${CONFIG_FILE_NAME} changed while the declaration was prepared`,
-			'run the command again; the newer content was kept',
-			CONFIG_FILE_NAME
-		);
-	}
-	writeContainedFileAtomic(patchesDir, CONFIG_FILE_NAME, { bytes: next, what: CONFIG_FILE_NAME });
-}
-
-function requireConfig(config: CodkitConfig | null, verb: string): CodkitConfig {
-	if (config === null) {
-		throw ckError(
-			'CONFIG',
-			`codkit.json was not found in the patchset root: bundles ${verb} declares against it`,
-			'run from a patchset checkout that carries codkit.json'
-		);
-	}
-	return config;
+	rewriteDeclarations(patchesDir, (declared) => {
+		if (declared.some((entry) => entry.name === bundle.name)) {
+			throw ckError(
+				'CONFIG',
+				`codkit.json already declares the bundle ${bundle.name}`,
+				`codkit bundles update ${bundle.name} rewrites its record`
+			);
+		}
+		return [...declared, bundle];
+	});
 }
 
 export const bundlesCommand: CommandDefinition = {
 	name: 'bundles',
-	summary: 'namespace of the bundles the product ships; run bundles add or bundles update',
+	summary: 'namespace of the bundles the product ships; run bundles add, bundles update or bundles remove',
 	configMode: 'none',
 	namespace: true,
 	roots: 'none',
