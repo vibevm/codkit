@@ -161,7 +161,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$smoke\$dir\bin\codkit.ps1" types
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $resvgSmoke = 'const { Resvg } = require(process.argv[1]); const png = new Resvg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\"/></svg>").render().asPng(); if (png.length < 32) process.exit(1); console.log("win32 resvg ok:", png.length, "bytes");'
+          $resvgSmoke = 'const { Resvg } = require(process.argv[2]); const png = new Resvg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\"/></svg>").render().asPng(); if (png.length < 32) process.exit(1); console.log("win32 resvg ok:", png.length, "bytes");'
           $resvgSmoke | node - "$smoke\$dir\node_modules\@resvg\resvg-js"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
