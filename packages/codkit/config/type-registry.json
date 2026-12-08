@@ -4,9 +4,9 @@
     {
       "id": "vscode",
       "package": "@codkit/type-vscode",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "contractVersion": 1,
-      "manifestSha256": "eea8ae9b069f7bf82e1c2fedfd351aa3506a2bf27771cd669b4d0e5547734b1e",
+      "manifestSha256": "2f15f097a9b864166ade8ad7e139bba1cd7c4be9447b5937d78848d7171c3ad2",
       "integrityRoots": [
         "LICENSE.md",
         "README.md",
@@ -125,11 +125,11 @@
         },
         {
           "path": "npm-shrinkwrap.json",
-          "sha256": "c3da26310a7a826cda03bf7ae0881323ee3359f9e7137ed609525d16ff3f9093"
+          "sha256": "41893130a5fc4a5e430005d66d6241e3f0e04aa6a6c0aa40cf43c9fd15325287"
         },
         {
           "path": "package.json",
-          "sha256": "b52cf4f085ebeb2b0befe81d4d0bc9c8bb02c9c184f23254508f530aa73fbc15"
+          "sha256": "63c2591616fe5898b4e720200914f92bceafdd05e8f31aae1f485ac3435b50d7"
         },
         {
           "path": "src/advisory.ts",
@@ -217,16 +217,16 @@
         },
         {
           "path": "type-manifest.json",
-          "sha256": "eea8ae9b069f7bf82e1c2fedfd351aa3506a2bf27771cd669b4d0e5547734b1e"
+          "sha256": "2f15f097a9b864166ade8ad7e139bba1cd7c4be9447b5937d78848d7171c3ad2"
         }
       ]
     },
     {
       "id": "generic",
       "package": "@codkit/type-generic",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "contractVersion": 1,
-      "manifestSha256": "a6e1b1bc440e34f1342975c0a3137e00c8d17b3bdb9fa469db84af55e1ecf887",
+      "manifestSha256": "f2e1a20466b97d2e6488ecc71f52e3176a837112cda96106f6c64c5627e0831b",
       "integrityRoots": [
         "LICENSE.md",
         "README.md",
@@ -287,11 +287,11 @@
         },
         {
           "path": "npm-shrinkwrap.json",
-          "sha256": "ccf56144787fab905fdb5cbcb37390f797e8dcc1280483741fc477f3023af91f"
+          "sha256": "22c5170cfdd731a38a240a5c971f02e1d8bba7765525a5fd4c2afee265c4c120"
         },
         {
           "path": "package.json",
-          "sha256": "da744fb4f3611a34b99b07ac548d01400bb716d9a68aadb6c2727a8f07be411a"
+          "sha256": "a8fdb13ba68dfed7cdb9472d8591560be0f2802c3c65d6931bf34cc25b33aca0"
         },
         {
           "path": "src/advisory.ts",
@@ -335,16 +335,16 @@
         },
         {
           "path": "type-manifest.json",
-          "sha256": "a6e1b1bc440e34f1342975c0a3137e00c8d17b3bdb9fa469db84af55e1ecf887"
+          "sha256": "f2e1a20466b97d2e6488ecc71f52e3176a837112cda96106f6c64c5627e0831b"
         }
       ]
     },
     {
       "id": "theia",
       "package": "@codkit/type-theia",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "contractVersion": 1,
-      "manifestSha256": "f51b82dc4f28069008f96b58bbd8a789f3627715f45e661e91e8276ddb2b5fc9",
+      "manifestSha256": "fc9180b23aee0b03640c1c1b34f1136a704c44c7d103bb9316672d3db814b228",
       "integrityRoots": [
         "LICENSE.md",
         "README.md",
@@ -405,11 +405,11 @@
         },
         {
           "path": "npm-shrinkwrap.json",
-          "sha256": "e6c59706603ff9e6b59bbb186d86e50e894d71fae0659562ae47f367a642fcab"
+          "sha256": "8e5a26479209a24bb8ee062e0ec9dbb23fbcb704d82a4f501f2803a86d65b3cb"
         },
         {
           "path": "package.json",
-          "sha256": "9f5ddc16612e6b4e14ebcce4291b6111d8538c316e14412919924135397edfe8"
+          "sha256": "9bbc301cde523dbd60ca3e42a04da922ab2e10be88349fa13853e95ed7f22c00"
         },
         {
           "path": "src/advisory.ts",
@@ -453,16 +453,16 @@
         },
         {
           "path": "type-manifest.json",
-          "sha256": "f51b82dc4f28069008f96b58bbd8a789f3627715f45e661e91e8276ddb2b5fc9"
+          "sha256": "fc9180b23aee0b03640c1c1b34f1136a704c44c7d103bb9316672d3db814b228"
         }
       ]
     },
     {
       "id": "vscode-extension",
       "package": "@codkit/type-vscode-extension",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "contractVersion": 1,
-      "manifestSha256": "f119ddcb4b7cdb9e8c79354533f5000a0b992592250580d5efa5ee269838d4b6",
+      "manifestSha256": "066a70f74428da9fac8dddac3266d16da10efcffcdda17531cfe31d31b045a73",
       "integrityRoots": [
         "LICENSE.md",
         "README.md",
@@ -539,11 +539,11 @@
         },
         {
           "path": "npm-shrinkwrap.json",
-          "sha256": "a6288250dfd51c04566b9624f9d91c6077a52fbbe9981fdf12f7b522528cf390"
+          "sha256": "794c18ade97617d319f6ce2fdab611749f9552a244c1d6ee9b17a41c4fbd96b1"
         },
         {
           "path": "package.json",
-          "sha256": "061f5e38342c1be40edb4dc61a2c1ee5b35cf191b0bf8688ef14a497ce4d2f83"
+          "sha256": "b3966803b6cf485afed2adb19c77ddc0248b775234a649b20f748e574a550dae"
         },
         {
           "path": "src/advisory.ts",
@@ -603,7 +603,7 @@
         },
         {
           "path": "type-manifest.json",
-          "sha256": "f119ddcb4b7cdb9e8c79354533f5000a0b992592250580d5efa5ee269838d4b6"
+          "sha256": "066a70f74428da9fac8dddac3266d16da10efcffcdda17531cfe31d31b045a73"
         }
       ]
     }

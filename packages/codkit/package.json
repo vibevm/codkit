@@ -1,6 +1,6 @@
 {
 	"name": "codkit",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"license": "UPL-1.0",
 	"type": "module",
 	"engines": {
@@ -23,11 +23,11 @@
 		"LICENSE.md"
 	],
 	"dependencies": {
-		"@codkit/type-api": "1.0.0",
-		"@codkit/type-generic": "1.0.0",
-		"@codkit/type-theia": "1.0.0",
-		"@codkit/type-vscode": "1.0.0",
-		"@codkit/type-vscode-extension": "1.0.0",
+		"@codkit/type-api": "1.1.0",
+		"@codkit/type-generic": "1.1.0",
+		"@codkit/type-theia": "1.1.0",
+		"@codkit/type-vscode": "1.1.0",
+		"@codkit/type-vscode-extension": "1.1.0",
 		"@resvg/resvg-js": "2.6.2",
 		"fflate": "^0.8.3",
 		"jsonc-parser": "3.3.1",

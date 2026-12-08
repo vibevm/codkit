@@ -1,6 +1,6 @@
 {
 	"name": "@codkit/type-generic",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"license": "UPL-1.0",
 	"type": "module",
 	"engines": {
@@ -23,7 +23,7 @@
 		"type-manifest.json"
 	],
 	"dependencies": {
-		"@codkit/type-api": "1.0.0",
+		"@codkit/type-api": "1.1.0",
 		"zod": "^4.5.4"
 	}
 }

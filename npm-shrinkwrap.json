@@ -1,12 +1,12 @@
 {
 	"name": "codkit-workspace",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"lockfileVersion": 3,
 	"requires": true,
 	"packages": {
 		"": {
 			"name": "codkit-workspace",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"workspaces": [
 				"packages/*"
@@ -1913,14 +1913,14 @@
 			}
 		},
 		"packages/codkit": {
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.0.0",
-				"@codkit/type-generic": "1.0.0",
-				"@codkit/type-theia": "1.0.0",
-				"@codkit/type-vscode": "1.0.0",
-				"@codkit/type-vscode-extension": "1.0.0",
+				"@codkit/type-api": "1.1.0",
+				"@codkit/type-generic": "1.1.0",
+				"@codkit/type-theia": "1.1.0",
+				"@codkit/type-vscode": "1.1.0",
+				"@codkit/type-vscode-extension": "1.1.0",
 				"@resvg/resvg-js": "2.6.2",
 				"fflate": "^0.8.3",
 				"jsonc-parser": "3.3.1",
@@ -1938,7 +1938,7 @@
 		},
 		"packages/type-api": {
 			"name": "@codkit/type-api",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"dependencies": {
 				"zod": "^4.5.4"
@@ -1952,10 +1952,10 @@
 		},
 		"packages/type-generic": {
 			"name": "@codkit/type-generic",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.0.0",
+				"@codkit/type-api": "1.1.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -1964,10 +1964,10 @@
 		},
 		"packages/type-theia": {
 			"name": "@codkit/type-theia",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.0.0",
+				"@codkit/type-api": "1.1.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -1976,10 +1976,10 @@
 		},
 		"packages/type-vscode": {
 			"name": "@codkit/type-vscode",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.0.0",
+				"@codkit/type-api": "1.1.0",
 				"typescript": "^7.0.2",
 				"yaml": "2.9.1",
 				"zod": "^4.5.4"
@@ -1990,10 +1990,10 @@
 		},
 		"packages/type-vscode-extension": {
 			"name": "@codkit/type-vscode-extension",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.0.0",
+				"@codkit/type-api": "1.1.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
