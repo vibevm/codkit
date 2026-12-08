@@ -172,8 +172,9 @@ async function uploadGitverseAsset(owner, repo, releaseId, assetName, bytes, tok
 		});
 	};
 	let res = await attempt(assetName);
-	if (!res.ok && res.status === 400 && !assetName.includes('.')) {
-		// GitVerse asset names require a file extension; fall back to `<name>.txt` for extensionless files like SHA256SUMS.
+	if (!res.ok && (res.status === 400 || res.status === 422) && !assetName.endsWith('.txt')) {
+		// GitVerse restricts allowed asset extensions (rejecting .json with 400 and extensionless files with 422);
+		// fall back to `<name>.txt` while preserving exact file bytes.
 		const fallbackName = `${assetName}.txt`;
 		res = await attempt(fallbackName);
 		if (res.ok) {
@@ -217,7 +218,7 @@ async function syncOneRelease(owner, repo, ghRelease, gvToken, ghToken, options)
 		}
 		const gvAssets = await listGitverseAssets(owner, repo, existing.id, gvToken);
 		const gvNames = new Map(gvAssets.map((a) => [a.name, a.size]));
-		const missing = ghAssets.filter((a) => !gvNames.has(a.name) && !(a.name === 'SHA256SUMS' && gvNames.has('SHA256SUMS.txt')));
+		const missing = ghAssets.filter((a) => !gvNames.has(a.name) && !gvNames.has(`${a.name}.txt`));
 		if (missing.length > 0) {
 			console.log(`PARTIAL  ${tag}: missing ${missing.length}/${ghAssets.length} asset(s) on GitVerse: ${missing.map((a) => a.name).join(', ')}`);
 			return false;
@@ -244,7 +245,7 @@ async function syncOneRelease(owner, repo, ghRelease, gvToken, ghToken, options)
 		}
 
 		for (const asset of ghAssets) {
-			const existingAsset = byName.get(asset.name) ?? (!asset.name.includes('.') ? byName.get(`${asset.name}.txt`) : undefined);
+			const existingAsset = byName.get(asset.name) ?? byName.get(`${asset.name}.txt`);
 			if (existingAsset && !options.replace && existingAsset.size === asset.size) {
 				console.log(`  SKIP    ${existingAsset.name} (${asset.size} bytes, already on GitVerse)`);
 				continue;
