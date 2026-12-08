@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PackageHost, PackageTarget, ProjectType } from '@codkit/type-api';
+import type { BuildCommand, PackageHost, PackageTarget, ProjectType } from '@codkit/type-api';
 import { EXIT_ENVIRONMENT, EXIT_OK } from './command.ts';
 
 import { treeId } from './fingerprint.ts';
@@ -201,10 +201,13 @@ export function runRoutedTargets(
 ): CommandsOutcome {
 	const details: string[] = [];
 	for (const entry of routed) {
+		const resolvedBuild = entry.target.build.map(
+			(command) => options.type.build.resolveCommand?.(command, options.resolution.path) ?? command
+		);
 		const outcome =
 			entry.container === null
-				? runCommands(options, entry.target.build, nativeEnvironment(), into)
-				: runContainerTarget(options, entry.target, entry.container, stamps, checked, bundleCaches, into);
+				? runCommands(options, resolvedBuild, nativeEnvironment(), into)
+				: runContainerTarget(options, entry.target, resolvedBuild, entry.container, stamps, checked, bundleCaches, into);
 		if (outcome.error !== null) {
 			return outcome;
 		}
@@ -221,6 +224,7 @@ export function runRoutedTargets(
 function runContainerTarget(
 	options: PackageOptions,
 	target: PackageTarget,
+	resolvedBuild: readonly BuildCommand[],
 	container: { readonly names: ContainerNames; readonly args: readonly TreeArgument[] },
 	stamps: Readonly<Record<string, string>>,
 	checked: readonly CheckedInput[],
@@ -261,7 +265,7 @@ function runContainerTarget(
 	const ioDir = mkdtempSync(join(tmpdir(), 'codkit-package-'));
 	try {
 		writeContainerIo(ioDir, {
-			commands: containerCommands(target.build, { ...stamps, ...containerInputEnvironment(checked) }),
+			commands: containerCommands(resolvedBuild, { ...stamps, ...containerInputEnvironment(checked) }),
 			outputs: target.outputs ?? [],
 			modes: treeModes(tree),
 			treeInputs: containerTreeInputs(checked, bundleCaches),

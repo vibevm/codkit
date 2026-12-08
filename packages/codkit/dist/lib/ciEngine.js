@@ -35,7 +35,9 @@ import { CONFIG_FILE_NAME, loadConfig } from './configFile.js';
 import { readContainedFile, writeContainedFileAtomic } from './containedFile.js';
 import { driftDirty } from './driftGuard.js';
 import { treeId } from './fingerprint.js';
-import { runGit, useGitConfigGlobal } from './gitx.js';
+import { isGitOffline, runGit, useGitConfigGlobal } from './gitx.js';
+import { OFFLINE_FENCE } from './packageInputs.js';
+import { isExternalHttpFencedActive } from './upstreamSource.js';
 import { readCycleTerminalRecord } from './cycleEngineTerminal.js';
 import { buildInventory, checkoutPatchSetRef, diffInventories, renderInventoryDiffMarkdown } from './inventory.js';
 import { isCkError } from './messages.js';
@@ -83,7 +85,10 @@ const NOT_INSTALLED_ENTRIES = new Set(['.bin', '.cache']);
  * declares, or npm's - the receipt in every dependency root, keyed by the lock
  * and `.nvmrc`.
  */
-export function depsProofOf(build) {
+export function depsProofOf(build, treeDir) {
+    if (treeDir !== undefined && build.dependencyProofForTree !== undefined) {
+        return build.dependencyProofForTree(treeDir);
+    }
     return (build.dependencyProof ?? {
         receipts: depsReceiptsOf(build.dependencyRoots).map((path) => ({ kind: 'file', path })),
         manifests: DEPS_MANIFESTS
@@ -270,7 +275,7 @@ export async function runCi(options) {
     if (profile === 'build') {
         // 5. Dependencies of the tree. `ci` never installs them: the air gap makes
         // that a step of the job outside the container (PROP-011 sec. 7).
-        const proof = depsProofOf(options.type.build);
+        const proof = depsProofOf(options.type.build, tree);
         const deps = checkDeps(patchesDir, tree, proof);
         if (deps.kind === 'missing') {
             // The report names the receipt that is not there rather than
@@ -955,7 +960,8 @@ const COMMAND_MAX_BUFFER = 64 * 1024 * 1024;
  * overlay targets are materialized is the engine's order (PROP-011 sec. 3).
  */
 export function upstreamHygieneStep(type, treeDir, out, run = defaultCiCommandRunner) {
-    const steps = type.build.hygiene.map((command) => toCiCommand(command, treeDir));
+    const hygiene = type.build.hygieneForTree?.(treeDir) ?? type.build.hygiene;
+    const steps = hygiene.map((command) => toCiCommand(type.build.resolveCommand?.(command, treeDir) ?? command, treeDir));
     return runCommandSequence(out, steps, run, `${steps.map((step) => step.label).join(' and ')} passed`);
 }
 /** One command of the type, resolved against this platform and this tree. */
@@ -993,11 +999,11 @@ export function productTestsStep(type, patchesDir, treeDir, ownRoot, out, run = 
     // Which runner takes the own tests, and over which selection, is the type's
     // answer: a family whose own-root runner needs a layer split states it there
     // (modules/vscode/PROP-004 ##TESTS-LAYER-SPLIT).
-    const command = type.build.ownTests(ownRoot);
+    const command = type.build.ownTests(ownRoot, treeDir);
     if (command === null) {
         return { state: 'skipped', detail: `the project type ${type.id} has no own-root test runner`, error: null, exitCode: EXIT_OK };
     }
-    const step = toCiCommand(command, treeDir);
+    const step = toCiCommand(type.build.resolveCommand?.(command, treeDir) ?? command, treeDir);
     return runCommandSequence(out, [step], run, `${tests.length} own test file(s); the runner of ${type.id} passed (${step.args.join(' ')})`);
 }
 function runCommandSequence(out, commands, run, successDetail) {
@@ -1043,8 +1049,18 @@ function runCommandSequence(out, commands, run, successDetail) {
 }
 function defaultCiCommandRunner(command) {
     const invocation = processInvocation(command.command, command.args);
+    const env = {
+        ...process.env,
+        npm_config_offline: 'true',
+        pnpm_config_offline: 'true',
+        pnpm_config_pm_on_fail: 'ignore',
+        ...(isGitOffline() || isExternalHttpFencedActive()
+            ? { ...OFFLINE_FENCE, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' }
+            : {})
+    };
     const result = spawnSync(invocation.command, [...invocation.args], {
         cwd: command.cwd,
+        env,
         encoding: 'utf8',
         shell: false,
         windowsHide: true,

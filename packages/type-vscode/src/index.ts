@@ -83,7 +83,17 @@ export default projectType;
 
 export { advisory, ADVISORY_PATHS, readers } from './advisory.ts';
 export { brandImages, codecs, familyNotes, targets } from './brandImages.ts';
-export { build, makeBuild, packageStampsOf } from './build.ts';
+export {
+	build,
+	dependencyProofForTree,
+	electronVersionOf,
+	hygieneForTree,
+	isPnpmTree,
+	makeBuild,
+	packageStampsOf,
+	remoteNodeVersionOf,
+	resolveCommand
+} from './build.ts';
 export { configSchema, PLACEHOLDER_CONFIG, QUALITY_CHANNELS } from './configSchema.ts';
 export type { VscodeQuality, VscodeTypeConfig } from './configSchema.ts';
 export { conventions, FORBIDDEN_SERVICE_IDS, SUBSYSTEMS } from './conventions.ts';

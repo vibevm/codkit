@@ -250,8 +250,9 @@ export function runPackage(options) {
                 }
                 return wired;
             };
+            const resolvedPackageBuild = packageBuild.map((command) => type.build.resolveCommand?.(command, tree) ?? command);
             const outcome = routed.length === 0
-                ? runCommands(options, packageBuild, stampValues, commands)
+                ? runCommands(options, resolvedPackageBuild, stampValues, commands)
                 : runRoutedTargets(options, routed, stampValues, nativeEnvironment, checked, bundleCaches(bundles), commands);
             record('package build', outcome.state, outcome.detail);
             if (outcome.error !== null) {

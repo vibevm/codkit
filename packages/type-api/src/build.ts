@@ -151,13 +151,31 @@ export type BuildArea = {
 	 * names its own, since the npm receipt never appears in a tree it installs.
 	 */
 	readonly dependencyProof?: DependencyProof;
+	/**
+	 * Tree-aware override of `dependencyProof` for families whose package manager
+	 * transitions across upstream pins (e.g. npm to pnpm). When present, the engine
+	 * passes the managed tree directory and uses the returned proof.
+	 */
+	readonly dependencyProofForTree?: (treeDir: string) => DependencyProof;
 	/** The hygiene and lint gates of the upstream, in the order they must run. */
 	readonly hygiene: readonly BuildCommand[];
 	/**
-	 * Running the patch set's own tests inside the tree, or null when the family
-	 * has no own-root test runner. The own root arrives as a tree-relative path.
+	 * Tree-aware override of `hygiene` for families whose lint scripts or package
+	 * manager differ across upstream pins.
 	 */
-	ownTests(ownRoot: string): BuildCommand | null;
+	readonly hygieneForTree?: (treeDir: string) => readonly BuildCommand[];
+	/**
+	 * Tree-aware rewrite of a build command before spawn (for example switching
+	 * `npm` to `pnpm` on trees managed by pnpm). Absent: command runs verbatim.
+	 */
+	readonly resolveCommand?: (command: BuildCommand, treeDir: string) => BuildCommand;
+	/**
+	 * Running the patch set's own tests inside the tree, or null when the family
+	 * has no own-root test runner. The own root arrives as a tree-relative path,
+	 * and an optional tree directory lets pin-transitional families choose the
+	 * active package manager.
+	 */
+	ownTests(ownRoot: string, treeDir?: string): BuildCommand | null;
 	/** Building the distributable package, after the compile channels are clean. */
 	readonly packageBuild: readonly BuildCommand[];
 	/** Closed target catalog; absent keeps the legacy single packageBuild answer. */

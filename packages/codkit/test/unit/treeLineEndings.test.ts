@@ -6,7 +6,7 @@
 // copies, so it finds them first; what the attributes ask for, and a blob that
 // holds CRLF itself, are not its business.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { isCkError } from '../../src/lib/messages.ts';
@@ -49,6 +49,21 @@ describe('crlfWorktreeFiles (##GIT-ENV-EOL)', () => {
 			['mixed.md', 'lf', 'mixed', 'text=auto'],
 			['plain.md', 'lf', 'crlf', 'text=auto']
 		]);
+	});
+
+	it('ignores tracked symlinks and missing working-copy entries whose i/ or w/ fields are empty', () => {
+		const root = tree();
+		const targetBlob = fixtureGit(root, ['hash-object', '-w', '--stdin'], { input: 'plain.md' }).stdout.trim();
+		fixtureGit(root, ['update-index', '--add', '--cacheinfo', `120000,${targetBlob},symlink-executable.sh`]);
+		try {
+			symlinkSync('plain.md', join(root, 'symlink-executable.sh'));
+		} catch {
+			// On hosts without symlink creation privileges, git still emits empty i/ and w/ for the 120000 index entry.
+		}
+		fixtureCommit(root, 'fixture: add tracked symlink', '2026-09-01T00:00:00Z');
+		rmSync(join(root, 'mixed.md'));
+
+		expect(crlfWorktreeFiles(root)).toEqual([]);
 	});
 });
 

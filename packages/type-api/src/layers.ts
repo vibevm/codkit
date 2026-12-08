@@ -44,6 +44,10 @@ export type OverlayTarget = {
 	readonly allowedDependencyUpdates?: readonly string[];
 	/** This target owns guarded npm v3 lockfile operations paired with a manifest. */
 	readonly npmLockfile?: boolean;
+	/** This target owns guarded pnpm v9 lockfile operations (`pnpm-prune`, `pnpm-prune-importer`, `pnpm-update`) paired with manifests/workspaces. */
+	readonly pnpmLockfile?: boolean;
+	/** This target is a pnpm workspace manifest (`pnpm-workspace.yaml`) admitting guarded member removals paired with its lockfile. */
+	readonly pnpmWorkspace?: boolean;
 };
 
 /** How an own extension of the patch set reaches the tree. */

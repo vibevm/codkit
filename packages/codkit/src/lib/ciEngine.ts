@@ -49,7 +49,9 @@ import type { CodkitConfig } from './configFile.ts';
 import { readContainedFile, writeContainedFileAtomic } from './containedFile.ts';
 import { driftDirty } from './driftGuard.ts';
 import { treeId } from './fingerprint.ts';
-import { runGit, useGitConfigGlobal } from './gitx.ts';
+import { isGitOffline, runGit, useGitConfigGlobal } from './gitx.ts';
+import { OFFLINE_FENCE } from './packageInputs.ts';
+import { isExternalHttpFencedActive } from './upstreamSource.ts';
 import { readCycleTerminalRecord } from './cycleEngineTerminal.ts';
 import { buildInventory, checkoutPatchSetRef, diffInventories, renderInventoryDiffMarkdown } from './inventory.ts';
 import type { PatchSetRefCheckout } from './inventory.ts';
@@ -120,7 +122,13 @@ const NOT_INSTALLED_ENTRIES: ReadonlySet<string> = new Set(['.bin', '.cache']);
  * declares, or npm's - the receipt in every dependency root, keyed by the lock
  * and `.nvmrc`.
  */
-export function depsProofOf(build: Pick<BuildArea, 'dependencyRoots' | 'dependencyProof'>): DependencyProof {
+export function depsProofOf(
+	build: Pick<BuildArea, 'dependencyRoots' | 'dependencyProof' | 'dependencyProofForTree'>,
+	treeDir?: string
+): DependencyProof {
+	if (treeDir !== undefined && build.dependencyProofForTree !== undefined) {
+		return build.dependencyProofForTree(treeDir);
+	}
 	return (
 		build.dependencyProof ?? {
 			receipts: depsReceiptsOf(build.dependencyRoots).map((path): DependencyReceipt => ({ kind: 'file', path })),
@@ -418,7 +426,7 @@ export async function runCi(options: CiOptions): Promise<CiResult> {
 	if (profile === 'build') {
 		// 5. Dependencies of the tree. `ci` never installs them: the air gap makes
 		// that a step of the job outside the container (PROP-011 sec. 7).
-		const proof = depsProofOf(options.type.build);
+		const proof = depsProofOf(options.type.build, tree);
 		const deps = checkDeps(patchesDir, tree, proof);
 		if (deps.kind === 'missing') {
 			// The report names the receipt that is not there rather than
@@ -1203,7 +1211,8 @@ export function upstreamHygieneStep(
 	out: Output,
 	run: CiCommandRunner = defaultCiCommandRunner
 ): RunnableStepOutcome {
-	const steps = type.build.hygiene.map((command) => toCiCommand(command, treeDir));
+	const hygiene = type.build.hygieneForTree?.(treeDir) ?? type.build.hygiene;
+	const steps = hygiene.map((command) => toCiCommand(type.build.resolveCommand?.(command, treeDir) ?? command, treeDir));
 	return runCommandSequence(out, steps, run, `${steps.map((step) => step.label).join(' and ')} passed`);
 }
 
@@ -1251,11 +1260,11 @@ export function productTestsStep(
 	// Which runner takes the own tests, and over which selection, is the type's
 	// answer: a family whose own-root runner needs a layer split states it there
 	// (modules/vscode/PROP-004 ##TESTS-LAYER-SPLIT).
-	const command = type.build.ownTests(ownRoot);
+	const command = type.build.ownTests(ownRoot, treeDir);
 	if (command === null) {
 		return { state: 'skipped', detail: `the project type ${type.id} has no own-root test runner`, error: null, exitCode: EXIT_OK };
 	}
-	const step = toCiCommand(command, treeDir);
+	const step = toCiCommand(type.build.resolveCommand?.(command, treeDir) ?? command, treeDir);
 	return runCommandSequence(out, [step], run, `${tests.length} own test file(s); the runner of ${type.id} passed (${step.args.join(' ')})`);
 }
 
@@ -1303,8 +1312,18 @@ function runCommandSequence(out: Output, commands: readonly CiCommand[], run: Ci
 
 function defaultCiCommandRunner(command: CiCommand): CiCommandResult {
 	const invocation = processInvocation(command.command, command.args);
+	const env: NodeJS.ProcessEnv = {
+		...process.env,
+		npm_config_offline: 'true',
+		pnpm_config_offline: 'true',
+		pnpm_config_pm_on_fail: 'ignore',
+		...(isGitOffline() || isExternalHttpFencedActive()
+			? { ...OFFLINE_FENCE, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' }
+			: {})
+	};
 	const result = spawnSync(invocation.command, [...invocation.args], {
 		cwd: command.cwd,
+		env,
 		encoding: 'utf8',
 		shell: false,
 		windowsHide: true,

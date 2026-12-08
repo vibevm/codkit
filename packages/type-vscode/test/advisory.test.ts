@@ -47,6 +47,8 @@ describe('the reader set', () => {
 			'node-version',
 			'package-manifest',
 			'package-lock',
+			'pnpm-lock',
+			'pnpm-workspace',
 			'npm-directories',
 			'built-in-extensions',
 			'electron-versions'
@@ -55,6 +57,8 @@ describe('the reader set', () => {
 			'.nvmrc',
 			'package.json',
 			'package-lock.json',
+			'pnpm-lock.yaml',
+			'pnpm-workspace.yaml',
 			'build/npm/dirs.ts',
 			'product.json',
 			'build/lib/electron.ts'
@@ -66,6 +70,8 @@ describe('the reader set', () => {
 			'node-version',
 			'package-manifest',
 			'package-lock',
+			'pnpm-lock',
+			'pnpm-workspace',
 			'npm-directories'
 		]);
 	});
@@ -123,6 +129,43 @@ describe('the package lock', () => {
 	});
 });
 
+describe('the pnpm lock and workspace', () => {
+	it('summarizes multi-document pnpm-lock.yaml and pnpm-workspace.yaml', () => {
+		const lock = `lockfileVersion: '9.0'
+packageManagerDependencies:
+  pnpm:
+    specifier: 12.16.0
+    version: 12.16.0
+---
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      jschardet:
+        specifier: 3.1.4
+        version: 3.1.4
+  extensions/a: {}
+packages:
+  jschardet@3.1.4:
+    resolution: {integrity: sha512-x}
+`;
+		expect(read('pnpm-lock', { 'pnpm-lock.yaml': lock })).toEqual({
+			lockfileVersion: '9.0',
+			importerCount: 2,
+			packageCount: 1,
+			root: { dependencies: { jschardet: { specifier: '3.1.4', version: '3.1.4' } } }
+		});
+		expect(read('pnpm-workspace', { 'pnpm-workspace.yaml': 'packages:\n  - extensions/*\npmOnFail: download\n' })).toEqual({
+			packages: ['extensions/*'],
+			pmOnFail: 'download'
+		});
+	});
+
+	it('refuses invalid YAML in pnpm-lock.yaml', () => {
+		expect(refusal(() => read('pnpm-lock', { 'pnpm-lock.yaml': 'a: [unterminated\n' })).message).toMatch(/invalid YAML/);
+	});
+});
+
 describe('the npm directory list', () => {
 	it('takes only the static initializer and ignores imports, regexes, templates and unrelated strings', () => {
 		const source = `import { existsSync } from 'ignore/import';
@@ -133,6 +176,31 @@ export const dirs = ['build', 'extensions/a'];
 if (existsSync(\`\${import.meta.dirname}/ignore/runtime\`)) dirs.push('ignore/push');
 `;
 		expect(read('npm-directories', { 'build/npm/dirs.ts': source })).toEqual(['build', 'extensions/a']);
+	});
+
+	it('evaluates the modular pnpm workspace dirs.ts composition statically', () => {
+		const source = `import { existsSync } from 'fs';
+export const workspaceMembers = ['', 'extensions/a'];
+export const separateRoots = ['build', 'remote'];
+export const separateRootMembers: Readonly<Record<string, readonly string[]>> = {
+	'build': ['build/vite'],
+	'remote': ['remote/web'],
+};
+export const distroRoots = existsSync(\`\${import.meta.dirname}/../../.build/distro/npm\`) ? ['.build/distro/npm'] : [];
+export const dirs = [
+	...workspaceMembers,
+	...separateRoots.flatMap(folder => [folder, ...separateRootMembers[folder] ?? []]),
+	...distroRoots,
+];
+`;
+		expect(read('npm-directories', { 'build/npm/dirs.ts': source })).toEqual([
+			'',
+			'extensions/a',
+			'build',
+			'build/vite',
+			'remote',
+			'remote/web'
+		]);
 	});
 
 	it('accepts a relevant directories property in a top-level object initializer', () => {
@@ -173,6 +241,14 @@ describe('the Electron versions', () => {
 			{ path: 'build/lib/electron.ts', locator: 'version-literal', value: '30.1.0' },
 			{ path: 'package.json', locator: '/devDependencies/electron', value: '30.1.0' }
 		]);
+	});
+
+	it('reads nativeBuild.target when runtime is electron', () => {
+		const value = read('electron-versions', {
+			'package.json': json({ nativeBuild: { runtime: 'electron', target: '43.8.13' } }),
+			'build/lib/electron.ts': null
+		});
+		expect(value).toEqual([{ path: 'package.json', locator: '/nativeBuild/target', value: '43.8.13' }]);
 	});
 
 	it('is an empty list when both files are gone, which is itself the news', () => {

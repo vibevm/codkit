@@ -44,6 +44,11 @@ WORK=/codkit/work
 IO=/codkit/io
 COPY="$WORK/tree"
 OFFLINE="${CODKIT_OFFLINE:-0}"
+if [ "$OFFLINE" = "1" ]; then
+	export npm_config_offline=true
+	export pnpm_config_offline=true
+	export pnpm_config_pm_on_fail=ignore
+fi
 
 say() {
 	printf 'codkit-container: %s\n' "$*"
@@ -116,7 +121,16 @@ for SYSROOT in .build/sysroots/*/; do
 		rm -f "$WORK/installed.key"
 	fi
 done
-KEY="$(node build/azure-pipelines/common/computeNodeModulesCacheKey.ts linux "$VSCODE_ARCH" "$(node -p process.arch)")"
+if [ -f pnpm-lock.yaml ]; then
+	if [ -f build/azure-pipelines/common/computePnpmStoreCacheKey.ts ]; then
+		node build/azure-pipelines/common/computePnpmStoreCacheKey.ts linux "$VSCODE_ARCH"
+		KEY="pnpm:$(cat .build/pnpmstorebase):$(cat .build/pnpmstorelockfiles)"
+	else
+		KEY="pnpm:$( (cat pnpm-lock.yaml pnpm-workspace.yaml build/pnpm-lock.yaml remote/pnpm-lock.yaml .nvmrc 2>/dev/null; printf '%s:%s' "$VSCODE_ARCH" "$(node -p process.arch)") | sha256sum | cut -d' ' -f1 )"
+	fi
+else
+	KEY="$(node build/azure-pipelines/common/computeNodeModulesCacheKey.ts linux "$VSCODE_ARCH" "$(node -p process.arch)")"
+fi
 if [ "$(cat "$WORK/installed.key" 2>/dev/null || true)" = "$KEY" ]; then
 	say "Linux dependencies: installed for this state ($KEY)"
 else
@@ -127,13 +141,26 @@ else
 	fi
 	say "Linux dependencies: installing for $KEY"
 	rm -f "$WORK/installed.key"
-	(cd build && npm ci)
-	(
-		# shellcheck disable=SC1091
-		source ./build/azure-pipelines/linux/setup-env.sh
-		node build/npm/preinstall.ts
-		ELECTRON_SKIP_BINARY_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 ONNXRUNTIME_NODE_INSTALL=skip npm ci
-	)
+	if [ -f pnpm-lock.yaml ]; then
+		if [ -f build/azure-pipelines/common/installPnpm.ts ]; then
+			node build/azure-pipelines/common/installPnpm.ts
+		fi
+		(cd build && pnpm install --frozen-lockfile)
+		(
+			# shellcheck disable=SC1091
+			source ./build/azure-pipelines/linux/setup-env.sh
+			pnpm run preinstall
+			ELECTRON_SKIP_BINARY_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 ONNXRUNTIME_NODE_INSTALL=skip pnpm install --frozen-lockfile
+		)
+	else
+		(cd build && npm ci)
+		(
+			# shellcheck disable=SC1091
+			source ./build/azure-pipelines/linux/setup-env.sh
+			node build/npm/preinstall.ts
+			ELECTRON_SKIP_BINARY_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 ONNXRUNTIME_NODE_INSTALL=skip npm ci
+		)
+	fi
 	node build/azure-pipelines/common/checkNativeOptionalDeps.ts
 	printf '%s' "$KEY" >"$WORK/installed.key"
 fi

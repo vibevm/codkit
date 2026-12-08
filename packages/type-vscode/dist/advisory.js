@@ -14,10 +14,12 @@
 // It does refuse a file it cannot read at all, with `brokenArtifact`, and the
 // engine turns that into `CK-E-ARTIFACT-BROKEN` naming the pin.
 import { brokenArtifact } from '@codkit/type-api';
+import { parseAllDocuments } from 'yaml';
 import { extractNpmDirectories } from './npmDirectories.js';
 /** The manifest fields that decide what an install produces. */
 const PACKAGE_SUMMARY_KEYS = [
     'packageManager',
+    'nativeBuild',
     'engines',
     'dependencies',
     'devDependencies',
@@ -54,6 +56,20 @@ export const readers = [
         changeIsNews: true,
         read: (files) => packageLockSummary(object(files, 'package-lock.json')),
         meaning: () => 'the resolved dependency tree of the distribution changed: install from the lock rather than reusing what is installed'
+    },
+    {
+        id: 'pnpm-lock',
+        paths: ['pnpm-lock.yaml'],
+        changeIsNews: true,
+        read: (files) => pnpmLockSummary(text(files, 'pnpm-lock.yaml')),
+        meaning: () => 'the resolved pnpm dependency tree of the distribution changed: install from the pnpm lock rather than reusing what is installed'
+    },
+    {
+        id: 'pnpm-workspace',
+        paths: ['pnpm-workspace.yaml'],
+        changeIsNews: true,
+        read: (files) => yamlObject(text(files, 'pnpm-workspace.yaml'), 'pnpm-workspace.yaml'),
+        meaning: () => 'the pnpm workspace configuration changed: review workspace members, overrides and install settings before building'
     },
     {
         id: 'npm-directories',
@@ -147,6 +163,50 @@ function packageLockSummary(value) {
     }
     return selected;
 }
+/** Parse one YAML mapping (taking the last document for multi-document pnpm lockfiles). */
+function yamlObject(content, path) {
+    if (content === null) {
+        return null;
+    }
+    const docs = parseAllDocuments(content);
+    if (docs.length === 0) {
+        throw brokenArtifact(`${path} must contain at least one YAML document`, 'repair the upstream object');
+    }
+    for (const doc of docs) {
+        if (doc.errors.length > 0) {
+            throw brokenArtifact(`invalid YAML in ${path}: ${doc.errors[0]?.message ?? 'parse error'}`, 'repair the upstream object');
+        }
+    }
+    const main = docs.at(-1)?.toJSON();
+    if (!isRecord(main)) {
+        throw brokenArtifact(`${path} must contain a YAML mapping`, 'repair the upstream object');
+    }
+    return normalizeObject(main);
+}
+/** The pnpm lockfile's version, root importer declarations and graph sizes. */
+function pnpmLockSummary(content) {
+    const value = yamlObject(content, 'pnpm-lock.yaml');
+    if (value === null) {
+        return null;
+    }
+    const selected = {};
+    if (value['lockfileVersion'] !== undefined) {
+        selected['lockfileVersion'] = value['lockfileVersion'];
+    }
+    const importers = value['importers'];
+    if (isJsonObject(importers)) {
+        selected['importerCount'] = Object.keys(importers).length;
+        const root = importers['.'];
+        if (isJsonObject(root)) {
+            selected['root'] = summary(root, LOCK_ROOT_KEYS) ?? {};
+        }
+    }
+    const packages = value['packages'];
+    if (isJsonObject(packages)) {
+        selected['packageCount'] = Object.keys(packages).length;
+    }
+    return selected;
+}
 /** The built-in extension set of the product manifest, or null when absent. */
 function builtInExtensions(value) {
     if (value === null || value['builtInExtensions'] === undefined) {
@@ -172,6 +232,10 @@ function electronVersions(packageJson, source) {
     const values = [];
     if (packageJson !== null) {
         collectElectronJson(packageJson, '', values);
+        const nativeBuild = packageJson['nativeBuild'];
+        if (isJsonObject(nativeBuild) && nativeBuild['runtime'] === 'electron' && typeof nativeBuild['target'] === 'string') {
+            values.push({ path: 'package.json', locator: '/nativeBuild/target', value: nativeBuild['target'] });
+        }
     }
     if (source !== null) {
         for (const value of source.match(/(?:[~^]|[<>]=?)?v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/g) ?? []) {

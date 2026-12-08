@@ -74,18 +74,24 @@ describe('overlay schema', () => {
 		expect(overlay.artifactPath).toBe(ARTIFACT);
 	});
 
-	it('requires an explicit JSONC format and keeps it in canonical metadata', () => {
+	it('requires an explicit JSONC or YAML format and keeps it in canonical metadata', () => {
 		const overlay = parseOverlay({ ...VALID, format: 'jsonc' }, ARTIFACT);
 		const { artifactPath, ...document } = overlay;
 		expect(artifactPath).toBe(ARTIFACT);
 		expect(serializeOverlay(document)).toContain('"format": "jsonc"');
+		const yamlOverlay = parseOverlay({ ...VALID, format: 'yaml' }, ARTIFACT);
+		const { artifactPath: yamlArtifact, ...yamlDocument } = yamlOverlay;
+		expect(yamlArtifact).toBe(ARTIFACT);
+		expect(serializeOverlay(yamlDocument)).toContain('"format": "yaml"');
 		expect(codeOf(() => parseOverlay({ ...VALID, format: 'json5' }, ARTIFACT)).code).toBe('OVERLAY-SCHEMA');
 	});
 
 	it('refuses an unknown operation with the wording of the spec', () => {
 		const failure = codeOf(() => parseOverlay(withOperations([{ op: 'insert', path: ['displayName'], value: 'x' }]), ARTIFACT));
 		expect(failure.code).toBe('OVERLAY-SCHEMA');
-		expect(failure.message).toBe('operations[0].op must be "set", "remove", "npm-prune" or "append", got "insert"');
+		expect(failure.message).toBe(
+			'operations[0].op must be "set", "remove", "npm-prune", "pnpm-prune", "pnpm-prune-importer", "pnpm-update", "append" or "remove-from-array", got "insert"'
+		);
 		expect(failure.file).toBe(ARTIFACT);
 	});
 

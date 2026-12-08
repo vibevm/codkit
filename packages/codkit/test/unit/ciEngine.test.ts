@@ -184,6 +184,14 @@ describe('the dependency fast path', () => {
 		});
 		const declared: DependencyProof = { receipts: [{ kind: 'file', path: 'node_modules/.modules.yaml' }], manifests: ['pnpm-lock.yaml'] };
 		expect(depsProofOf({ dependencyRoots: ROOTS, dependencyProof: declared })).toBe(declared);
+		const dynamic: DependencyProof = {
+			receipts: [
+				{ kind: 'file', path: 'node_modules/.modules.yaml' },
+				{ kind: 'file', path: 'build/node_modules/.modules.yaml' }
+			],
+			manifests: ['pnpm-lock.yaml', 'pnpm-workspace.yaml', '.nvmrc']
+		};
+		expect(depsProofOf({ dependencyRoots: ROOTS, dependencyProofForTree: () => dynamic }, '/tmp/tree')).toBe(dynamic);
 	});
 });
 

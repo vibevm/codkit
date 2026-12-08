@@ -9,7 +9,19 @@ import { join } from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ADVISORY_PATHS, advisory } from '../src/advisory.ts';
-import { build, makeBuild, packageStampsOf, WATCH_PROFILE_PATH, windowsSdkEnvironment } from '../src/build.ts';
+import {
+	build,
+	dependencyProofForTree,
+	electronVersionOf,
+	hygieneForTree,
+	isPnpmTree,
+	makeBuild,
+	packageStampsOf,
+	remoteNodeVersionOf,
+	resolveCommand,
+	WATCH_PROFILE_PATH,
+	windowsSdkEnvironment
+} from '../src/build.ts';
 import { conventions } from '../src/conventions.ts';
 import { identity } from '../src/identity.ts';
 import { layers, PRODUCT_JSON_TARGET, PRODUCT_OVERRIDES_FILE } from '../src/layers.ts';
@@ -224,6 +236,84 @@ describe('build and test', () => {
 	it('knows the argv of a watcher somebody else started over the same tree', () => {
 		expect(build.foreignWatcherMarkers).toEqual(['build/next/index.ts transpile --watch', 'gulp watch-']);
 	});
+
+	it('switches dependency proof, hygiene, tests, command resolution and target versions for pnpm trees', () => {
+		const npmTree = mkdtempSync(join(tmpdir(), 'codkit-vscode-npm-'));
+		writeFileSync(join(npmTree, '.npmrc'), 'target="39.2.0"\n', 'utf8');
+		mkdirSync(join(npmTree, 'remote'), { recursive: true });
+		writeFileSync(join(npmTree, 'remote', '.npmrc'), 'target="22.14.0"\n', 'utf8');
+		expect(isPnpmTree(npmTree)).toBe(false);
+		expect(electronVersionOf(npmTree)).toBe('39.2.0');
+		expect(remoteNodeVersionOf(npmTree)).toBe('22.14.0');
+		expect(dependencyProofForTree(npmTree).receipts).toEqual([
+			{ kind: 'file', path: 'node_modules/.package-lock.json' },
+			{ kind: 'file', path: 'build/node_modules/.package-lock.json' }
+		]);
+		expect(hygieneForTree(npmTree)).toEqual(build.hygiene);
+		expect(build.ownTests('src/vs/patchset', npmTree)).toEqual({
+			label: 'product tests',
+			command: 'npm',
+			args: ['run', 'test-node', '--', '--runGlob', 'vs/patchset/**/test/{common,node}/**/*.test.js']
+		});
+		expect(resolveCommand({ label: 'pkg', command: 'npm', args: ['run', 'gulp', '--', 'vscode-linux-x64'] }, npmTree)).toEqual({
+			label: 'pkg',
+			command: 'npm',
+			args: ['run', 'gulp', '--', 'vscode-linux-x64']
+		});
+
+		const pnpmTree = mkdtempSync(join(tmpdir(), 'codkit-vscode-pnpm-'));
+		writeFileSync(join(pnpmTree, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n", 'utf8');
+		writeFileSync(
+			join(pnpmTree, 'package.json'),
+			JSON.stringify({
+				packageManager: 'pnpm@12.16.0',
+				nativeBuild: { runtime: 'electron', target: '43.8.13' },
+				scripts: { hygiene: 'pnpm run gulp hygiene', oxlint: 'node build/oxlint.ts' }
+			}),
+			'utf8'
+		);
+		mkdirSync(join(pnpmTree, 'remote'), { recursive: true });
+		writeFileSync(
+			join(pnpmTree, 'remote', 'package.json'),
+			JSON.stringify({ nativeBuild: { runtime: 'node', target: '24.22.3' } }),
+			'utf8'
+		);
+		expect(isPnpmTree(pnpmTree)).toBe(true);
+		expect(electronVersionOf(pnpmTree)).toBe('43.8.13');
+		expect(remoteNodeVersionOf(pnpmTree)).toBe('24.22.3');
+		expect(dependencyProofForTree(pnpmTree)).toEqual({
+			receipts: [
+				{ kind: 'file', path: 'node_modules/.modules.yaml' },
+				{ kind: 'file', path: 'build/node_modules/.modules.yaml' }
+			],
+			manifests: ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'build/pnpm-lock.yaml', '.nvmrc']
+		});
+		expect(hygieneForTree(pnpmTree)).toEqual([
+			{ label: 'hygiene', command: 'pnpm', args: ['run', 'hygiene'] },
+			{ label: 'oxlint', command: 'pnpm', args: ['run', 'oxlint'] }
+		]);
+		expect(build.ownTests('src/vs/patchset', pnpmTree)).toEqual({
+			label: 'product tests',
+			command: 'pnpm',
+			args: ['run', 'test-node', '--runGlob', 'vs/patchset/**/test/{common,node}/**/*.test.js']
+		});
+		expect(resolveCommand({ label: 'pkg', command: 'npm', args: ['run', 'gulp', '--', 'vscode-linux-x64'] }, pnpmTree)).toEqual({
+			label: 'pkg',
+			command: 'pnpm',
+			args: ['run', 'gulp', 'vscode-linux-x64']
+		});
+		expect(
+			resolveCommand({ label: 'bundle', command: 'bash', args: ['-c', 'set -e\nnpm run gulp -- vscode-linux-x64'] }, pnpmTree).args[1]
+		).toContain('pnpm run gulp vscode-linux-x64');
+		expect(layers.overlayTargets.filter((target) => target.pnpmLockfile === true).map((target) => target.path)).toEqual([
+			'pnpm-lock.yaml',
+			'remote/pnpm-lock.yaml'
+		]);
+		expect(layers.overlayTargets.filter((target) => target.pnpmWorkspace === true).map((target) => target.path)).toEqual([
+			'pnpm-workspace.yaml'
+		]);
+		expect(layers.overlayTargets.some((target) => target.path === 'remote/web/package.json')).toBe(true);
+	});
 });
 
 describe('the upgrade advisory', () => {
@@ -232,6 +322,8 @@ describe('the upgrade advisory', () => {
 			'node-version',
 			'package-manifest',
 			'package-lock',
+			'pnpm-lock',
+			'pnpm-workspace',
 			'npm-directories',
 			'built-in-extensions',
 			'electron-versions'
@@ -240,6 +332,8 @@ describe('the upgrade advisory', () => {
 			'.nvmrc',
 			'package.json',
 			'package-lock.json',
+			'pnpm-lock.yaml',
+			'pnpm-workspace.yaml',
 			'build/npm/dirs.ts',
 			'product.json',
 			'build/lib/electron.ts'

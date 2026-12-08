@@ -23,6 +23,8 @@ import { runGit } from '../gitx.js';
 import { ckError } from '../messages.js';
 import { repoRelativePathProblem, resolveContainedPath } from '../pathSafety.js';
 import { pruneNpmDependency } from './npmPrune.js';
+import { hasPairedPnpmPrune, hasPairedPnpmUpdate, validatePnpmDependencyPairs } from './pnpmPairs.js';
+import { isPnpmExpectation, isPnpmUpdateValue, parseYamlOverlayDocument, prunePnpmDependency, prunePnpmImporter, serializeYamlOverlayDocument, updatePnpmDependency } from './pnpmPrune.js';
 export const OVERLAY_SCHEMA_VERSION = 2;
 /** Overlays live here, one file per target, relative to the patchset root. */
 export const OVERLAYS_DIR = 'delta/overlays';
@@ -79,7 +81,7 @@ export function allowedOverlayKeys(type, target) {
 export const OVERLAY_VARS = ['pin.tag', 'pin.sha', 'pin.date', 'patchset.commit', 'build.date'];
 const jsonSchema = z.lazy(() => z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonSchema), z.record(z.string(), jsonSchema)]));
 const operationSchema = z.object({
-    op: z.enum(['set', 'remove', 'npm-prune', 'append']),
+    op: z.enum(['set', 'remove', 'npm-prune', 'pnpm-prune', 'pnpm-prune-importer', 'pnpm-update', 'append', 'remove-from-array']),
     path: z.array(z.string()).min(1),
     value: jsonSchema.optional(),
     expectUpstream: jsonSchema.optional()
@@ -88,7 +90,7 @@ const overlaySchema = z.object({
     codkitOverlay: z.literal(OVERLAY_SCHEMA_VERSION),
     id: z.string().min(1),
     target: z.string().min(1),
-    format: z.literal('jsonc').optional(),
+    format: z.enum(['jsonc', 'yaml']).optional(),
     type: z.string().min(1),
     category: z.string().min(1),
     owner: z.string().min(1),
@@ -108,7 +110,7 @@ const FIELD_EXPECTATION = {
     codkitOverlay: `must be exactly ${OVERLAY_SCHEMA_VERSION}`,
     id: 'must be a non-empty artifact id',
     target: 'must be the path of the target file from the tree root',
-    format: 'must be "jsonc" when the pin target uses JSON with comments or trailing commas',
+    format: 'must be "jsonc" or "yaml" when the pin target uses JSONC or YAML',
     type: 'must be a non-empty intervention type',
     category: 'must be a non-empty category',
     owner: 'must be a non-empty owner name',
@@ -118,7 +120,7 @@ const FIELD_EXPECTATION = {
     pin: 'must be "<tag>@<sha>" of the pin the overlay was written against',
     contractTests: 'must be a non-empty list of contract test names (a guard test is mandatory for this layer)',
     operations: 'must be a list of operations',
-    op: 'must be "set", "remove", "npm-prune" or "append"',
+    op: 'must be "set", "remove", "npm-prune", "pnpm-prune", "pnpm-prune-importer", "pnpm-update", "append" or "remove-from-array"',
     path: 'must be a non-empty list of object keys (array indices are not supported)',
     value: 'must be a JSON value or {"$var": "<name>"}',
     expectUpstream: 'must be a JSON value or {"$absent": true}',
@@ -137,10 +139,14 @@ export function loadOverlays(patchesDir, type) {
     const files = names.filter((name) => name.endsWith(OVERLAY_FILE_SUFFIX)).sort();
     const overlays = files.map((name) => parseOverlayFile(join(dir, name), `${OVERLAYS_DIR}/${name}`));
     if (type !== undefined) {
-        const npmTargets = new Set(type.layers.overlayTargets
-            .filter((target) => target.npmLockfile === true || (target.allowedRemovals?.length ?? 0) > 0 || (target.allowedDependencyUpdates?.length ?? 0) > 0)
+        const dependencyTargets = new Set(type.layers.overlayTargets
+            .filter((target) => target.npmLockfile === true ||
+            target.pnpmLockfile === true ||
+            target.pnpmWorkspace === true ||
+            (target.allowedRemovals?.length ?? 0) > 0 ||
+            (target.allowedDependencyUpdates?.length ?? 0) > 0)
             .map((target) => target.path));
-        validateNpmDependencyPairs(overlays.filter((overlay) => npmTargets.has(overlay.target)));
+        validateNpmDependencyPairs(overlays.filter((overlay) => dependencyTargets.has(overlay.target)));
     }
     return overlays;
 }
@@ -156,10 +162,11 @@ export function validateNpmDependencyPairs(overlays) {
                 !['dependencies', 'devDependencies', 'optionalDependencies'].includes(operation.path[0] ?? ''))
                 continue;
             const lockPath = ['packages', '', ...operation.path];
-            const paired = overlays.some((candidate) => candidate.target === lockTarget &&
+            const npmPaired = overlays.some((candidate) => candidate.target === lockTarget &&
                 candidate.operations.some((other) => other.op === 'npm-prune' && pathsEqual(other.path, lockPath) && deepEqual(other.expectUpstream, operation.expectUpstream)));
+            const paired = npmPaired || hasPairedPnpmPrune(overlays, overlay.target, operation);
             if (!paired) {
-                throw ckError('OVERLAY-SCHEMA', `${overlay.target}:${renderPath(operation.path)} has no matching npm-prune in ${lockTarget}`, 'add a lockfile overlay operation with the same section, name and expectUpstream', overlay.artifactPath);
+                throw ckError('OVERLAY-SCHEMA', `${overlay.target}:${renderPath(operation.path)} has no matching npm-prune in ${lockTarget} or pnpm-prune in pnpm-lock.yaml`, 'add a lockfile overlay operation with the same section, name and expectUpstream', overlay.artifactPath);
             }
         }
     }
@@ -179,6 +186,7 @@ export function validateNpmDependencyPairs(overlays) {
         }
     }
     validateNpmDependencyUpdates(overlays);
+    validatePnpmDependencyPairs(overlays);
 }
 function isJsonObject(value) {
     return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value);
@@ -198,6 +206,8 @@ function validateNpmDependencyUpdates(overlays) {
                 section === undefined ||
                 name === undefined ||
                 !sections.includes(section))
+                continue;
+            if (hasPairedPnpmUpdate(overlays, manifest.target, operation))
                 continue;
             const rootPath = ['packages', '', section, name];
             const packagePath = ['packages', `node_modules/${name}`];
@@ -344,6 +354,14 @@ export function isAbsentExpectation(value) {
     const keys = Object.keys(value);
     return keys.length === 1 && keys[0] === '$absent' && value['$absent'] === true;
 }
+/** Is this expectUpstream the "the key exists at the pin" assertion? */
+export function isPresentExpectation(value) {
+    if (value === null || value === undefined || typeof value !== 'object' || Array.isArray(value)) {
+        return false;
+    }
+    const keys = Object.keys(value);
+    return keys.length === 1 && keys[0] === '$present' && value['$present'] === true;
+}
 /**
  * Apply operations to a parsed JSON object, in order. `set` creates missing
  * objects along the path; `remove` of an absent key is a no-op, not an error -
@@ -358,8 +376,20 @@ export function applyOperations(base, operations, context) {
         else if (operation.op === 'append') {
             appendAtPath(result, operation.path, materializeValue(operation.value, context));
         }
+        else if (operation.op === 'remove-from-array') {
+            removeFromArrayAtPath(result, operation.path, materializeValue(operation.value, context));
+        }
         else if (operation.op === 'remove') {
             removeAtPath(result, operation.path);
+        }
+        else if (operation.op === 'pnpm-prune') {
+            prunePnpmDependency(result, operation.path);
+        }
+        else if (operation.op === 'pnpm-prune-importer') {
+            prunePnpmImporter(result, operation.path);
+        }
+        else if (operation.op === 'pnpm-update') {
+            updatePnpmDependency(result, operation.path, operation.value);
         }
         else {
             pruneNpmDependency(result, operation.path);
@@ -423,7 +453,10 @@ export function renderDevChannel(type, treeDir, overlays, context, pinSha, onWar
             const top = operation.path[0] ?? '';
             // A nested path, and an append at the top level, change a key upstream
             // carries, so the key is seeded from the pin first (##OVERLAY-TWO-CHANNELS).
-            if ((operation.path.length > 1 || operation.op === 'append') && top !== '' && !seeded.has(top) && document[top] === undefined) {
+            if ((operation.path.length > 1 || operation.op === 'append' || operation.op === 'remove-from-array') &&
+                top !== '' &&
+                !seeded.has(top) &&
+                document[top] === undefined) {
                 const upstream = valueAtPinPath(treeDir, pinSha, overlay.target, top);
                 if (upstream !== undefined) {
                     document[top] = upstream;
@@ -508,12 +541,15 @@ export function serializeOverlayTarget(document) {
  * not the branch tip, which may carry one too. Reading git objects also means a
  * dirty tree is no obstacle (##PIN-FILE-READ-RULE).
  */
-export function overlayBaseAtPin(treeDir, pinSha, target, format = 'json', pinBytes) {
+function overlayBaseWithPrefix(treeDir, pinSha, target, format = 'json', pinBytes) {
     const shown = pinBytes === undefined
         ? runGit({ args: ['show', `${pinSha}:${target}`], cwd: treeDir })
         : { status: 0, stdout: Buffer.from(pinBytes).toString('utf8') };
     if (shown.status !== 0) {
         throw ckError('ARTIFACT-BROKEN', `the overlay target ${target} does not exist at the pin, and an overlay changes an existing file`, 'add the file with an add-file patch, or keep it in own code; an overlay only edits what upstream ships', `${OVERLAYS_DIR}/${target}${OVERLAY_FILE_SUFFIX}`);
+    }
+    if (format === 'yaml') {
+        return parseYamlOverlayDocument(shown.stdout, target);
     }
     let parsed;
     try {
@@ -534,7 +570,10 @@ export function overlayBaseAtPin(treeDir, pinSha, target, format = 'json', pinBy
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw ckError('ARTIFACT-BROKEN', `the overlay target ${target} is not a JSON object at the pin`, 'operation paths are object keys, so the target has to be an object', `${OVERLAYS_DIR}/${target}${OVERLAY_FILE_SUFFIX}`);
     }
-    return parsed;
+    return { prefix: '', document: parsed };
+}
+export function overlayBaseAtPin(treeDir, pinSha, target, format = 'json', pinBytes) {
+    return overlayBaseWithPrefix(treeDir, pinSha, target, format, pinBytes).document;
 }
 /**
  * Apply every given overlay to the clean pin file, in order, and serialize the
@@ -553,13 +592,16 @@ export function renderOverlayTarget(overlays, treeDir, pinSha, context, pinBytes
     if (overlays.some((overlay) => (overlay.format ?? 'json') !== format)) {
         throw ckError('OVERLAY-SCHEMA', `overlays of ${target} disagree on the target format`);
     }
-    let document = { ...overlayBaseAtPin(treeDir, pinSha, target, format, pinBytes) };
+    const base = overlayBaseWithPrefix(treeDir, pinSha, target, format, pinBytes);
+    let document = { ...base.document };
     for (const overlay of overlays) {
         document = applyOperations(document, overlay.operations, context);
     }
-    const text = overlays.some((overlay) => overlay.operations.some((operation) => operation.op === 'npm-prune'))
-        ? `${JSON.stringify(document, null, 2)}\n`
-        : serializeOverlayTarget(document);
+    const text = format === 'yaml'
+        ? serializeYamlOverlayDocument(base.prefix, document)
+        : overlays.some((overlay) => overlay.operations.some((operation) => operation.op === 'npm-prune'))
+            ? `${JSON.stringify(document, null, 2)}\n`
+            : serializeOverlayTarget(document);
     return { target, document, text, bytes: encodeUtf8(text), overlayIds: overlays.map((overlay) => overlay.id) };
 }
 /**
@@ -638,27 +680,68 @@ export function checkOverlay(overlay, options) {
         if (stamped !== null) {
             warnings.push(stamped);
         }
-        // ##OVERLAY-APPEND: an append needs an array at the pin, whatever else it expects.
-        if (operation.op === 'append' && !Array.isArray(valueAtPath(base, operation.path))) {
-            drift.push({
-                overlayId: overlay.id,
-                artifactPath: overlay.artifactPath,
-                target: overlay.target,
-                operationIndex: index,
-                path: operation.path,
-                expected: operation.expectUpstream,
-                expectedAbsent: false,
-                actual: valueAtPath(base, operation.path),
-                needsArray: true
-            });
-            continue;
+        // ##OVERLAY-APPEND: append and remove-from-array both need an array at the pin.
+        if (operation.op === 'append' || operation.op === 'remove-from-array') {
+            const actualArray = valueAtPath(base, operation.path);
+            if (!Array.isArray(actualArray)) {
+                drift.push({
+                    overlayId: overlay.id,
+                    artifactPath: overlay.artifactPath,
+                    target: overlay.target,
+                    operationIndex: index,
+                    path: operation.path,
+                    expected: operation.expectUpstream,
+                    expectedAbsent: false,
+                    actual: actualArray,
+                    needsArray: operation.op === 'remove-from-array' ? 'remove-from-array' : true
+                });
+                continue;
+            }
+            if (operation.op === 'remove-from-array' &&
+                operation.value !== undefined &&
+                readVarReference(operation.value) === null &&
+                !actualArray.some((element) => deepEqual(element, operation.value))) {
+                drift.push({
+                    overlayId: overlay.id,
+                    artifactPath: overlay.artifactPath,
+                    target: overlay.target,
+                    operationIndex: index,
+                    path: operation.path,
+                    expected: operation.value,
+                    expectedAbsent: false,
+                    actual: actualArray,
+                    missingElement: true
+                });
+                continue;
+            }
+        }
+        if (operation.op === 'pnpm-prune-importer') {
+            const actualImporter = valueAtPath(base, operation.path);
+            if (!isJsonObject(actualImporter)) {
+                drift.push({
+                    overlayId: overlay.id,
+                    artifactPath: overlay.artifactPath,
+                    target: overlay.target,
+                    operationIndex: index,
+                    path: operation.path,
+                    expected: { $present: true },
+                    expectedAbsent: false,
+                    actual: actualImporter
+                });
+                continue;
+            }
         }
         if (operation.expectUpstream === undefined) {
             continue;
         }
         const actual = valueAtPath(base, operation.path);
         const expectsAbsent = isAbsentExpectation(operation.expectUpstream);
-        const holds = expectsAbsent ? actual === undefined : actual !== undefined && deepEqual(actual, operation.expectUpstream);
+        const expectsPresent = isPresentExpectation(operation.expectUpstream);
+        const holds = expectsAbsent
+            ? actual === undefined
+            : expectsPresent
+                ? actual !== undefined
+                : actual !== undefined && deepEqual(actual, operation.expectUpstream);
         if (holds) {
             continue;
         }
@@ -709,68 +792,111 @@ export function restrictedTargetViolations(type, overlay) {
     const allowedKeys = allowedOverlayKeys(type, overlay.target);
     const target = overlayTargetOf(type, overlay.target);
     const errors = [];
+    if ((target?.pnpmLockfile === true || target?.pnpmWorkspace === true) && overlay.format !== 'yaml') {
+        errors.push(ckError('OVERLAY-SCHEMA', `${overlay.target} is a pnpm ${target.pnpmWorkspace === true ? 'workspace' : 'lockfile'} target and must declare "format": "yaml"`, 'set "format": "yaml" on the overlay artifact', overlay.artifactPath));
+    }
     for (let index = 0; index < overlay.operations.length; index += 1) {
         const operation = overlay.operations[index];
         if (operation === undefined) {
             continue;
         }
         const top = operation.path[0] ?? '';
-        const allowed = operation.op === 'append'
-            ? allowedKeys === null
-            : operation.op === 'npm-prune'
-                ? target?.npmLockfile === true &&
+        const allowed = target?.pnpmWorkspace === true
+            ? operation.op === 'remove-from-array' &&
+                operation.path.length === 1 &&
+                operation.path[0] === 'packages' &&
+                typeof operation.value === 'string' &&
+                operation.value !== '' &&
+                operation.value !== '.' &&
+                operation.expectUpstream === undefined
+            : operation.op === 'pnpm-prune'
+                ? target?.pnpmLockfile === true &&
                     operation.path.length === 4 &&
-                    operation.path[0] === 'packages' &&
-                    operation.path[1] === '' &&
+                    operation.path[0] === 'importers' &&
+                    operation.path[1] !== '' &&
                     (target.allowedRemovals ?? []).includes(operation.path[2] ?? '') &&
                     operation.path[3] !== '' &&
                     operation.value === undefined &&
-                    operation.expectUpstream !== undefined
-                : operation.op === 'remove'
-                    ? allowedKeys === null ||
-                        (target !== null &&
-                            (target?.allowedRemovals ?? []).includes(top) &&
-                            operation.path.length === 2 &&
+                    isPnpmExpectation(operation.expectUpstream)
+                : operation.op === 'pnpm-prune-importer'
+                    ? target?.pnpmLockfile === true &&
+                        operation.path.length === 2 &&
+                        operation.path[0] === 'importers' &&
+                        operation.path[1] !== '' &&
+                        operation.path[1] !== '.' &&
+                        operation.value === undefined &&
+                        (operation.expectUpstream === undefined || isPresentExpectation(operation.expectUpstream))
+                    : operation.op === 'pnpm-update'
+                        ? target?.pnpmLockfile === true &&
+                            operation.path.length === 4 &&
+                            operation.path[0] === 'importers' &&
                             operation.path[1] !== '' &&
-                            operation.expectUpstream !== undefined)
-                    : target?.npmLockfile === true
-                        ? operation.expectUpstream !== undefined &&
-                            ((operation.path.length === 4 &&
-                                operation.path[0] === 'packages' &&
-                                operation.path[1] === '' &&
-                                (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
-                                operation.path[3] !== '' &&
-                                typeof operation.value === 'string' &&
-                                typeof operation.expectUpstream === 'string') ||
-                                (operation.path.length === 2 &&
-                                    operation.path[0] === 'packages' &&
-                                    operation.path[1]?.startsWith('node_modules/') &&
-                                    isJsonObject(operation.value) &&
-                                    isJsonObject(operation.expectUpstream)))
-                        : allowedKeys === null ||
-                            (operation.path.length === 2 &&
-                                (allowedKeys.includes(top) ||
-                                    ((target?.allowedDependencyUpdates ?? []).includes(top) &&
-                                        typeof operation.value === 'string' &&
-                                        typeof operation.expectUpstream === 'string'))) ||
-                            // A guarded replacement of a top-level scalar the type names: the
-                            // licence identifier of a manifest (PROP-016 ##TYPE-AREA-LICENSING).
-                            (operation.op === 'set' &&
-                                operation.path.length === 1 &&
-                                (target?.allowedScalarKeys ?? []).includes(top) &&
-                                typeof operation.value === 'string' &&
-                                operation.expectUpstream !== undefined);
+                            (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
+                            operation.path[3] !== '' &&
+                            isPnpmUpdateValue(operation.value) &&
+                            isPnpmExpectation(operation.expectUpstream)
+                        : target?.pnpmLockfile === true
+                            ? false
+                            : operation.op === 'append' || operation.op === 'remove-from-array'
+                                ? allowedKeys === null
+                                : operation.op === 'npm-prune'
+                                    ? target?.npmLockfile === true &&
+                                        operation.path.length === 4 &&
+                                        operation.path[0] === 'packages' &&
+                                        operation.path[1] === '' &&
+                                        (target.allowedRemovals ?? []).includes(operation.path[2] ?? '') &&
+                                        operation.path[3] !== '' &&
+                                        operation.value === undefined &&
+                                        operation.expectUpstream !== undefined
+                                    : operation.op === 'remove'
+                                        ? allowedKeys === null ||
+                                            (target !== null &&
+                                                (target?.allowedRemovals ?? []).includes(top) &&
+                                                operation.path.length === 2 &&
+                                                operation.path[1] !== '' &&
+                                                operation.expectUpstream !== undefined)
+                                        : target?.npmLockfile === true
+                                            ? operation.expectUpstream !== undefined &&
+                                                ((operation.path.length === 4 &&
+                                                    operation.path[0] === 'packages' &&
+                                                    operation.path[1] === '' &&
+                                                    (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
+                                                    operation.path[3] !== '' &&
+                                                    typeof operation.value === 'string' &&
+                                                    typeof operation.expectUpstream === 'string') ||
+                                                    (operation.path.length === 2 &&
+                                                        operation.path[0] === 'packages' &&
+                                                        operation.path[1]?.startsWith('node_modules/') &&
+                                                        isJsonObject(operation.value) &&
+                                                        isJsonObject(operation.expectUpstream)))
+                                            : allowedKeys === null ||
+                                                (operation.path.length === 2 &&
+                                                    (allowedKeys.includes(top) ||
+                                                        ((target?.allowedDependencyUpdates ?? []).includes(top) &&
+                                                            typeof operation.value === 'string' &&
+                                                            typeof operation.expectUpstream === 'string'))) ||
+                                                // A guarded replacement of a top-level scalar the type names: the
+                                                // licence identifier of a manifest (PROP-016 ##TYPE-AREA-LICENSING).
+                                                (operation.op === 'set' &&
+                                                    operation.path.length === 1 &&
+                                                    (target?.allowedScalarKeys ?? []).includes(top) &&
+                                                    typeof operation.value === 'string' &&
+                                                    operation.expectUpstream !== undefined);
         if (allowed) {
             continue;
         }
         errors.push(ckError('OVERLAY-SCHEMA', `operations[${index}] is ${operation.op} ${renderPath(operation.path)} on ${overlay.target}: ` +
-            (target?.npmLockfile === true
-                ? 'only paired npm-prune or guarded direct-version updates are allowed for this target'
-                : (target?.allowedRemovals?.length ?? 0) > 0
-                    ? 'only declared script additions, dependency removals and version updates are allowed for this target'
-                    : `only additions under ${(allowedKeys ?? []).join(', ')}${(target?.allowedScalarKeys?.length ?? 0) > 0
-                        ? ` and guarded replacements of ${(target?.allowedScalarKeys ?? []).join(', ')}`
-                        : ''} are allowed for this target`), `use a declared key addition, dependency removal, or paired npm lockfile update for this target`, overlay.artifactPath));
+            (target?.pnpmWorkspace === true
+                ? 'only guarded remove-from-array operations on packages are allowed for this target'
+                : target?.pnpmLockfile === true
+                    ? 'only paired pnpm-prune, pnpm-prune-importer or guarded pnpm-update operations are allowed for this target'
+                    : target?.npmLockfile === true
+                        ? 'only paired npm-prune or guarded direct-version updates are allowed for this target'
+                        : (target?.allowedRemovals?.length ?? 0) > 0
+                            ? 'only declared script additions, dependency removals and version updates are allowed for this target'
+                            : `only additions under ${(allowedKeys ?? []).join(', ')}${(target?.allowedScalarKeys?.length ?? 0) > 0
+                                ? ` and guarded replacements of ${(target?.allowedScalarKeys ?? []).join(', ')}`
+                                : ''} are allowed for this target`), `use a declared key addition, dependency removal, or paired lockfile/workspace update for this target`, overlay.artifactPath));
     }
     return errors;
 }
@@ -783,8 +909,18 @@ export function overlayDriftErrors(drift) {
     return drift.map((entry) => entry.needsArray === true
         ? ckError('OVERLAY-DRIFT', `${entry.overlayId}: ${entry.target}:${renderPath(entry.path)} at the pin is ${renderValue(entry.actual)}, ` +
             'but the overlay appends to it and needs an array there', 'upstream changed the list this intervention appends to: review the overlay and its path', entry.artifactPath)
-        : ckError('OVERLAY-DRIFT', `${entry.overlayId}: ${entry.target}:${renderPath(entry.path)} at the pin is ${renderValue(entry.actual)}, ` +
-            `but the overlay expects ${entry.expectedAbsent ? 'no such key' : renderValue(entry.expected)}`, 'upstream changed the key this intervention is written against: review the overlay and update expectUpstream', entry.artifactPath));
+        : entry.needsArray === 'remove-from-array'
+            ? ckError('OVERLAY-DRIFT', `${entry.overlayId}: ${entry.target}:${renderPath(entry.path)} at the pin is ${renderValue(entry.actual)}, ` +
+                'but the overlay removes from it and needs an array there', 'upstream changed the list this intervention removes from: review the overlay and its path', entry.artifactPath)
+            : entry.missingElement === true
+                ? ckError('OVERLAY-DRIFT', `${entry.overlayId}: ${entry.target}:${renderPath(entry.path)} at the pin does not contain ${renderValue(entry.expected)}, ` +
+                    'which the overlay removes', 'upstream removed or renamed the entry this intervention removes: review the overlay', entry.artifactPath)
+                : ckError('OVERLAY-DRIFT', `${entry.overlayId}: ${entry.target}:${renderPath(entry.path)} at the pin is ${renderValue(entry.actual)}, ` +
+                    `but the overlay expects ${entry.expectedAbsent
+                        ? 'no such key'
+                        : isPresentExpectation(entry.expected)
+                            ? 'that key to exist at the pin'
+                            : renderValue(entry.expected)}`, 'upstream changed the key this intervention is written against: review the overlay and update expectUpstream', entry.artifactPath));
 }
 /**
  * The advisory about a key the packaging step of this family stamps by itself,
@@ -938,6 +1074,22 @@ function appendAtPath(root, path, value) {
     if (!current.some((element) => deepEqual(element, value)))
         current.push(value);
 }
+/** Remove every element deep-equal to `value` from the array at `path`. */
+function removeFromArrayAtPath(root, path, value) {
+    const parentPath = path.slice(0, -1);
+    const last = path[path.length - 1];
+    if (last === undefined)
+        return;
+    const parent = parentPath.length === 0 ? root : valueAtPath(root, parentPath);
+    if (parent === undefined || parent === null || typeof parent !== 'object' || Array.isArray(parent)) {
+        throw new Error(`remove-from-array ${renderPath(path)}: the document holds no object above the array`);
+    }
+    const current = parent[last];
+    if (!Array.isArray(current)) {
+        throw new Error(`remove-from-array ${renderPath(path)}: the document holds ${renderValue(current)} there, not an array`);
+    }
+    parent[last] = current.filter((element) => !deepEqual(element, value));
+}
 function removeAtPath(root, path) {
     let current = root;
     for (let index = 0; index < path.length - 1; index += 1) {
@@ -975,7 +1127,9 @@ function assertVariableNames(operations, artifactPath) {
 function assertSetHasValue(operations, artifactPath) {
     for (let index = 0; index < operations.length; index += 1) {
         const operation = operations[index];
-        if (operation !== undefined && (operation.op === 'set' || operation.op === 'append') && operation.value === undefined) {
+        if (operation !== undefined &&
+            (operation.op === 'set' || operation.op === 'append' || operation.op === 'remove-from-array' || operation.op === 'pnpm-update') &&
+            operation.value === undefined) {
             throw overlayError(`operations[${index}].value`, `is required for op "${operation.op}"`, undefined, artifactPath);
         }
     }

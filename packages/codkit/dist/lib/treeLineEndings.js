@@ -29,7 +29,10 @@ export function crlfWorktreeFiles(treeDir) {
         if (record === '')
             continue;
         const tab = record.indexOf('\t');
-        const info = tab === -1 ? null : /^i\/(\S+)\s+w\/(\S+)\s+attr\/(.*)$/.exec(record.slice(0, tab));
+        // Symlinks (mode 120000), submodules and absent working copies print empty
+        // `i/` and/or `w/` fields (e.g. `i/      w/      attr/...`); they carry no
+        // text line endings and are skipped below.
+        const info = tab === -1 ? null : /^i\/(\S*)\s+w\/(\S*)\s+attr\/(.*)$/.exec(record.slice(0, tab));
         if (info === null)
             throw ckError('INTERNAL', `git ls-files --eol printed a record codkit cannot read: ${JSON.stringify(record)}`);
         const index = info[1] ?? '';

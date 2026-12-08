@@ -67,6 +67,22 @@ export const overlayTargets = [
         npmLockfile: true
     },
     {
+        path: 'pnpm-lock.yaml',
+        devChannel: null,
+        stampedKeys: [],
+        allowedKeys: [],
+        allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        pnpmLockfile: true
+    },
+    {
+        path: 'pnpm-workspace.yaml',
+        devChannel: null,
+        stampedKeys: [],
+        allowedKeys: [],
+        pnpmWorkspace: true
+    },
+    {
         path: 'remote/package.json',
         devChannel: null,
         stampedKeys: [],
@@ -82,6 +98,23 @@ export const overlayTargets = [
         allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
         allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
         npmLockfile: true
+    },
+    {
+        path: 'remote/pnpm-lock.yaml',
+        devChannel: null,
+        stampedKeys: [],
+        allowedKeys: [],
+        allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        pnpmLockfile: true
+    },
+    {
+        path: 'remote/web/package.json',
+        devChannel: null,
+        stampedKeys: [],
+        allowedKeys: [],
+        allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies']
     },
     {
         path: 'src/tsconfig.json',

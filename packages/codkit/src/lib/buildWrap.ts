@@ -33,7 +33,10 @@ import { updateWorkspaceRegistry, workspaceRegistryRoot } from './workspaceRegis
 import { validateChannelSet } from './buildChannel.ts';
 import { readContainedFile } from './containedFile.ts';
 import { errnoOf, sameEffectivePath } from './containedPath.ts';
-import type { ProcessInvocation } from './processInvocation.ts';
+import { isGitOffline } from './gitx.ts';
+import { OFFLINE_FENCE } from './packageInputs.ts';
+import { isExternalHttpFencedActive } from './upstreamSource.ts';
+import { processInvocation, type ProcessInvocation } from './processInvocation.ts';
 import {
 	DAEMON_RECORD_SCHEMA_VERSION,
 	WORKSPACE_DAEMON_RECORD_SCHEMA_VERSION,
@@ -1302,9 +1305,11 @@ function upChannelLocked(ctx: UpContext, channel: ChannelConfig, lock: DaemonCha
 function spawnDaemon(patchesDir: string, treeDir: string, channel: ChannelConfig, lock: DaemonChannelLock): SpawnedDaemon {
 	const fd = openLogAppend(patchesDir, channel.name, lock);
 	try {
-		const invocation = daemonInvocation(channel.script);
+		const cwd = channelDirectory(treeDir, channel);
+		const manager = detectDaemonManager(cwd, treeDir);
+		const invocation = daemonInvocation(channel.script, process.platform, process.execPath, existsSync, manager);
 		const child = spawn(invocation.command, [...invocation.args], {
-			cwd: channelDirectory(treeDir, channel),
+			cwd,
 			detached: true,
 			stdio: ['ignore', fd, fd],
 			env: daemonEnv(),
@@ -1316,7 +1321,11 @@ function spawnDaemon(patchesDir: string, treeDir: string, channel: ChannelConfig
 		child.on('error', () => undefined);
 		const pid = child.pid;
 		if (pid === undefined) {
-			throw ckError('INTERNAL', `cannot start the ${channel.name} daemon: npm did not start`, 'install npm and make sure it is on PATH');
+			throw ckError(
+				'INTERNAL',
+				`cannot start the ${channel.name} daemon: ${manager} did not start`,
+				`install ${manager} and make sure it is on PATH`
+			);
 		}
 		child.unref();
 		return { pid, terminate: () => terminateSpawnedDaemon(pid, channel.script) };
@@ -1325,29 +1334,39 @@ function spawnDaemon(patchesDir: string, treeDir: string, channel: ChannelConfig
 	}
 }
 
-/**
- * The argv that starts `npm run <script>` as a detached daemon.
- *
- * Detached on every platform. On POSIX it makes npm the leader of the process
- * group that `down` signals. On Windows it is the only way to outlive
- * `build up`: libuv places every attached child in a job object that kills it
- * when codkit exits, so an attached daemon died with the command that started
- * it and left an empty log.
- *
- * Windows also runs npm's own entry point on this node instead of `npm.cmd`. A
- * detached `cmd.exe` has no console, so the npm it starts is given a fresh one
- * and loses the log handles: the daemon ran, and its log stayed empty. Node
- * started directly receives the log handles itself and passes them on
- * (PROP-010 ##DAEMON-WINDOWS-LAUNCH).
- */
+/** Detect whether a watch channel directory runs scripts via pnpm or npm. */
+export function detectDaemonManager(directory: string, treeDir: string = directory): 'npm' | 'pnpm' {
+	const candidates = directory === treeDir ? [directory] : [directory, treeDir];
+	for (const candidate of candidates) {
+		if (existsSync(join(candidate, 'pnpm-lock.yaml'))) return 'pnpm';
+		try {
+			const raw: unknown = JSON.parse(readFileSync(join(candidate, 'package.json'), 'utf8'));
+			if (isRecord(raw) && typeof raw['packageManager'] === 'string' && raw['packageManager'].startsWith('pnpm@')) {
+				return 'pnpm';
+			}
+		} catch {
+			// Absent or unreadable manifest: keep checking / fall back to npm.
+		}
+	}
+	return 'npm';
+}
+
 export function daemonInvocation(
 	script: string,
 	platform: NodeJS.Platform = process.platform,
 	execPath: string = process.execPath,
-	exists: (path: string) => boolean = existsSync
+	exists: (path: string) => boolean = existsSync,
+	manager: 'npm' | 'pnpm' = 'npm'
 ): ProcessInvocation {
 	if (platform !== 'win32') {
-		return { command: 'npm', args: ['run', script] };
+		return { command: manager, args: ['run', script] };
+	}
+	if (manager === 'pnpm') {
+		const pnpmCjs = win32.join(win32.dirname(execPath), 'node_modules', 'pnpm', 'bin', 'pnpm.cjs');
+		if (exists(pnpmCjs)) {
+			return { command: execPath, args: [pnpmCjs, 'run', script] };
+		}
+		return processInvocation('pnpm', ['run', script], platform);
 	}
 	const npmCli = win32.join(win32.dirname(execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
 	if (!exists(npmCli)) {
@@ -1421,6 +1440,9 @@ function daemonEnv(): Record<string, string> {
 	const nodeDir = dirname(process.execPath);
 	const path = env['PATH'] ?? env['Path'] ?? '';
 	env['PATH'] = path === '' ? nodeDir : `${nodeDir}${delimiter}${path}`;
+	if (isGitOffline() || isExternalHttpFencedActive()) {
+		Object.assign(env, OFFLINE_FENCE, { NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' });
+	}
 	return env;
 }
 

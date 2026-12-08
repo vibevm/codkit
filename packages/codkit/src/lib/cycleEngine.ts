@@ -43,6 +43,14 @@ import { ownedRootsOf } from './ownedRoots.ts';
 import type { ForkDirResolution } from './paths.ts';
 import { RESOURCE_MAP_PATH } from './layers/resource.ts';
 import { OWN_MANIFEST_PATH } from './layers/ownManifest.ts';
+import { loadOverlays } from './layers/overlay.ts';
+import {
+	isNpmLockTarget,
+	isPackageManifestTarget,
+	isPnpmLockTarget,
+	isPnpmWorkspaceTarget,
+	resolvePnpmLockForManifest
+} from './layers/pnpmPairs.ts';
 import { porcelainZEntries } from './driftGuard.ts';
 import type { ProjectType } from '@codkit/type-api';
 
@@ -464,6 +472,19 @@ function appendAutomaticJournal(root: string, state: CycleState, record: CycleAp
 	}
 }
 
+function dependencyScopeOf(targetPath: string, declaredPnpmLocks: readonly string[]): string | null {
+	const dirOf = (path: string): string => {
+		const slash = path.lastIndexOf('/');
+		return slash < 0 ? '' : path.slice(0, slash);
+	};
+	if (isPnpmLockTarget(targetPath) || isPnpmWorkspaceTarget(targetPath) || isNpmLockTarget(targetPath)) return dirOf(targetPath);
+	if (isPackageManifestTarget(targetPath)) {
+		const resolved = resolvePnpmLockForManifest(targetPath, declaredPnpmLocks);
+		return resolved === null ? dirOf(targetPath) : dirOf(resolved.lockTarget);
+	}
+	return null;
+}
+
 function resolveArtifacts(
 	options: ContinueCycleOptions,
 	state: CycleState,
@@ -475,28 +496,39 @@ function resolveArtifacts(
 	const latest = new Map(journal.map((entry) => [entry.artifact, entry]));
 	const inventory = buildInventory(options.patchesDir, options.type, { config: options.config });
 	const entries = new Map(inventory.entries.map((entry) => [entry.artifact, entry]));
+	const declaredPnpmLocks = options.type.layers.overlayTargets
+		.filter((target) => target.pnpmLockfile === true)
+		.map((target) => target.path);
+	const currentOverlays = loadOverlays(options.patchesDir);
+	const newOverlays = currentOverlays.filter((overlay) => !classifications.has(overlay.artifactPath));
 	return RESOLVE_OUTCOMES.flatMap((outcome): CycleResolveArtifact[] =>
 		state.artifacts[outcome as keyof typeof state.artifacts].map((artifactPath): CycleResolveArtifact => {
 			const item = classifications.get(artifactPath);
 			const kind = outcome === 'contract-failed' ? 'contract' : (item?.kind ?? 'contract');
-			const pairTarget =
-				item?.kind === 'overlay' && outcome === 'conflict'
-					? item.targetPath.endsWith('package-lock.json')
-						? item.targetPath.replace(/package-lock\.json$/, 'package.json')
-						: item.targetPath.endsWith('package.json')
-							? item.targetPath.replace(/package\.json$/, 'package-lock.json')
-							: null
+			const scope =
+				item?.kind === 'overlay' && (outcome === 'conflict' || outcome === 'target-deleted')
+					? dependencyScopeOf(item.targetPath, declaredPnpmLocks)
 					: null;
-			const paired =
-				pairTarget === null
-					? undefined
-					: record.classifications.find(
-							(candidate) => candidate.kind === 'overlay' && candidate.targetPath === pairTarget && candidate.outcome === 'conflict'
-						);
+			const pairedPaths =
+				scope === null
+					? []
+					: [
+							...record.classifications
+								.filter(
+									(candidate) =>
+										candidate.kind === 'overlay' &&
+										(candidate.outcome === 'conflict' || candidate.outcome === 'target-deleted') &&
+										dependencyScopeOf(candidate.targetPath, declaredPnpmLocks) === scope
+								)
+								.map((candidate) => candidate.artifactPath),
+							...newOverlays
+								.filter((overlay) => dependencyScopeOf(overlay.target, declaredPnpmLocks) === scope)
+								.map((overlay) => overlay.artifactPath)
+						];
 			const patchesPaths = byteSorted([
 				...(kind === 'contract' && artifactPath === OWN_MANIFEST_PATH ? ownContractPaths(options.patchesDir) : [artifactPath]),
 				...(kind === 'resource' ? [RESOURCE_MAP_PATH] : []),
-				...(paired === undefined ? [] : [paired.artifactPath])
+				...pairedPaths
 			]);
 			const proof = latest.get(artifactPath);
 			const snapshots =

@@ -73,7 +73,7 @@ export const projectType = projectTypeFor(PLACEHOLDER_CONFIG);
 export default projectType;
 export { advisory, ADVISORY_PATHS, readers } from './advisory.js';
 export { brandImages, codecs, familyNotes, targets } from './brandImages.js';
-export { build, makeBuild, packageStampsOf } from './build.js';
+export { build, dependencyProofForTree, electronVersionOf, hygieneForTree, isPnpmTree, makeBuild, packageStampsOf, remoteNodeVersionOf, resolveCommand } from './build.js';
 export { configSchema, PLACEHOLDER_CONFIG, QUALITY_CHANNELS } from './configSchema.js';
 export { conventions, FORBIDDEN_SERVICE_IDS, SUBSYSTEMS } from './conventions.js';
 export { brandGraft, bundleGuard, featureClassName, featureSkeleton, generators, settingId } from './generators.js';

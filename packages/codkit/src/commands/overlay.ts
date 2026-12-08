@@ -313,7 +313,8 @@ function scaffoldOverlay(ctx: CommandContext): number {
 	const fields = readNewFields(ctx);
 	validateNewFields(ctx.patchesDir, fields, conventions);
 
-	if (overlayTargetOf(type, target) === null) {
+	const declaredTarget = overlayTargetOf(type, target);
+	if (declaredTarget === null) {
 		ctx.out.warn(
 			`the project type ${type.id} does not declare ${target} as an overlay target, so only the keys it restricts an ` +
 				'undeclared target to may be written; codkit overlay check names the violation'
@@ -341,10 +342,12 @@ function scaffoldOverlay(ctx: CommandContext): number {
 		);
 	}
 
+	const format: Overlay['format'] = declaredTarget?.pnpmLockfile === true || declaredTarget?.pnpmWorkspace === true ? 'yaml' : undefined;
 	const document: OverlayDocument = {
 		codkitOverlay: OVERLAY_SCHEMA_VERSION,
 		id: fields.id,
 		target,
+		...(format === undefined ? {} : { format }),
 		type: fields.type,
 		category: fields.category,
 		owner: fields.owner,

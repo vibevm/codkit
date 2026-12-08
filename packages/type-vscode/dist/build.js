@@ -205,9 +205,95 @@ export function linuxInputs(treeDir, withDeb) {
         { name: "Chromium's dpkg-shlibdeps.pl", from: shlibdeps, path: 'dpkg-shlibdeps.pl', use: { kind: 'fetch', url: shlibdeps } }
     ];
 }
-/** The Electron version of the tree: `target` of its `.npmrc`. */
-function electronVersionOf(treeDir) {
+/** True when the fork tree uses pnpm (VS Code 1.146.0+: pnpm-lock.yaml or packageManager pnpm@...). */
+export function isPnpmTree(treeDir) {
+    if (existsSync(join(treeDir, 'pnpm-lock.yaml')))
+        return true;
+    const manifest = readJsonObject(treeDir, 'package.json');
+    const pm = manifest?.['packageManager'];
+    return typeof pm === 'string' && pm.startsWith('pnpm@');
+}
+/** ##VSCODE-PNPM-BUILD-SUPPORT: receipts and manifests matching the active tree's package manager. */
+export function dependencyProofForTree(treeDir) {
+    if (isPnpmTree(treeDir)) {
+        return {
+            receipts: [
+                { kind: 'file', path: 'node_modules/.modules.yaml' },
+                { kind: 'file', path: 'build/node_modules/.modules.yaml' }
+            ],
+            manifests: ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'build/pnpm-lock.yaml', '.nvmrc']
+        };
+    }
+    return {
+        receipts: [
+            { kind: 'file', path: 'node_modules/.package-lock.json' },
+            { kind: 'file', path: 'build/node_modules/.package-lock.json' }
+        ],
+        manifests: ['package-lock.json', '.nvmrc']
+    };
+}
+/** ##VSCODE-PNPM-BUILD-SUPPORT: hygiene and lint commands matching the tree's package manager and scripts. */
+export function hygieneForTree(treeDir) {
+    if (!isPnpmTree(treeDir))
+        return HYGIENE;
+    const manifest = readJsonObject(treeDir, 'package.json');
+    const scripts = manifest !== null && isPlainObject(manifest['scripts']) ? manifest['scripts'] : null;
+    const lintScript = scripts !== null && typeof scripts['eslint'] !== 'string' && typeof scripts['oxlint'] === 'string' ? 'oxlint' : 'eslint';
+    return [
+        { label: 'hygiene', command: 'pnpm', args: ['run', 'hygiene'] },
+        { label: lintScript, command: 'pnpm', args: ['run', lintScript] }
+    ];
+}
+/** ##VSCODE-PNPM-BUILD-SUPPORT: switch npm invocations to pnpm when building a pnpm tree. */
+export function resolveCommand(command, treeDir) {
+    if (!isPnpmTree(treeDir))
+        return command;
+    if (command.command === 'npm') {
+        // Unlike `npm run`, `pnpm run` passes `--` literally to the script, which makes
+        // option parsers such as minimist stop parsing flags that follow it.
+        const args = command.args[0] === 'run' && command.args[2] === '--' ? [...command.args.slice(0, 2), ...command.args.slice(3)] : command.args;
+        return { ...command, command: 'pnpm', args };
+    }
+    if (command.command === 'bash' && command.args.some((arg) => arg.includes('npm run gulp -- '))) {
+        return {
+            ...command,
+            args: command.args.map((arg) => arg.replaceAll('npm run gulp -- ', 'pnpm run gulp '))
+        };
+    }
+    return command;
+}
+/** The Electron version of the tree: `package.json#nativeBuild.target` (pnpm pins) or `.npmrc` `target`. */
+export function electronVersionOf(treeDir) {
+    const manifest = readJsonObject(treeDir, 'package.json');
+    const nativeBuild = manifest !== null && isPlainObject(manifest['nativeBuild']) ? manifest['nativeBuild'] : null;
+    if (nativeBuild?.['runtime'] === 'electron' && typeof nativeBuild['target'] === 'string' && nativeBuild['target'] !== '') {
+        return nativeBuild['target'];
+    }
     return /^target="(.*)"$/mu.exec(readTreeFile(treeDir, '.npmrc'))?.[1] ?? 'unknown';
+}
+/** The remote server Node.js version: `remote/package.json#nativeBuild.target` (pnpm pins) or `remote/.npmrc` `target`. */
+export function remoteNodeVersionOf(treeDir) {
+    const manifest = readJsonObject(treeDir, 'remote/package.json');
+    const nativeBuild = manifest !== null && isPlainObject(manifest['nativeBuild']) ? manifest['nativeBuild'] : null;
+    if (typeof nativeBuild?.['target'] === 'string' && nativeBuild['target'] !== '') {
+        return nativeBuild['target'];
+    }
+    return /^target="(.*)"$/mu.exec(readTreeFile(treeDir, 'remote/.npmrc'))?.[1] ?? 'unknown';
+}
+function isPlainObject(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function readJsonObject(treeDir, relative) {
+    const text = readTreeFile(treeDir, relative);
+    if (text === '')
+        return null;
+    try {
+        const parsed = JSON.parse(text);
+        return isPlainObject(parsed) ? parsed : null;
+    }
+    catch {
+        return null;
+    }
 }
 /** The Chromium version of the tree: the git registration named chromium in `cgmanifest.json`. */
 function chromiumVersionOf(treeDir) {
@@ -486,7 +572,7 @@ export const PACKAGE_TARGETS = [
             ])
         ],
         inputs: (treeDir) => {
-            const version = /^target="(.*)"$/mu.exec(readTreeFile(treeDir, 'remote/.npmrc'))?.[1] ?? 'unknown';
+            const version = remoteNodeVersionOf(treeDir);
             return [
                 {
                     name: `remote server Node.js ${version} for linux-x64`,
@@ -574,7 +660,7 @@ export const DEFAULT_CHANNELS = ['transpile', 'typecheck'];
  * node cannot load; the node runner therefore takes the `common` and `node`
  * layers, and the browser suites are a protocol step outside `ci`.
  */
-export function ownTests(ownRoot) {
+export function ownTests(ownRoot, treeDir) {
     const leaf = ownRoot
         .split('/')
         .filter((segment) => segment !== '')
@@ -582,10 +668,13 @@ export function ownTests(ownRoot) {
     if (leaf === '') {
         return null;
     }
+    const pnpm = treeDir !== undefined && isPnpmTree(treeDir);
     return {
         label: 'product tests',
-        command: 'npm',
-        args: ['run', 'test-node', '--', '--runGlob', `vs/${leaf}/**/test/{common,node}/**/*.test.js`]
+        command: pnpm ? 'pnpm' : 'npm',
+        args: pnpm
+            ? ['run', 'test-node', '--runGlob', `vs/${leaf}/**/test/{common,node}/**/*.test.js`]
+            : ['run', 'test-node', '--', '--runGlob', `vs/${leaf}/**/test/{common,node}/**/*.test.js`]
     };
 }
 /**
@@ -627,7 +716,10 @@ export function makeBuild(config) {
     return {
         install: INSTALL,
         dependencyRoots: DEPENDENCY_ROOTS,
+        dependencyProofForTree,
         hygiene: HYGIENE,
+        hygieneForTree,
+        resolveCommand,
         ownTests,
         packageBuild: defaultBuild,
         packageTargets: packagingTargetsOf(config),

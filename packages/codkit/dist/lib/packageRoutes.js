@@ -116,9 +116,10 @@ export function containerPreflight(options, routed, offline) {
 export function runRoutedTargets(options, routed, stamps, nativeEnvironment, checked, bundleCaches, into) {
     const details = [];
     for (const entry of routed) {
+        const resolvedBuild = entry.target.build.map((command) => options.type.build.resolveCommand?.(command, options.resolution.path) ?? command);
         const outcome = entry.container === null
-            ? runCommands(options, entry.target.build, nativeEnvironment(), into)
-            : runContainerTarget(options, entry.target, entry.container, stamps, checked, bundleCaches, into);
+            ? runCommands(options, resolvedBuild, nativeEnvironment(), into)
+            : runContainerTarget(options, entry.target, resolvedBuild, entry.container, stamps, checked, bundleCaches, into);
         if (outcome.error !== null) {
             return outcome;
         }
@@ -131,7 +132,7 @@ export function runRoutedTargets(options, routed, stamps, nativeEnvironment, che
  * is not there, the volume, the files of the protocol, the run, and the
  * artifacts back into the tree. The run's directory goes whatever the verdict.
  */
-function runContainerTarget(options, target, container, stamps, checked, bundleCaches, into) {
+function runContainerTarget(options, target, resolvedBuild, container, stamps, checked, bundleCaches, into) {
     const recipe = target.container;
     if (recipe === undefined) {
         throw new Error(`package target ${target.id} has no container`);
@@ -164,7 +165,7 @@ function runContainerTarget(options, target, container, stamps, checked, bundleC
     const ioDir = mkdtempSync(join(tmpdir(), 'codkit-package-'));
     try {
         writeContainerIo(ioDir, {
-            commands: containerCommands(target.build, { ...stamps, ...containerInputEnvironment(checked) }),
+            commands: containerCommands(resolvedBuild, { ...stamps, ...containerInputEnvironment(checked) }),
             outputs: target.outputs ?? [],
             modes: treeModes(tree),
             treeInputs: containerTreeInputs(checked, bundleCaches),

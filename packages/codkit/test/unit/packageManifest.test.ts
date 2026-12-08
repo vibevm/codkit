@@ -166,7 +166,7 @@ describe.each(packages.map((entry) => [String(entry.manifest.name), entry.direct
 		});
 
 		it('stays a bounded, cross-platform payload with no development-only path', () => {
-			expect(report.entryCount).toBeLessThan(640);
+			expect(report.entryCount).toBeLessThan(660);
 			expect(report.size).toBeLessThan(2_000_000);
 			expect(report.unpackedSize).toBeLessThan(50_000_000);
 			for (const path of files.keys()) {

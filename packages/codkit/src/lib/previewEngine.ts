@@ -452,7 +452,8 @@ function buildArtifact(
 		out.info(`stamp ${stamp.name}=${stamp.value}${stamp.fromEnvironment ? ' (from environment)' : ''}`);
 	}
 	let failed: CommandsOutcome | null = null;
-	for (const half of [type.build.packageBuild, type.build.packageDistributable]) {
+	const resolvedBuild = type.build.packageBuild.map((command) => type.build.resolveCommand?.(command, tree) ?? command);
+	for (const half of [resolvedBuild, type.build.packageDistributable]) {
 		if (half.length === 0) {
 			continue;
 		}

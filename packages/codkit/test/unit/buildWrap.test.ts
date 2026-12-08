@@ -17,6 +17,7 @@ import {
 	channelByName,
 	channelDirectory,
 	daemonInvocation,
+	detectDaemonManager,
 	downChannel,
 	errorCountFrom,
 	findLastFinishedPass,
@@ -1080,5 +1081,34 @@ describe('the inotify contract of the daemons', () => {
 		expect(inotifyWarning({ platform: 'win32', read: () => '1' })).toBeNull();
 		expect(inotifyWarning({ platform: 'linux', read: () => null })).toBeNull();
 		expect(inotifyWarning({ platform: 'linux', read: () => 'not a number' })).toBeNull();
+	});
+});
+
+describe('daemon package manager detection and invocation', () => {
+	it('detects pnpm from pnpm-lock.yaml or packageManager and defaults to npm', () => {
+		const npmTree = makeTempRoot('daemon-pm-npm');
+		writeFileSync(join(npmTree, 'package.json'), JSON.stringify({ name: 'npm-tree' }), 'utf8');
+		expect(detectDaemonManager(npmTree)).toBe('npm');
+
+		const pnpmLockTree = makeTempRoot('daemon-pm-pnpm-lock');
+		writeFileSync(join(pnpmLockTree, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n", 'utf8');
+		expect(detectDaemonManager(pnpmLockTree)).toBe('pnpm');
+
+		const pnpmFieldTree = makeTempRoot('daemon-pm-pnpm-field');
+		writeFileSync(join(pnpmFieldTree, 'package.json'), JSON.stringify({ packageManager: 'pnpm@12.16.0' }), 'utf8');
+		expect(detectDaemonManager(pnpmFieldTree)).toBe('pnpm');
+	});
+
+	it('invokes pnpm run on POSIX and resolves pnpm.cjs on Windows when manager is pnpm', () => {
+		expect(daemonInvocation('watch-client', 'linux', '/usr/bin/node', () => false, 'pnpm')).toEqual({
+			command: 'pnpm',
+			args: ['run', 'watch-client']
+		});
+		expect(
+			daemonInvocation('watch-client', 'win32', 'C:\\Program Files\\nodejs\\node.exe', (path) => path.endsWith('pnpm.cjs'), 'pnpm')
+		).toEqual({
+			command: 'C:\\Program Files\\nodejs\\node.exe',
+			args: ['C:\\Program Files\\nodejs\\node_modules\\pnpm\\bin\\pnpm.cjs', 'run', 'watch-client']
+		});
 	});
 });
