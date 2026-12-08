@@ -32,7 +32,11 @@ export const OFFLINE_FENCE = {
     https_proxy: OFFLINE_PROXY,
     NO_PROXY: '',
     no_proxy: '',
-    NODE_USE_ENV_PROXY: '1'
+    NODE_USE_ENV_PROXY: '1',
+    CODKIT_OFFLINE: '1',
+    npm_config_offline: 'true',
+    pnpm_config_offline: 'true',
+    pnpm_config_pm_on_fail: 'ignore'
 };
 /** The inputs the selected targets declare, each path once, in target order. */
 export function inputsOf(targets, treeDir) {
@@ -63,7 +67,7 @@ export function checkInputs(inputs, inputsDir) {
 export function missingInputsRefusal(missing, inputsDir) {
     const where = inputsDir === null ? 'an inputs directory given with --inputs' : inputsDir;
     const list = missing.map((checked) => `${checked.input.name} (${checked.input.path}, fetched from ${checked.input.from})`).join('; ');
-    return ckError('NET-FORBIDDEN', `an offline run fetches nothing, and ${missing.length} input(s) of the build are not pre-provisioned: ${list}`, `put each of them at its path in ${where}, or run without --ci`);
+    return ckError('NET-FORBIDDEN', `an offline run fetches nothing, and ${missing.length} input(s) of the build are not pre-provisioned: ${list}`, `put each of them at its path in ${where}, or run without --ci/--offline`);
 }
 /** One line per input for the report of the inputs step. */
 export function inputLines(checked) {

@@ -10,6 +10,8 @@
 // never change what codkit computes, and neither may the platform: `core.eol`
 // defaults to `native`, which is CRLF on Windows (##GIT-ENV-EOL).
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ckError } from './messages.js';
 /**
  * Environment variables that pin git's view of the world. Applied last, so a
@@ -24,6 +26,21 @@ const ISOLATION_ENV = {
     GIT_NO_REPLACE_OBJECTS: '1',
     LC_ALL: 'C',
     TZ: 'UTC'
+};
+/**
+ * Applied to every non-network git invocation (`netAllowed !== true`) so that
+ * neither implicit credential prompts nor remote helpers / Git LFS can reach
+ * an external server.
+ */
+const OFFLINE_GIT_PROXY = 'http://127.0.0.1:9';
+const OFFLINE_GIT_ENV = {
+    GIT_TERMINAL_PROMPT: '0',
+    HTTP_PROXY: OFFLINE_GIT_PROXY,
+    HTTPS_PROXY: OFFLINE_GIT_PROXY,
+    http_proxy: OFFLINE_GIT_PROXY,
+    https_proxy: OFFLINE_GIT_PROXY,
+    NO_PROXY: '',
+    no_proxy: ''
 };
 /**
  * Deterministic byte/path options shared with the narrow human-commit seam.
@@ -86,6 +103,7 @@ const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
  * safe.directory entries it just wrote (PROP-011 sec. 5, the safe.directory rule).
  */
 let runConfigGlobal = null;
+let runOffline = false;
 /** Point every later isolated git call at `path`; null restores /dev/null. */
 export function useGitConfigGlobal(path) {
     runConfigGlobal = path;
@@ -93,6 +111,14 @@ export function useGitConfigGlobal(path) {
 /** What `useGitConfigGlobal` last set; null when the isolation is untouched. */
 export function currentGitConfigGlobal() {
     return runConfigGlobal;
+}
+/** Force offline mode across all git invocations in this process. */
+export function useGitOffline(offline) {
+    runOffline = offline;
+}
+/** Whether global `--offline` mode is currently active in this process. */
+export function isGitOffline() {
+    return runOffline;
 }
 /**
  * Run git. Returns the raw outcome; a non-zero status is a value, not a throw.
@@ -141,7 +167,11 @@ export function gitLocal(options) {
 }
 function spawnGit(options, isolate) {
     const netAllowed = options.netAllowed ?? false;
-    if (!netAllowed) {
+    const localTransportOnly = options.localTransportOnly === true;
+    if (netAllowed && runOffline) {
+        throw ckError('NET-FORBIDDEN', `network git command is forbidden in --offline mode: git ${options.args.join(' ')}`, 'remove --offline (or unset CODKIT_OFFLINE) to allow network access');
+    }
+    if (!netAllowed && !localTransportOnly) {
         const refusal = networkRefusal(options.args);
         if (refusal !== null) {
             // Refuse before spawning: the process must not start at all.
@@ -153,6 +183,9 @@ function spawnGit(options, isolate) {
     }
     const isolateForRun = options.machineConfig === true ? false : isolate;
     const env = childEnv(options.env, isolateForRun);
+    if (!netAllowed) {
+        Object.assign(env, OFFLINE_GIT_ENV);
+    }
     if (isolateForRun) {
         Object.assign(env, ISOLATION_ENV);
         const configGlobal = options.gitConfigGlobal ?? runConfigGlobal;
@@ -160,8 +193,9 @@ function spawnGit(options, isolate) {
             env['GIT_CONFIG_GLOBAL'] = configGlobal;
         }
     }
-    const isolatedConfig = isolateForRun && options.pathResolution !== true ? ISOLATED_CONFIG : BASE_CONFIG;
-    const result = spawnSync('git', [...isolatedConfig, ...hardenDiffArgs(options.args)], {
+    const baseConfig = isolateForRun && options.pathResolution !== true ? ISOLATED_CONFIG : BASE_CONFIG;
+    const networkConfig = !netAllowed && options.pathResolution !== true ? offlineTransportConfig(options.cwd, localTransportOnly) : [];
+    const result = spawnSync('git', [...baseConfig, ...networkConfig, ...hardenDiffArgs(options.args)], {
         cwd: options.cwd,
         env,
         maxBuffer: options.maxBuffer ?? DEFAULT_MAX_BUFFER,
@@ -177,6 +211,15 @@ function spawnGit(options, isolate) {
         stdout: result.stdout ?? Buffer.alloc(0),
         stderr: result.stderr ?? Buffer.alloc(0)
     };
+}
+function offlineTransportConfig(cwd, localTransportOnly) {
+    return [
+        '-c',
+        'protocol.allow=never',
+        ...(localTransportOnly ? ['-c', 'protocol.file.allow=always'] : []),
+        '-c',
+        `lfs.url=${pathToFileURL(join(cwd, '.codkit-offline-lfs-remote')).href}`
+    ];
 }
 function textResult(result) {
     return {

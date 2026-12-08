@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadSettings, settingsFilePath } from '../../src/lib/settingsFile.ts';
+import { loadSettings, readOfflineSetting, settingsFilePath } from '../../src/lib/settingsFile.ts';
 import { cleanupTempRoots, makeTempRoot } from '../support/tmp.ts';
 
 afterEach(cleanupTempRoots);
@@ -37,10 +37,20 @@ describe('user settings', () => {
 		{ codkitSettings: 2 },
 		{ codkitSettings: 1, forkDir: 'relative' },
 		{ codkitSettings: 1, patchesDir: '' },
+		{ codkitSettings: 1, offline: 'yes' },
 		{ codkitSettings: 1, extra: true }
 	])('rejects invalid or legacy settings: %j', (body) => {
 		const path = join(makeTempRoot('home'), 'settings.json');
 		writeFileSync(path, JSON.stringify(body));
 		expect(() => loadSettings(path)).toThrow();
+	});
+
+	it('loads optional offline boolean and tolerates malformed files in readOfflineSetting', () => {
+		const path = join(makeTempRoot('home'), 'settings.json');
+		writeFileSync(path, JSON.stringify({ codkitSettings: 1, offline: true }));
+		expect(loadSettings(path)).toEqual({ codkitSettings: 1, offline: true });
+		expect(readOfflineSetting(path)).toBe(true);
+		writeFileSync(path, '{broken');
+		expect(readOfflineSetting(path)).toBe(false);
 	});
 });

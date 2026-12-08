@@ -47,10 +47,12 @@ import { resolveWorkspaceType } from './lib/workspaceType.js';
 import { parseArgv, GLOBAL_FLAG_HELP } from './lib/argv.js';
 import { EXIT_CHECK_FAILED, EXIT_ENVIRONMENT, EXIT_OK } from './lib/command.js';
 import { loadConfig } from './lib/configFile.js';
+import { useGitOffline } from './lib/gitx.js';
 import { Output, readCodkitVersion } from './lib/jsonOut.js';
 import { ckError, isCkError } from './lib/messages.js';
 import { assertDisjointRoots, formatPatchesLine, requirePatchesDir, resolveLocations } from './lib/paths.js';
-import { loadSettings } from './lib/settingsFile.js';
+import { loadSettings, readOfflineSetting } from './lib/settingsFile.js';
+import { isExternalHttpFenced, resolveUpstreamSource, useExternalHttpFence } from './lib/upstreamSource.js';
 import { configureProjectType } from './types/configure.js';
 import { resolveProjectType } from './types/registry.js';
 import { assertTypeConfig } from './types/typeConfig.js';
@@ -191,8 +193,14 @@ async function main(argv) {
         if (!resolveRoots && (flags.forkDir !== null || flags.patchesDir !== null))
             throw ckError('CONFIG', 'workspace management takes roots from the registry; external root flags are not accepted');
         const settingsFields = resolveRoots && selection === null ? rootSettingsNeeded(flags, process.env) : { patchesDir: false, forkDir: false };
-        const settings = settingsFields.patchesDir || settingsFields.forkDir ? loadSettings(undefined, settingsFields) : { codkitSettings: 1 };
-        const locations = selection?.locations ?? (resolveRoots ? resolveLocations(flags, process.env, settings) : { patchesDir: null, forkDir: null });
+        const loadedSettings = settingsFields.patchesDir || settingsFields.forkDir;
+        const settings = loadedSettings ? loadSettings(undefined, settingsFields) : { codkitSettings: 1 };
+        const offline = resolveOfflineMode(flags, process.env, {
+            fromSettings: loadedSettings ? settings.offline === true : resolveRoots && selection === null ? readOfflineSetting() : false
+        });
+        const effectiveFlags = offline ? { ...flags, offline: true } : flags;
+        const locations = selection?.locations ??
+            (resolveRoots ? resolveLocations(effectiveFlags, process.env, settings) : { patchesDir: null, forkDir: null });
         out.setRoots(toolRoot, locations);
         assertDisjointRoots(toolRoot, locations);
         const needsPatches = (matched.definition.roots ?? 'patches') === 'patches' && !helpOnly;
@@ -217,24 +225,51 @@ async function main(argv) {
             type = configureProjectType(registered, config.typeConfig);
         }
         out.setProjectType(type?.id ?? null);
-        const exitCode = await matched.definition.run({
-            toolRoot,
-            locations,
-            patchesDir: patchRoot,
-            args: matched.args,
-            flags,
-            commandFlags,
-            env: process.env,
-            config,
-            type,
-            out,
-            ...(selection === null ? {} : { workspace: selection.record })
-        });
-        return out.finish(exitCode);
+        const upstreamSource = helpOnly
+            ? null
+            : resolveUpstreamSource({
+                flags: effectiveFlags,
+                env: process.env,
+                config,
+                ...(patchRoot === '' ? {} : { patchesDir: patchRoot })
+            });
+        useGitOffline(offline);
+        useExternalHttpFence(isExternalHttpFenced(effectiveFlags, upstreamSource));
+        try {
+            const exitCode = await matched.definition.run({
+                toolRoot,
+                locations,
+                patchesDir: patchRoot,
+                args: matched.args,
+                flags: effectiveFlags,
+                commandFlags,
+                env: process.env,
+                config,
+                type,
+                upstreamSource,
+                out,
+                ...(selection === null ? {} : { workspace: selection.record })
+            });
+            return out.finish(exitCode);
+        }
+        finally {
+            useGitOffline(false);
+            useExternalHttpFence(false);
+        }
     }
     catch (error) {
         return out.finish(reportFailure(out, error, flags));
     }
+}
+function resolveOfflineMode(flags, env, options) {
+    if (flags.offline === true)
+        return true;
+    const raw = env['CODKIT_OFFLINE']?.trim().toLowerCase();
+    if (raw === '1' || raw === 'true')
+        return true;
+    if (raw === '0' || raw === 'false')
+        return false;
+    return options.fromSettings;
 }
 function rootSettingsNeeded(flags, env) {
     return {

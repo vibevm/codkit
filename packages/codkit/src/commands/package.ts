@@ -29,6 +29,7 @@ import { runPackageRelease } from '../lib/packageRelease.ts';
 import type { PackageReleaseResult } from '../lib/packageRelease.ts';
 import { formatForkTreeLine } from '../lib/paths.ts';
 import { checkTree } from '../lib/treeIdentity.ts';
+import { isExternalHttpFenced } from '../lib/upstreamSource.ts';
 
 const KEEP_OVERLAY = '--keep-overlay';
 const SKIP_TYPE_BUILD = '--skip-type-build';
@@ -78,7 +79,7 @@ async function run(ctx: CommandContext): Promise<number> {
 				timeoutMs,
 				targetSelector: ctx.args[0] ?? null,
 				inputsDir,
-				offline: ctx.flags.ci,
+				offline: isExternalHttpFenced(ctx.flags, ctx.upstreamSource ?? null),
 				containerPrefix,
 				container: commandFlagGiven(ctx.commandFlags, CONTAINER),
 				...(componentId === null ? {} : { componentId })

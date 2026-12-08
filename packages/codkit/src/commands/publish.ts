@@ -45,6 +45,14 @@ async function run(ctx: CommandContext): Promise<number> {
 	ctx.out.info(formatForkTreeLine(resolution));
 	if (resolution.warning !== null) ctx.out.warn(resolution.warning);
 	const config = requireConfig(ctx.config);
+	const exportTarget = exportRequest(ctx);
+	if (ctx.flags.offline === true && exportTarget === null) {
+		throw ckError(
+			'NET-FORBIDDEN',
+			'publish to a remote needs the network and --offline forbids it',
+			'pass --export-bare or --export-repo for a local export, or run without --offline'
+		);
+	}
 	const componentId = commandFlagValue(ctx.commandFlags, '--component-id');
 	const result = await runPublishReceipt({
 		...(componentId === null ? {} : { componentId }),
@@ -66,7 +74,7 @@ async function run(ctx: CommandContext): Promise<number> {
 		scrub: commandFlagGiven(ctx.commandFlags, SCRUB),
 		noLfs: commandFlagGiven(ctx.commandFlags, NO_LFS),
 		embedLfs: commandFlagGiven(ctx.commandFlags, EMBED_LFS),
-		export: exportRequest(ctx)
+		export: exportTarget
 	});
 	ctx.out.setData(dataOf(result));
 	return result.exitCode;

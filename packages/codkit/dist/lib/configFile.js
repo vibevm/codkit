@@ -101,6 +101,8 @@ const localConfigSchema = z.object({
     cycleBranchPrefix: z.string().min(1).optional(),
     releaseRefPrefix: z.string().min(1).optional(),
     publishRemoteUrl: z.string().nullable().optional(),
+    upstreamLocal: z.string().nullable().optional(),
+    upstreamMirror: z.string().nullable().optional(),
     inputs: localInputsSchema.optional(),
     bundles: localBundlesSchema.optional(),
     publish: publishSchema.optional()
@@ -131,6 +133,8 @@ const LOCAL_ALLOWED_KEYS = [
     'cycleBranchPrefix',
     'releaseRefPrefix',
     'publishRemoteUrl',
+    'upstreamLocal',
+    'upstreamMirror',
     'inputs',
     'bundles',
     'publish'
@@ -275,6 +279,8 @@ export function mergeLocal(base, local) {
         cycleBranchPrefix: overrideOrKeep(base.cycleBranchPrefix, local.cycleBranchPrefix),
         releaseRefPrefix: overrideOrKeep(base.releaseRefPrefix, local.releaseRefPrefix),
         publishRemoteUrl: overrideOrKeep(base.publishRemoteUrl, local.publishRemoteUrl),
+        ...(local.upstreamLocal === undefined ? {} : { upstreamLocal: local.upstreamLocal }),
+        ...(local.upstreamMirror === undefined ? {} : { upstreamMirror: local.upstreamMirror }),
         buildWatchFile: base.buildWatchFile,
         conventionsExtensionFile: base.conventionsExtensionFile,
         ...(base.inputs === undefined ? {} : { inputs: locateInputs(base.inputs, local.inputs) }),

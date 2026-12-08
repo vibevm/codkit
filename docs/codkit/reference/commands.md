@@ -15,8 +15,11 @@ Global flags are accepted before or after the command name (before a bare `--`).
 | `--workspace <name>` | select an active registered worktree pair by name or UUID |
 | `--fork-dir <path>` | path of the fork tree (source: flag) |
 | `--patches-dir <path>` | path of the Codkit patch-set repository (source: flag) |
+| `--upstream-local <path>` | local upstream mirror directory/bare repo (zero network, works with --offline) |
+| `--upstream-mirror <url>` | private corporate upstream mirror URL (refuses public upstream hosts) |
 | `--json` | machine-readable output on stdout |
 | `--ci` | non-interactive mode, no network |
+| `--offline` | forbid network access (or CODKIT_OFFLINE=1) |
 | `--verbose` | diagnostics on stderr |
 
 External paths are independent. Fork-tree resolution is `--fork-dir` → `CODKIT_FORK_DIR` → `~/.codkit/settings.json` `forkDir`; patch-set resolution is `--patches-dir` → `CODKIT_PATCHES_DIR` → the same settings file's `patchesDir`. There is no sibling-directory fallback. Tool, patch-set, and fork roots must be pairwise disjoint. `codkit --json where` is configuration-free and reports the three selected roots and their sources in a schema-2 envelope.

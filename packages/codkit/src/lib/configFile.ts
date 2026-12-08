@@ -104,6 +104,10 @@ export type CodkitConfig = {
 	readonly cycleBranchPrefix: string;
 	readonly releaseRefPrefix: string;
 	readonly publishRemoteUrl: string | null;
+	/** Optional local-only upstream mirror path (`codkit.local.json` only). */
+	readonly upstreamLocal?: string | null | undefined;
+	/** Optional private corporate upstream mirror URL (`codkit.local.json` only). */
+	readonly upstreamMirror?: string | null | undefined;
 	readonly buildWatchFile: string | null;
 	readonly conventionsExtensionFile: string | null;
 	/** Absent unless the file carries it; written before `publish` (##CFG-INPUTS). */
@@ -188,6 +192,8 @@ const localConfigSchema = z.object({
 	cycleBranchPrefix: z.string().min(1).optional(),
 	releaseRefPrefix: z.string().min(1).optional(),
 	publishRemoteUrl: z.string().nullable().optional(),
+	upstreamLocal: z.string().nullable().optional(),
+	upstreamMirror: z.string().nullable().optional(),
 	inputs: localInputsSchema.optional(),
 	bundles: localBundlesSchema.optional(),
 	publish: publishSchema.optional()
@@ -223,6 +229,8 @@ const LOCAL_ALLOWED_KEYS: readonly string[] = [
 	'cycleBranchPrefix',
 	'releaseRefPrefix',
 	'publishRemoteUrl',
+	'upstreamLocal',
+	'upstreamMirror',
 	'inputs',
 	'bundles',
 	'publish'
@@ -415,6 +423,8 @@ export function mergeLocal(base: CodkitConfig, local: LocalConfig): CodkitConfig
 		cycleBranchPrefix: overrideOrKeep(base.cycleBranchPrefix, local.cycleBranchPrefix),
 		releaseRefPrefix: overrideOrKeep(base.releaseRefPrefix, local.releaseRefPrefix),
 		publishRemoteUrl: overrideOrKeep(base.publishRemoteUrl, local.publishRemoteUrl),
+		...(local.upstreamLocal === undefined ? {} : { upstreamLocal: local.upstreamLocal }),
+		...(local.upstreamMirror === undefined ? {} : { upstreamMirror: local.upstreamMirror }),
 		buildWatchFile: base.buildWatchFile,
 		conventionsExtensionFile: base.conventionsExtensionFile,
 		...(base.inputs === undefined ? {} : { inputs: locateInputs(base.inputs, local.inputs) }),

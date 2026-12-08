@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentGitConfigGlobal, runGit, runGitBytes, useGitConfigGlobal } from '../../src/lib/gitx.ts';
+import { currentGitConfigGlobal, isGitOffline, runGit, runGitBytes, useGitConfigGlobal, useGitOffline } from '../../src/lib/gitx.ts';
 import { CkError, isCkError } from '../../src/lib/messages.ts';
 import { cleanupTempRoots, makeTempRoot } from '../support/tmp.ts';
 
@@ -329,7 +329,27 @@ describe('the one configuration file ci may add', () => {
 
 describe('runGit network policy', () => {
 	afterEach(() => {
+		useGitOffline(false);
 		cleanupTempRoots();
+	});
+
+	it('enforces protocol.allow=never and a local non-network lfs.url on non-network calls', () => {
+		const repo = makeTempRoot('repo');
+		expect(runGit({ args: ['init', '-q'], cwd: repo }).status).toBe(0);
+		expect(runGit({ args: ['config', '--get', 'protocol.allow'], cwd: repo }).stdout.trim()).toBe('never');
+		expect(runGit({ args: ['config', '--get', 'lfs.url'], cwd: repo }).stdout.trim()).toMatch(/^file:\/\//);
+		expect(runGit({ args: ['config', '--get', 'protocol.file.allow'], cwd: repo }).status).not.toBe(0);
+		expect(runGit({ args: ['config', '--get', 'protocol.file.allow'], cwd: repo, localTransportOnly: true }).stdout.trim()).toBe('always');
+		expect(runGit({ args: ['config', '--get', 'protocol.allow'], cwd: repo, localTransportOnly: true }).stdout.trim()).toBe('never');
+	});
+
+	it('refuses even netAllowed calls when useGitOffline(true) is active', () => {
+		const missingCwd = join(makeTempRoot('gone'), 'no-such-dir');
+		useGitOffline(true);
+		expect(isGitOffline()).toBe(true);
+		const error = catchCkError(() => runGit({ args: ['fetch', 'origin'], cwd: missingCwd, netAllowed: true }));
+		expect(error.code).toBe('NET-FORBIDDEN');
+		expect(error.message).toContain('--offline');
 	});
 
 	it('refuses network subcommands without starting a process', () => {

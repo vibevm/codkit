@@ -50,10 +50,12 @@ import type { ArgvProblem } from './lib/argv.ts';
 import type { CommandDefinition, CommandFlagValues, GlobalFlags } from './lib/command.ts';
 import { EXIT_CHECK_FAILED, EXIT_ENVIRONMENT, EXIT_OK } from './lib/command.ts';
 import { loadConfig } from './lib/configFile.ts';
+import { useGitOffline } from './lib/gitx.ts';
 import { Output, readCodkitVersion } from './lib/jsonOut.ts';
 import { ckError, isCkError } from './lib/messages.ts';
 import { assertDisjointRoots, formatPatchesLine, requirePatchesDir, resolveLocations } from './lib/paths.ts';
-import { loadSettings } from './lib/settingsFile.ts';
+import { loadSettings, readOfflineSetting } from './lib/settingsFile.ts';
+import { isExternalHttpFenced, resolveUpstreamSource, useExternalHttpFence } from './lib/upstreamSource.ts';
 import { configureProjectType } from './types/configure.ts';
 import { resolveProjectType } from './types/registry.ts';
 import { assertTypeConfig } from './types/typeConfig.ts';
@@ -210,10 +212,15 @@ async function main(argv: readonly string[]): Promise<number> {
 			throw ckError('CONFIG', 'workspace management takes roots from the registry; external root flags are not accepted');
 		const settingsFields =
 			resolveRoots && selection === null ? rootSettingsNeeded(flags, process.env) : { patchesDir: false, forkDir: false };
-		const settings =
-			settingsFields.patchesDir || settingsFields.forkDir ? loadSettings(undefined, settingsFields) : ({ codkitSettings: 1 } as const);
+		const loadedSettings = settingsFields.patchesDir || settingsFields.forkDir;
+		const settings = loadedSettings ? loadSettings(undefined, settingsFields) : ({ codkitSettings: 1 } as const);
+		const offline = resolveOfflineMode(flags, process.env, {
+			fromSettings: loadedSettings ? settings.offline === true : resolveRoots && selection === null ? readOfflineSetting() : false
+		});
+		const effectiveFlags: GlobalFlags = offline ? { ...flags, offline: true } : flags;
 		const locations =
-			selection?.locations ?? (resolveRoots ? resolveLocations(flags, process.env, settings) : { patchesDir: null, forkDir: null });
+			selection?.locations ??
+			(resolveRoots ? resolveLocations(effectiveFlags, process.env, settings) : { patchesDir: null, forkDir: null });
 		out.setRoots(toolRoot, locations);
 		assertDisjointRoots(toolRoot, locations);
 		const needsPatches = (matched.definition.roots ?? 'patches') === 'patches' && !helpOnly;
@@ -236,23 +243,47 @@ async function main(argv: readonly string[]): Promise<number> {
 			type = configureProjectType(registered, config.typeConfig);
 		}
 		out.setProjectType(type?.id ?? null);
-		const exitCode = await matched.definition.run({
-			toolRoot,
-			locations,
-			patchesDir: patchRoot,
-			args: matched.args,
-			flags,
-			commandFlags,
-			env: process.env,
-			config,
-			type,
-			out,
-			...(selection === null ? {} : { workspace: selection.record })
-		});
-		return out.finish(exitCode);
+		const upstreamSource = helpOnly
+			? null
+			: resolveUpstreamSource({
+					flags: effectiveFlags,
+					env: process.env,
+					config,
+					...(patchRoot === '' ? {} : { patchesDir: patchRoot })
+				});
+		useGitOffline(offline);
+		useExternalHttpFence(isExternalHttpFenced(effectiveFlags, upstreamSource));
+		try {
+			const exitCode = await matched.definition.run({
+				toolRoot,
+				locations,
+				patchesDir: patchRoot,
+				args: matched.args,
+				flags: effectiveFlags,
+				commandFlags,
+				env: process.env,
+				config,
+				type,
+				upstreamSource,
+				out,
+				...(selection === null ? {} : { workspace: selection.record })
+			});
+			return out.finish(exitCode);
+		} finally {
+			useGitOffline(false);
+			useExternalHttpFence(false);
+		}
 	} catch (error) {
 		return out.finish(reportFailure(out, error, flags));
 	}
+}
+
+function resolveOfflineMode(flags: GlobalFlags, env: NodeJS.ProcessEnv, options: { readonly fromSettings: boolean }): boolean {
+	if (flags.offline === true) return true;
+	const raw = env['CODKIT_OFFLINE']?.trim().toLowerCase();
+	if (raw === '1' || raw === 'true') return true;
+	if (raw === '0' || raw === 'false') return false;
+	return options.fromSettings;
 }
 
 function rootSettingsNeeded(flags: GlobalFlags, env: NodeJS.ProcessEnv): { readonly patchesDir: boolean; readonly forkDir: boolean } {

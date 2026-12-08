@@ -37,6 +37,7 @@ import type { SyncResult } from '../lib/syncEngine.ts';
 import { cloneForkTree } from './clone.ts';
 import { deliverInputs, produceInputs, warnInputEdits } from '../lib/inputsTree.ts';
 import type { InputDelivery } from '../lib/inputsTree.ts';
+import { assertUpstreamLocalExists, isExternalHttpFenced } from '../lib/upstreamSource.ts';
 
 const FRESH = '--fresh';
 const DRY_RUN = '--dry-run';
@@ -131,6 +132,7 @@ async function run(ctx: CommandContext): Promise<number> {
 				fresh,
 				dryRun,
 				verbose: ctx.flags.verbose,
+				offline: isExternalHttpFenced(ctx.flags, ctx.upstreamSource ?? null),
 				discardTreeCommits: discard,
 				discardWorktreeEdits: discard && fresh,
 				...(inputs === null ? {} : { inputs }),
@@ -184,24 +186,34 @@ function requireConfig(config: CodkitConfig | null): CodkitConfig {
  * clone failed or is forbidden), or null when the tree is now in place.
  */
 function cloneMissingTree(ctx: CommandContext, resolution: ForkDirResolution, config: CodkitConfig): number | null {
-	if (ctx.flags.ci) {
+	const upstream = ctx.upstreamSource ?? null;
+	if ((ctx.flags.ci || ctx.flags.offline === true) && upstream?.kind !== 'local') {
+		const mode = ctx.flags.offline === true ? '--offline' : '--ci';
 		ctx.out.addError({
 			code: 'NET-FORBIDDEN',
-			message: 'the fork tree is missing and --clone-if-missing needs the network, which --ci forbids',
-			hint: `provide the tree to the container and point CODKIT_FORK_DIR at it, or clone it beforehand: codkit clone --fork-dir ${resolution.path}`
+			message: `the fork tree is missing and --clone-if-missing needs the network, which ${mode} forbids`,
+			hint: `pass --upstream-local <path> to clone offline from a local mirror, or clone it beforehand: codkit clone --fork-dir ${resolution.path}`
 		});
 		return EXIT_ENVIRONMENT;
 	}
-	const source = config.publishRemoteUrl;
+	let source: string | null = null;
+	if (upstream?.kind === 'local') {
+		assertUpstreamLocalExists(upstream.path);
+		source = upstream.path;
+	} else if (upstream?.kind === 'mirror') {
+		source = upstream.url;
+	} else {
+		source = config.publishRemoteUrl;
+	}
 	if (source === null || source === '') {
 		throw ckError(
 			'CONFIG',
-			`the fork tree ${resolution.path} does not exist and codkit.json has no publishRemoteUrl to clone from`,
-			'run: codkit clone --from <url>   (load itself takes no source, so the clone is an explicit step)'
+			`the fork tree ${resolution.path} does not exist and no upstream clone source is configured`,
+			'pass --upstream-local <path> or --upstream-mirror <url>, or run: codkit clone --from <url>'
 		);
 	}
 	ctx.out.info(`fork tree is missing; cloning ${source}`);
-	const failure = cloneForkTree({ path: resolution.path, source, config, out: ctx.out });
+	const failure = cloneForkTree({ path: resolution.path, source, config, out: ctx.out, upstream });
 	if (failure !== null) {
 		ctx.out.addError(failure);
 		return EXIT_ENVIRONMENT;

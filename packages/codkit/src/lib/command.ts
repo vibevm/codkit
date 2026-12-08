@@ -13,6 +13,7 @@ import type { Output } from './jsonOut.ts';
 import { ckError } from './messages.ts';
 import { requireForkDir, requirePatchesDir } from './paths.ts';
 import type { DirectoryResolution, ResolvedLocations, ResolverEnv } from './paths.ts';
+import type { UpstreamSource } from './upstreamSource.ts';
 
 /** Global flags, valid before and after the command name (PROP-007 ##CLI-GLOBAL-FLAGS). */
 export type GlobalFlags = {
@@ -21,10 +22,16 @@ export type GlobalFlags = {
 	readonly forkDir: string | null;
 	/** --patches-dir <path>; null when not given. */
 	readonly patchesDir: string | null;
+	/** --upstream-local <path>: local mirror directory/bare repo for upstream clones (zero network). */
+	readonly upstreamLocal?: string;
+	/** --upstream-mirror <url>: private corporate mirror URL for upstream clones (refuses public hosts). */
+	readonly upstreamMirror?: string;
 	/** --json: machine-readable envelope on stdout (PROP-012 sec. 1). */
 	readonly json: boolean;
 	/** --ci: non-interactive, no network. */
 	readonly ci: boolean;
+	/** --offline: forbid all network calls without changing interactive/CI mode. */
+	readonly offline?: boolean;
 	/** --verbose: diagnostics on stderr. */
 	readonly verbose: boolean;
 };
@@ -78,6 +85,8 @@ export type CommandContext = {
 	 * that has a configuration always has a type, because schema 2 requires one.
 	 */
 	readonly type: ProjectType | null;
+	/** Resolved upstream mirror/local override from flags, env, or codkit.local.json; null when unset. */
+	readonly upstreamSource?: UpstreamSource | null;
 	/** An explicitly resolved declaration supplied by a composition root; never patchset data. */
 	readonly typeDeclaration?: RegisteredManifest;
 	readonly out: Output;

@@ -46,7 +46,11 @@ export const OFFLINE_FENCE: Readonly<Record<string, string>> = {
 	https_proxy: OFFLINE_PROXY,
 	NO_PROXY: '',
 	no_proxy: '',
-	NODE_USE_ENV_PROXY: '1'
+	NODE_USE_ENV_PROXY: '1',
+	CODKIT_OFFLINE: '1',
+	npm_config_offline: 'true',
+	pnpm_config_offline: 'true',
+	pnpm_config_pm_on_fail: 'ignore'
 };
 
 /** The inputs the selected targets declare, each path once, in target order. */
@@ -83,7 +87,7 @@ export function missingInputsRefusal(missing: readonly CheckedInput[], inputsDir
 	return ckError(
 		'NET-FORBIDDEN',
 		`an offline run fetches nothing, and ${missing.length} input(s) of the build are not pre-provisioned: ${list}`,
-		`put each of them at its path in ${where}, or run without --ci`
+		`put each of them at its path in ${where}, or run without --ci/--offline`
 	);
 }
 

@@ -28,7 +28,7 @@ export function materializeWorkspace(patchesDir, sha, source, config, dependency
         const cloned = runGit({
             args: ['clone', '--quiet', '--shared', '--no-checkout', '--config', 'core.longpaths=true', '--', source.path, fork],
             cwd: root,
-            netAllowed: true
+            localTransportOnly: true
         });
         if (cloned.status !== 0)
             throw ckError('CONFIG', `cannot create disposable publish fork: ${firstLine(cloned.stderr)}`);

@@ -9,11 +9,13 @@ import { pinKey } from '../lib/pinIdentity.js';
 // download gigabytes because a path was mistyped.
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { EXIT_ENVIRONMENT, EXIT_OK, commandFlagValue, forkResolution, requireProjectType } from '../lib/command.js';
 import { gitOk, runGit } from '../lib/gitx.js';
 import { ckError } from '../lib/messages.js';
 import { formatForkTreeLine, refreshResolution } from '../lib/paths.js';
 import { checkTree, formatCheckLine, treeUsesLfs } from '../lib/treeIdentity.js';
+import { assertUpstreamLocalExists } from '../lib/upstreamSource.js';
 const FROM = '--from';
 async function run(ctx) {
     const resolution = forkResolution(ctx);
@@ -22,17 +24,20 @@ async function run(ctx) {
     if (resolution.warning !== null) {
         ctx.out.warn(resolution.warning);
     }
+    const upstream = ctx.upstreamSource ?? null;
     // Before the source, before the target, before any git call at all.
-    if (ctx.flags.ci) {
+    // `--upstream-local` uses only local filesystem transport and stays allowed in --offline/--ci.
+    if ((ctx.flags.ci || ctx.flags.offline === true) && upstream?.kind !== 'local') {
+        const mode = ctx.flags.offline === true ? '--offline' : '--ci';
         ctx.out.addError({
             code: 'NET-FORBIDDEN',
-            message: 'clone needs the network and --ci forbids it',
-            hint: `clone the tree outside CI and mount it: codkit clone --fork-dir ${resolution.path}`
+            message: `clone needs the network and ${mode} forbids it`,
+            hint: `pass --upstream-local <path> to clone offline from a local mirror, or clone outside offline/CI mode: codkit clone --fork-dir ${resolution.path}`
         });
         return EXIT_ENVIRONMENT;
     }
     const config = requireConfig(ctx.config);
-    const source = pickSource(ctx, config);
+    const source = pickSource(ctx, config, upstream);
     const state = inspectTarget(resolution.path);
     if (state === 'not-a-directory') {
         ctx.out.addError({
@@ -45,8 +50,9 @@ async function run(ctx) {
     if (state === 'occupied') {
         return reportExisting(ctx, resolution, config);
     }
-    ctx.out.info(`cloning ${source} into ${resolution.path}`);
-    const failure = cloneForkTree({ path: resolution.path, source, config, out: ctx.out });
+    const sourceKind = upstream === null ? '' : upstream.kind === 'local' ? 'local upstream mirror ' : 'corporate upstream mirror ';
+    ctx.out.info(`cloning ${sourceKind}${source} into ${resolution.path}`);
+    const failure = cloneForkTree({ path: resolution.path, source, config, out: ctx.out, upstream });
     if (failure !== null) {
         ctx.out.addError(failure);
         return EXIT_ENVIRONMENT;
@@ -62,9 +68,19 @@ function requireConfig(config) {
     }
     return config;
 }
-/** `--from` outranks the configured publishing remote; neither is a config error. */
-function pickSource(ctx, config) {
+/** Resolved upstream override (`--upstream-local` / `--upstream-mirror`) outranks `--from` and `publishRemoteUrl`. */
+function pickSource(ctx, config, upstream) {
     const fromFlag = commandFlagValue(ctx.commandFlags, FROM);
+    if (upstream !== null) {
+        if (fromFlag !== null && fromFlag !== '') {
+            throw ckError('CONFIG', `--from cannot be combined with --upstream-${upstream.kind}`, 'remove --from to use the isolated upstream source, or unset the upstream override');
+        }
+        if (upstream.kind === 'local') {
+            assertUpstreamLocalExists(upstream.path);
+            return upstream.path;
+        }
+        return upstream.url;
+    }
     if (fromFlag !== null && fromFlag !== '') {
         return fromFlag;
     }
@@ -72,7 +88,7 @@ function pickSource(ctx, config) {
     if (configured !== null && configured !== '') {
         return configured;
     }
-    throw ckError('CONFIG', 'no clone source: --from was not given and publishRemoteUrl is null in codkit.json', 'run: codkit clone --from <url|path>   (or set "publishRemoteUrl" in codkit.json)');
+    throw ckError('CONFIG', 'no clone source: --from was not given and publishRemoteUrl is null in codkit.json', 'run: codkit --upstream-local <path> clone, codkit --upstream-mirror <url> clone, or codkit clone --from <url|path>');
 }
 function inspectTarget(path) {
     if (!existsSync(path)) {
@@ -113,7 +129,8 @@ function report(ctx, result, outcome) {
  */
 export function cloneForkTree(options) {
     const { path, source, config, out } = options;
-    cloneInto(path, source);
+    const upstream = options.upstream ?? null;
+    cloneInto(path, source, upstream);
     // A source that does not carry this history leaves the pin outside the
     // clone; say so here rather than letting `checkout` fail with git's wording.
     if (runGit({ args: ['cat-file', '-e', config.pin.sha], cwd: path }).status !== 0) {
@@ -129,7 +146,7 @@ export function cloneForkTree(options) {
         hint: `run: git -C ${path} checkout --detach ${config.pin.sha}`
     });
     out.info(`checked out ${pinKey(config.pin)}@${config.pin.sha.slice(0, 8)} (detached)`);
-    pullLfs(path, config, out);
+    pullLfs(path, config, out, upstream);
     return null;
 }
 /**
@@ -138,18 +155,35 @@ export function cloneForkTree(options) {
  * clone has no root commit to reach, so no shallow window is offered at all
  * (PROP-007 sec. 4).
  */
-function cloneInto(path, source) {
+function cloneInto(path, source, upstream) {
     // git creates the leaf directory but not its parents.
     const parent = dirname(path);
     mkdirSync(parent, { recursive: true });
-    gitOk({ args: ['clone', '--no-checkout', '--', source, path], cwd: parent, netAllowed: true }, {
+    const gitOptions = upstream?.kind === 'local'
+        ? {
+            args: ['clone', '--no-checkout', '--no-recurse-submodules', '--', upstream.path, path],
+            cwd: parent,
+            localTransportOnly: true
+        }
+        : upstream?.kind === 'mirror'
+            ? {
+                args: ['-c', 'http.followRedirects=false', 'clone', '--no-checkout', '--no-recurse-submodules', '--', upstream.url, path],
+                cwd: parent,
+                netAllowed: true
+            }
+            : {
+                args: ['clone', '--no-checkout', '--', source, path],
+                cwd: parent,
+                netAllowed: true
+            };
+    gitOk(gitOptions, {
         code: 'NOT-UPSTREAM',
         message: `cannot clone ${source}`,
         hint: 'check the source URL or path, and that you have access to it'
     });
 }
 /** LFS is only set up when the tree actually tracks paths with it. */
-function pullLfs(path, config, out) {
+function pullLfs(path, config, out, upstream) {
     if (!treeUsesLfs(path, config.pin.sha)) {
         out.info('git-lfs: nothing tracked in this tree, skipping');
         return;
@@ -159,7 +193,24 @@ function pullLfs(path, config, out) {
         message: `cannot configure git-lfs in ${path}`,
         hint: 'install git-lfs (https://git-lfs.com) and re-run codkit clone'
     });
-    gitOk({ args: ['lfs', 'pull'], cwd: path, netAllowed: true }, {
+    const lfsOptions = upstream?.kind === 'local'
+        ? {
+            args: ['-c', `lfs.url=${pathToFileURL(upstream.path).href}`, 'lfs', 'pull'],
+            cwd: path,
+            localTransportOnly: true
+        }
+        : upstream?.kind === 'mirror'
+            ? {
+                args: ['-c', 'http.followRedirects=false', '-c', `lfs.url=${upstream.url}`, 'lfs', 'pull'],
+                cwd: path,
+                netAllowed: true
+            }
+            : {
+                args: ['lfs', 'pull'],
+                cwd: path,
+                netAllowed: true
+            };
+    gitOk(lfsOptions, {
         code: 'LFS',
         message: `cannot fetch git-lfs content into ${path}`,
         hint: `run: git -C ${path} lfs pull`

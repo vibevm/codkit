@@ -24,6 +24,7 @@ import { DEFAULT_CONTAINER_PREFIX, requireContainerPrefix } from '../lib/package
 import { runPackageRelease } from '../lib/packageRelease.js';
 import { formatForkTreeLine } from '../lib/paths.js';
 import { checkTree } from '../lib/treeIdentity.js';
+import { isExternalHttpFenced } from '../lib/upstreamSource.js';
 const KEEP_OVERLAY = '--keep-overlay';
 const SKIP_TYPE_BUILD = '--skip-type-build';
 const TIMEOUT = '--timeout';
@@ -64,7 +65,7 @@ async function run(ctx) {
             timeoutMs,
             targetSelector: ctx.args[0] ?? null,
             inputsDir,
-            offline: ctx.flags.ci,
+            offline: isExternalHttpFenced(ctx.flags, ctx.upstreamSource ?? null),
             containerPrefix,
             container: commandFlagGiven(ctx.commandFlags, CONTAINER),
             ...(componentId === null ? {} : { componentId })

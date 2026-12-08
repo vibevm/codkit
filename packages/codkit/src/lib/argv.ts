@@ -34,12 +34,25 @@ export const GLOBAL_FLAG_HELP: readonly string[] = [
 	'--workspace <name>  select an active registered worktree pair by name or UUID',
 	'--fork-dir <path>  path of the fork tree (source: flag)',
 	'--patches-dir <path>  path of the Codkit patch-set repository (source: flag)',
+	'--upstream-local <path>  local upstream mirror directory/bare repo (zero network, works with --offline)',
+	'--upstream-mirror <url>  private corporate upstream mirror URL (refuses public upstream hosts)',
 	'--json             machine-readable output on stdout',
 	'--ci               non-interactive mode, no network',
+	'--offline          forbid network access (or CODKIT_OFFLINE=1)',
 	'--verbose          diagnostics on stderr'
 ];
 
-const KNOWN_GLOBAL_FLAGS: readonly string[] = ['--workspace', '--fork-dir', '--patches-dir', '--json', '--ci', '--verbose'];
+const KNOWN_GLOBAL_FLAGS: readonly string[] = [
+	'--workspace',
+	'--fork-dir',
+	'--patches-dir',
+	'--upstream-local',
+	'--upstream-mirror',
+	'--json',
+	'--ci',
+	'--offline',
+	'--verbose'
+];
 
 /**
  * Every command-specific flag codkit knows, and how it consumes argv:
@@ -176,8 +189,11 @@ export function parseArgv(argv: readonly string[]): ArgvParseResult {
 	let workspace: string | undefined;
 	let forkDir: string | null = null;
 	let patchesDir: string | null = null;
+	let upstreamLocal: string | undefined;
+	let upstreamMirror: string | undefined;
 	let json = false;
 	let ci = false;
+	let offline = false;
 	let verbose = false;
 	const commandFlags = new Map<string, string | true | string[]>();
 	const positional: string[] = [];
@@ -229,7 +245,28 @@ export function parseArgv(argv: readonly string[]): ArgvParseResult {
 			continue;
 		}
 
-		if (name === '--json' || name === '--ci' || name === '--verbose') {
+		if (name === '--upstream-local' || name === '--upstream-mirror') {
+			const expected = name === '--upstream-local' ? '<path>' : '<url>';
+			const kindWord = name === '--upstream-local' ? 'path' : 'URL';
+			if (inlineValue !== null) {
+				if (inlineValue === '') {
+					return { ok: false, problem: { error: `flag ${name} needs a ${kindWord}`, hint: `usage: ${name} ${expected}` } };
+				}
+				if (name === '--upstream-local') upstreamLocal = inlineValue;
+				else upstreamMirror = inlineValue;
+				continue;
+			}
+			const next = argv[index + 1];
+			if (next === undefined || next === '' || next.startsWith('--')) {
+				return { ok: false, problem: { error: `flag ${name} needs a ${kindWord}`, hint: `usage: ${name} ${expected}` } };
+			}
+			if (name === '--upstream-local') upstreamLocal = next;
+			else upstreamMirror = next;
+			index += 1;
+			continue;
+		}
+
+		if (name === '--json' || name === '--ci' || name === '--offline' || name === '--verbose') {
 			if (inlineValue !== null) {
 				return {
 					ok: false,
@@ -240,6 +277,8 @@ export function parseArgv(argv: readonly string[]): ArgvParseResult {
 				json = true;
 			} else if (name === '--ci') {
 				ci = true;
+			} else if (name === '--offline') {
+				offline = true;
 			} else {
 				verbose = true;
 			}
@@ -290,7 +329,17 @@ export function parseArgv(argv: readonly string[]): ArgvParseResult {
 	return {
 		ok: true,
 		value: {
-			flags: { forkDir, patchesDir, json, ci, verbose, ...(workspace === undefined ? {} : { workspace }) },
+			flags: {
+				forkDir,
+				patchesDir,
+				json,
+				ci,
+				verbose,
+				...(offline ? { offline: true } : {}),
+				...(workspace === undefined ? {} : { workspace }),
+				...(upstreamLocal === undefined ? {} : { upstreamLocal }),
+				...(upstreamMirror === undefined ? {} : { upstreamMirror })
+			},
 			commandFlags,
 			positional
 		}
