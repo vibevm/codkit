@@ -5,7 +5,7 @@
 // nothing here leans on one type; `publish` runs in process over a local bare
 // remote. The input is a tiny repository with a Node build.
 
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { publishCommand } from '../../src/commands/publish.ts';
@@ -17,6 +17,7 @@ import { runGit } from '../../src/lib/gitx.ts';
 import { Output } from '../../src/lib/jsonOut.ts';
 import type { Envelope } from '../../src/lib/jsonOut.ts';
 import { isCkError } from '../../src/lib/messages.ts';
+import { runSync } from '../../src/lib/syncEngine.ts';
 import { fixtureCommit } from '../fixtures/makeUpstream.ts';
 import { readTypeManifest } from '../../src/types/manifest.ts';
 import { projectType as stubProjectType, STUB_TYPE_MODULE } from '../fixtures/stubType.ts';
@@ -63,6 +64,96 @@ it('inputs-only restores a missing projection without overwriting unextracted ma
 	expect(readFileSync(polygon.treePath('handbook/guide.md'), 'utf8')).toContain('# Guide');
 	expect(readFileSync(polygon.treePath(target), 'utf8')).toBe(before);
 	expect(polygon.git(['rev-parse', 'HEAD']).stdout).toBe(head);
+}, 600000);
+
+it('save over a generated branch with committed inputs and own extensions restores both and keeps status clean', () => {
+	const fixture = makeCliFixture('inputs-save-from-generated');
+	const repo = makeInputRepository('inputs-save-from-generated');
+	const extDir = fixture.patchesPath('delta/own-extensions/helper-ext');
+	mkdirSync(extDir, { recursive: true });
+	writeFileSync(join(extDir, 'package.json'), `${JSON.stringify({ name: 'helper-ext', version: '1.0.0' }, null, 2)}\n`, 'utf8');
+	const manifestPath = fixture.patchesPath('delta/own/patchset.delta.json');
+	const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+	manifest['extensions'] = [
+		{
+			id: 'CK-addons-901',
+			name: 'helper-ext',
+			owner: 'product',
+			reason: 'fixture own extension for generated-branch save regression',
+			pin: `${fixture.upstream.t1.tag}@${fixture.upstream.t1.sha}`,
+			contractTests: []
+		}
+	];
+	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+	declareAndCommit(fixture, repo.declaration(), 1);
+
+	// 1. Deliver the pinned input untracked so inputs.json records its blobs.
+	const initialLoad = fixture.json(['load', '--inputs', 'pinned']);
+	expect(initialLoad.run.status, text(initialLoad.run)).toBe(0);
+	const buildsAfterLoad = repo.builds();
+
+	// 2. Build a full generated branch with committed overlays, own code, own extensions and inputs (as `ci` does).
+	const config = loadConfig(fixture.patchesDir);
+	if (config === null) throw new Error('fixture config disappeared');
+	const out = new Output({ command: 'load', version: 'test', jsonMode: true, streams: { writeOut() {}, writeErr() {} } });
+	const generated = runSync({
+		patchesDir: fixture.patchesDir,
+		resolution: { path: fixture.treeDir, source: 'flag', exists: true, warning: null },
+		config,
+		type: stubProjectType,
+		out,
+		fresh: true,
+		dryRun: false,
+		verbose: false,
+		generatedBranch: true,
+		materializeOverlays: true,
+		inputs: 'pinned',
+		commitInputs: true
+	});
+	expect(generated.exitCode, JSON.stringify(out.buildEnvelope(generated.exitCode).errors)).toBe(0);
+	expect(fixture.git(['ls-tree', '-r', '--name-only', 'HEAD', '--', 'handbook']).stdout).toContain('handbook/guide.md');
+	expect(fixture.git(['ls-tree', '-r', '--name-only', 'HEAD', '--', 'addons/helper-ext']).stdout).toContain(
+		'addons/helper-ext/package.json'
+	);
+
+	// 3. Author a new patch on the generated-branch tree and run scoped `codkit save <path>`.
+	const target = 'source/base/common/util.ts';
+	writeFileSync(fixture.patchesPath('save-gen-body.txt'), 'export const savedFromGenerated = 1;\n', 'utf8');
+	const marked = fixture.json([
+		'marker',
+		'new',
+		target,
+		'--id',
+		'CK-base-995',
+		'--type',
+		'extend',
+		'--owner',
+		'shell-core',
+		'--reason',
+		'save over generated branch with inputs and own extension',
+		'--line',
+		'1',
+		'--body-file',
+		'save-gen-body.txt'
+	]);
+	expect(marked.run.status, text(marked.run)).toBe(0);
+
+	const saved = fixture.json(['save', target]);
+	expect(saved.run.status, text(saved.run)).toBe(0);
+	expect(saved.envelope.errors).toEqual([]);
+	expect(readFileSync(fixture.patchesPath('delta/patches/source__base__common__util.ts.ckpatch'), 'utf8')).toContain('savedFromGenerated');
+
+	// 4. Both the delivered input and the own extension are restored on disk without re-running the input build.
+	expect(readFileSync(fixture.treePath('handbook/guide.md'), 'utf8')).toContain('# Guide');
+	expect(readFileSync(fixture.treePath('handbook/index.txt'), 'utf8')).toContain('pages: guide.md, topics');
+	expect(readFileSync(fixture.treePath('handbook/topics/setup.md'), 'utf8')).toContain('Setup');
+	expect(readFileSync(fixture.treePath('addons/helper-ext/package.json'), 'utf8')).toContain('"helper-ext"');
+	expect(repo.builds()).toBe(buildsAfterLoad);
+
+	// 5. Status is completely clean with zero removed/edited input files.
+	const checked = fixture.json(['status']);
+	expect(checked.run.status, text(checked.run)).toBe(0);
+	expect(inputsOf(checked.envelope)[0]).toMatchObject({ name: 'pages', edits: [] });
 }, 600000);
 
 /** What the scenarios need of a fixture; both polygons answer it. */

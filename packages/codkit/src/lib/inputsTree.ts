@@ -166,6 +166,39 @@ export function deliverInputs(options: {
 	return deliveries;
 }
 
+/**
+ * Restore previously delivered untracked inputs whose directories were removed
+ * when `moveWorkTree` left a generated branch that had committed them. Reads
+ * the recorded blobs straight from the tree's local object database without
+ * touching external input repositories or running build commands.
+ */
+export function restoreDeliveredInputs(treeDir: string, changedPaths: readonly string[], out: Output): readonly InputDelivery[] {
+	if (changedPaths.length === 0) return [];
+	const recorded = readInputStore(treeDir, (text) => out.warn(text));
+	const restored: InputDelivery[] = [];
+	for (const entry of recorded) {
+		const touched = changedPaths.some((path) => path === entry.to || path.startsWith(`${entry.to}/`));
+		if (!touched) continue;
+		const files = Object.entries(entry.files)
+			.sort(([left], [right]) => Buffer.from(left, 'utf8').compare(Buffer.from(right, 'utf8')))
+			.map(([path, blob]) => ({ path, blob }));
+		const mirrored = mirror(treeDir, entry.to, files);
+		restored.push({
+			name: entry.name,
+			to: entry.to,
+			mode: entry.mode,
+			commit: entry.commit,
+			files: files.length,
+			written: mirrored.written,
+			removed: mirrored.removed,
+			built: false
+		});
+		const source = entry.commit === null ? 'the working tree' : entry.commit.slice(0, 12);
+		out.info(`input ${entry.name}: restored ${mirrored.written} file(s) at ${entry.to} from ${source} (unchanged since the last build)`);
+	}
+	return restored;
+}
+
 /** The copy of every declared input as the tree has it, against what codkit delivered. */
 export function inspectInputCopies(treeDir: string, inputs: readonly InputConfig[], onWarn: (text: string) => void): readonly InputCopy[] {
 	const recorded = readInputStore(treeDir, onWarn);

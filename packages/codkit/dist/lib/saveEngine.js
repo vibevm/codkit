@@ -336,7 +336,12 @@ export function runSave(options) {
         // branch, which may not be rebuilt while work outside the given paths is
         // still only in the tree: the rebuild rewrites every file that differs from
         // the new tip, and that work would be exactly what it overwrites.
-        leftOut = changed.length - dirty.length + (classes.length - ownInScope.length);
+        // `patchset-edited` own files carry no unextracted work in the tree (the
+        // tree still matches the mark and only patchset moved ahead), so they must
+        // not block the branch rebuild or its own-code delivery.
+        const unextractedOwn = classes.filter((entry) => entry.kind !== 'patchset-edited');
+        const unextractedOwnInScope = filterOwn(unextractedOwn, filters);
+        leftOut = changed.length - dirty.length + (unextractedOwn.length - unextractedOwnInScope.length);
         planned = [];
         for (const entry of dirty) {
             try {
@@ -910,7 +915,7 @@ function assertNothingMoved(changedPaths, nonPatchTargets, explainedRewrites, ou
     const patchsetSideHits = changedPaths.filter((path) => patchsetSide.has(path));
     const unexplained = changedPaths.filter((path) => !explained.has(path));
     if (materializedHits.length > 0) {
-        out.info(`reconciled ${materializedHits.length} file(s) through normative overlay/resource/own materialization ` +
+        out.info(`reconciled ${materializedHits.length} file(s) through normative overlay/resource/own/input materialization ` +
             `(${materializedHits.slice(0, 5).join(', ')}); the rebuild put their patchset-authored state into the selected tree channel`);
     }
     if (patchsetSideHits.length > 0) {

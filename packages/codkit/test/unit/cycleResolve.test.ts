@@ -1,6 +1,7 @@
 /** @scope spec://codkit/modules/codkit/PROP-009#phases */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { CodkitConfig } from '../../src/lib/configFile.ts';
@@ -20,6 +21,7 @@ import type { CycleState } from '../../src/lib/cycleState.ts';
 import { deltaFingerprint, treeId } from '../../src/lib/fingerprint.ts';
 import { Output } from '../../src/lib/jsonOut.ts';
 import { acquireLock } from '../../src/lib/lock.ts';
+import { OVERLAY_SCHEMA_VERSION, serializeOverlay } from '../../src/lib/layers/overlay.ts';
 import { runSave } from '../../src/lib/saveEngine.ts';
 import { readTreeCache, readTreeMark } from '../../src/lib/treeCache.ts';
 import { EXAMPLE_PART_PATH, fixtureGit, fixtureCommit } from '../fixtures/makeUpstream.ts';
@@ -552,6 +554,412 @@ describe('cycle resolve production adapter', () => {
 			tree.release();
 			cycle.release();
 		}
+	});
+
+	it('reconciles resolved conflict atoms when resolve also committed a patchset-edited own file and a new overlay', () => {
+		const fixture = makeCliFixture('cycle-resolve-patchset-edited-own');
+		const util = 'source/base/common/util.ts';
+		const utilPatch = 'delta/patches/source__base__common__util.ts.ckpatch';
+		const utilId = 'CK-base-978';
+		expect(fixture.run(['load']).status).toBe(0);
+		expect(
+			fixture.run(['marker', 'new', util, '--id', utilId, '--type', 'hook', '--owner', 'shell-core', '--reason', 'resolve test']).status
+		).toBe(0);
+		writeFileSync(fixture.treePath(util), blockBody(readFileSync(fixture.treePath(util), 'utf8'), utilId, '\t// original util body'));
+		expect(fixture.run(['save', '--commit']).status).toBe(0);
+
+		const config = loadConfig(fixture.patchesDir);
+		if (config === null) throw new Error('missing fixture config');
+		writeFileSync(fixture.patchesPath('.git/info/exclude'), '\n.codkit/\n', { flag: 'a' });
+		const branch = `${config.cycleBranchPrefix}${config.pin.tag}`;
+		expect(fixture.patchGit(['switch', '--quiet', '-c', branch]).status).toBe(0);
+
+		// Commit a patchset-side own edit (leaving the fork copy patchset-edited) and a new overlay during resolve.
+		const updatedOwn = '// updated on cycle branch\nexport function hello(name: string): string {\n\treturn `hi ${name}`;\n}\n';
+		writeFileSync(fixture.patchesPath('delta/own/hello.ts'), updatedOwn, 'utf8');
+		mkdirSync(fixture.patchesPath('delta/overlays'), { recursive: true });
+		writeFileSync(
+			fixture.patchesPath('delta/overlays/package.json.overlay.json'),
+			serializeOverlay({
+				codkitOverlay: OVERLAY_SCHEMA_VERSION,
+				id: 'CK-build-901',
+				target: 'package.json',
+				type: 'modify',
+				category: 'own',
+				owner: 'product',
+				reason: 'overlay added during resolve',
+				link: 'none',
+				cause: 'none',
+				pin: `${config.pin.tag}@${config.pin.sha}`,
+				contractTests: ['build.guard.scripts'],
+				operations: [
+					{
+						op: 'set',
+						path: ['scripts', 'product-check'],
+						value: 'node -e "process.exit(0)"',
+						expectUpstream: { $absent: true }
+					}
+				]
+			}),
+			'utf8'
+		);
+		fixtureCommit(fixture.patchesDir, 'chore(cycle): update own doc and add overlay during resolve', '2026-08-31T18:01:30Z');
+
+		writeFileSync(fixture.treePath(util), blockBody(readFileSync(fixture.treePath(util), 'utf8'), utilId, '\t// resolved util body'));
+		writeFileSync(
+			fixture.treePath(EXAMPLE_PART_PATH),
+			blockBody(readFileSync(fixture.treePath(EXAMPLE_PART_PATH), 'utf8'), PATCH_ID, '\t\t// resolved example body')
+		);
+		const examplePatch = `delta/patches/${PATCH_FILE_NAME}`;
+		let current: CycleState = {
+			...state({ conflict: [utilPatch, examplePatch] }),
+			sourcePin: config.pin,
+			targetPin: config.pin,
+			branch
+		};
+		const artifacts: CycleResolveArtifact[] = [
+			{
+				artifactPath: utilPatch,
+				artifactId: utilId,
+				kind: 'patch',
+				outcome: 'conflict',
+				cause: { sha: config.pin.sha, approx: false },
+				targetPath: util,
+				patchesPaths: [utilPatch]
+			},
+			{
+				artifactPath: examplePatch,
+				artifactId: PATCH_ID,
+				kind: 'patch',
+				outcome: 'conflict',
+				cause: { sha: config.pin.sha, approx: false },
+				targetPath: EXAMPLE_PART_PATH,
+				patchesPaths: [examplePatch]
+			}
+		];
+		const journal = artifacts.map((artifact, index) => ({
+			...entry(artifact.artifactPath, 'conflict', 0, `2026-08-31T18:02:0${index}.000Z`),
+			cause: artifact.cause
+		}));
+		const journalFile = fixture.patchesPath(`cycle/log/${config.pin.tag}.jsonl`);
+		mkdirSync(dirname(journalFile), { recursive: true });
+		writeFileSync(journalFile, journal.map(serializeCycleJournalEntry).join(''));
+		const cycle = acquireLock(fixture.patchesDir, 'cycle-global', 'cycle continue');
+		const tree = acquireLock(fixture.patchesDir, treeId(fixture.treeDir), 'cycle continue', undefined, cycle);
+		try {
+			const base = {
+				patchesDir: fixture.patchesDir,
+				resolution: { path: fixture.treeDir, source: 'flag', exists: true, warning: null } as const,
+				config,
+				type: stubProjectType,
+				journal,
+				artifacts,
+				locks: { cycle, tree },
+				out: quietOutput()
+			};
+			const first = runCycleResolve({ ...base, state: current });
+			if (first.commit === null) throw new Error(`first commit request missing: ${JSON.stringify(first.plans)}`);
+			expect(commitCycleAtom(first.commit).status).toBe('committed');
+			current = first.state;
+			const second = runCycleResolve({ ...base, state: current });
+			if (second.commit === null) throw new Error('second commit request missing');
+			expect(commitCycleAtom(second.commit).status).toBe('committed');
+			current = second.state;
+
+			const completed = runCycleResolve({ ...base, state: current });
+			expect(completed.status).toBe('complete');
+			expect(fixture.git(['status', '--porcelain']).stdout).toBe('');
+			expect(readFileSync(fixture.treePath('source/own/hello.ts'), 'utf8')).toBe(updatedOwn);
+			const fingerprint = deltaFingerprint(fixture.patchesDir, config.pin.sha);
+			expect(readTreeMark(fixture.treeDir)?.deltaFingerprint).toBe(fingerprint);
+			expect(readTreeCache(fixture.patchesDir, treeId(fixture.treeDir))?.deltaFingerprint).toBe(fingerprint);
+		} finally {
+			tree.release();
+			cycle.release();
+		}
+	});
+
+	it('still refuses final reconciliation when an own file has unextracted edits in the fork tree', () => {
+		const fixture = makeCliFixture('cycle-resolve-tree-edited-own');
+		const util = 'source/base/common/util.ts';
+		const utilPatch = 'delta/patches/source__base__common__util.ts.ckpatch';
+		const utilId = 'CK-base-979';
+		expect(fixture.run(['load']).status).toBe(0);
+		expect(
+			fixture.run(['marker', 'new', util, '--id', utilId, '--type', 'hook', '--owner', 'shell-core', '--reason', 'resolve test']).status
+		).toBe(0);
+		writeFileSync(fixture.treePath(util), blockBody(readFileSync(fixture.treePath(util), 'utf8'), utilId, '\t// original util body'));
+		expect(fixture.run(['save', '--commit']).status).toBe(0);
+
+		const config = loadConfig(fixture.patchesDir);
+		if (config === null) throw new Error('missing fixture config');
+		writeFileSync(fixture.patchesPath('.git/info/exclude'), '\n.codkit/\n', { flag: 'a' });
+		const branch = `${config.cycleBranchPrefix}${config.pin.tag}`;
+		expect(fixture.patchGit(['switch', '--quiet', '-c', branch]).status).toBe(0);
+
+		writeFileSync(fixture.treePath(util), blockBody(readFileSync(fixture.treePath(util), 'utf8'), utilId, '\t// resolved util body'));
+		writeFileSync(
+			fixture.treePath(EXAMPLE_PART_PATH),
+			blockBody(readFileSync(fixture.treePath(EXAMPLE_PART_PATH), 'utf8'), PATCH_ID, '\t\t// resolved example body')
+		);
+		const unextractedOwn = '// unextracted work in fork tree\nexport function hello(name: string): string {\n\treturn name;\n}\n';
+		writeFileSync(fixture.treePath('source/own/hello.ts'), unextractedOwn, 'utf8');
+
+		const examplePatch = `delta/patches/${PATCH_FILE_NAME}`;
+		let current: CycleState = {
+			...state({ conflict: [utilPatch, examplePatch] }),
+			sourcePin: config.pin,
+			targetPin: config.pin,
+			branch
+		};
+		const artifacts: CycleResolveArtifact[] = [
+			{
+				artifactPath: utilPatch,
+				artifactId: utilId,
+				kind: 'patch',
+				outcome: 'conflict',
+				cause: { sha: config.pin.sha, approx: false },
+				targetPath: util,
+				patchesPaths: [utilPatch]
+			},
+			{
+				artifactPath: examplePatch,
+				artifactId: PATCH_ID,
+				kind: 'patch',
+				outcome: 'conflict',
+				cause: { sha: config.pin.sha, approx: false },
+				targetPath: EXAMPLE_PART_PATH,
+				patchesPaths: [examplePatch]
+			}
+		];
+		const journal = artifacts.map((artifact, index) => ({
+			...entry(artifact.artifactPath, 'conflict', 0, `2026-08-31T18:02:0${index}.000Z`),
+			cause: artifact.cause
+		}));
+		const journalFile = fixture.patchesPath(`cycle/log/${config.pin.tag}.jsonl`);
+		mkdirSync(dirname(journalFile), { recursive: true });
+		writeFileSync(journalFile, journal.map(serializeCycleJournalEntry).join(''));
+		const cycle = acquireLock(fixture.patchesDir, 'cycle-global', 'cycle continue');
+		const tree = acquireLock(fixture.patchesDir, treeId(fixture.treeDir), 'cycle continue', undefined, cycle);
+		try {
+			const base = {
+				patchesDir: fixture.patchesDir,
+				resolution: { path: fixture.treeDir, source: 'flag', exists: true, warning: null } as const,
+				config,
+				type: stubProjectType,
+				journal,
+				artifacts,
+				locks: { cycle, tree },
+				out: quietOutput()
+			};
+			const first = runCycleResolve({ ...base, state: current });
+			if (first.commit === null) throw new Error('first commit request missing');
+			expect(commitCycleAtom(first.commit).status).toBe('committed');
+			current = first.state;
+			const second = runCycleResolve({ ...base, state: current });
+			if (second.commit === null) throw new Error('second commit request missing');
+			expect(commitCycleAtom(second.commit).status).toBe('committed');
+			current = second.state;
+
+			expect(() => runCycleResolve({ ...base, state: current })).toThrow(/final reconciliation did not produce zero dirt/);
+			expect(readFileSync(fixture.treePath('source/own/hello.ts'), 'utf8')).toBe(unextractedOwn);
+		} finally {
+			tree.release();
+			cycle.release();
+		}
+	});
+
+	it('forced clean-tree recovery deletes a patchset-removed own file and refuses an unextracted tree-only own file', () => {
+		const fixture = makeCliFixture('cycle-resolve-clean-own-delete');
+		writeFileSync(fixture.patchesPath('delta/own/retire-me.ts'), 'export const retired = true;\n', 'utf8');
+		fixtureCommit(fixture.patchesDir, 'fixture: add own file to retire', '2026-08-31T17:59:00Z');
+		expect(fixture.run(['load']).status).toBe(0);
+		expect(existsSync(fixture.treePath('source/own/retire-me.ts'))).toBe(true);
+
+		const config = loadConfig(fixture.patchesDir);
+		if (config === null) throw new Error('missing fixture config');
+		writeFileSync(fixture.patchesPath('.git/info/exclude'), '\n.codkit/\n', { flag: 'a' });
+		const branch = `${config.cycleBranchPrefix}${config.pin.tag}`;
+		expect(fixture.patchGit(['switch', '--quiet', '-c', branch]).status).toBe(0);
+		rmSync(fixture.patchesPath('delta/own/retire-me.ts'));
+		fixtureCommit(fixture.patchesDir, 'chore(cycle): remove obsolete own file', '2026-08-31T18:01:00Z');
+
+		const current: CycleState = {
+			...state({ conflict: [] }),
+			sourcePin: config.pin,
+			targetPin: config.pin,
+			branch
+		};
+		const cycle = acquireLock(fixture.patchesDir, 'cycle-global', 'cycle continue');
+		const tree = acquireLock(fixture.patchesDir, treeId(fixture.treeDir), 'cycle continue', undefined, cycle);
+		try {
+			const base: CycleResolveOptions = {
+				patchesDir: fixture.patchesDir,
+				resolution: { path: fixture.treeDir, source: 'flag', exists: true, warning: null },
+				config,
+				type: stubProjectType,
+				state: current,
+				journal: [],
+				artifacts: [],
+				locks: { cycle, tree },
+				out: quietOutput()
+			};
+			// Unextracted tree-only own file must still be refused and preserved.
+			const localOwn = fixture.treePath('source/own/local-unextracted.ts');
+			writeFileSync(localOwn, 'export const localOnly = true;\n', 'utf8');
+			expect(() => runCycleResolve(base)).toThrow(/completely clean fork tree|DIRTY-TREE/);
+			expect(readFileSync(localOwn, 'utf8')).toBe('export const localOnly = true;\n');
+			rmSync(localOwn);
+
+			// With only the patchset-deleted own file remaining, forced clean-tree recovery succeeds.
+			const completed = runCycleResolve(base);
+			expect(completed.status).toBe('complete');
+			expect(existsSync(fixture.treePath('source/own/retire-me.ts'))).toBe(false);
+			expect(cycleResolveTreeCurrent(fixture.patchesDir, base.resolution, config)).toBe(true);
+		} finally {
+			tree.release();
+			cycle.release();
+		}
+	});
+
+	it('resolves multiple unchanged contract-failed artifacts from one journal batch and still guards unknown dirt', () => {
+		const fixture = makeCliFixture('cycle-resolve-contract-failed-unchanged');
+		expect(fixture.run(['load']).status).toBe(0);
+		const config = loadConfig(fixture.patchesDir);
+		if (config === null) throw new Error('missing fixture config');
+		writeFileSync(fixture.patchesPath('.git/info/exclude'), '\n.codkit/\n', { flag: 'a' });
+		const branch = `${config.cycleBranchPrefix}${config.pin.tag}`;
+		expect(fixture.patchGit(['switch', '--quiet', '-c', branch]).status).toBe(0);
+
+		const overlayPath = 'delta/overlays/manifest.json.overlay.json';
+		const ownManifestPath = 'delta/own/patchset.delta.json';
+		const patchPath = `delta/patches/${PATCH_FILE_NAME}`;
+		const digest = (rel: string) =>
+			createHash('sha256')
+				.update(readFileSync(fixture.patchesPath(rel)))
+				.digest('hex');
+
+		const artifacts: CycleResolveArtifact[] = [
+			{
+				artifactPath: overlayPath,
+				artifactId: 'CK-product-001',
+				kind: 'contract',
+				outcome: 'contract-failed',
+				cause: { sha: config.pin.sha, approx: true },
+				patchesPaths: [overlayPath],
+				patchsetSnapshots: [{ path: overlayPath, sha256: digest(overlayPath) }]
+			},
+			{
+				artifactPath: ownManifestPath,
+				artifactId: 'own-manifest',
+				kind: 'contract',
+				outcome: 'contract-failed',
+				cause: { sha: config.pin.sha, approx: true },
+				patchesPaths: [ownManifestPath],
+				patchsetSnapshots: [{ path: ownManifestPath, sha256: digest(ownManifestPath) }]
+			},
+			{
+				artifactPath: patchPath,
+				artifactId: PATCH_ID,
+				kind: 'contract',
+				outcome: 'contract-failed',
+				cause: { sha: config.pin.sha, approx: true },
+				patchesPaths: [patchPath],
+				patchsetSnapshots: [{ path: patchPath, sha256: digest(patchPath) }]
+			}
+		];
+		let current: CycleState = {
+			...state({ conflict: [], 'contract-failed': artifacts.map((item) => item.artifactPath) }),
+			sourcePin: config.pin,
+			targetPin: config.pin,
+			branch
+		};
+		const journal = artifacts.map((artifact, index) => ({
+			...entry(artifact.artifactPath, 'contract-failed', 0, `2026-08-31T18:03:0${index}.000Z`),
+			cause: artifact.cause
+		}));
+		const journalPath = `cycle/log/${config.pin.tag}.jsonl`;
+		const journalFile = fixture.patchesPath(journalPath);
+		mkdirSync(dirname(journalFile), { recursive: true });
+		writeFileSync(journalFile, journal.map(serializeCycleJournalEntry).join(''));
+
+		const cycle = acquireLock(fixture.patchesDir, 'cycle-global', 'cycle continue');
+		const tree = acquireLock(fixture.patchesDir, treeId(fixture.treeDir), 'cycle continue', undefined, cycle);
+		try {
+			const base = {
+				patchesDir: fixture.patchesDir,
+				resolution: { path: fixture.treeDir, source: 'flag', exists: true, warning: null } as const,
+				config,
+				type: stubProjectType,
+				journal,
+				artifacts,
+				locks: { cycle, tree },
+				out: quietOutput()
+			};
+			// Unrelated dirt must still block contract-failed resolution.
+			writeFileSync(fixture.patchesPath('stray.txt'), 'untracked\n', 'utf8');
+			expect(planCycleResolve({ ...base, state: current }).plans[0]?.status).toBe('unknown-dirt');
+			rmSync(fixture.patchesPath('stray.txt'));
+
+			// Advance through all 3 unchanged contract-failed atoms without synthetic diffs.
+			const commitPaths: (readonly string[])[] = [];
+			for (let step = 0; step < artifacts.length; step += 1) {
+				const next = runCycleResolve({ ...base, state: current });
+				expect(next.status).toBe('commit-ready');
+				if (next.commit === null) throw new Error(`missing commit request on step ${step}`);
+				commitPaths.push(next.commit.paths);
+				// Simulate a crash after writing state on the final atom and verify resumption.
+				if (step === artifacts.length - 1) {
+					const resumed = runCycleResolve({ ...base, state: next.state });
+					expect(resumed.status).toBe('commit-ready');
+					expect(resumed.commit?.paths).toEqual(['cycle/state.json']);
+				}
+				expect(commitCycleAtom(next.commit).status).toBe('committed');
+				current = next.state;
+			}
+			expect(commitPaths).toEqual([[journalPath, 'cycle/state.json'], ['cycle/state.json'], ['cycle/state.json']]);
+
+			const completed = runCycleResolve({ ...base, state: current });
+			expect(completed.status).toBe('complete');
+			expect(fixture.patchGit(['status', '--porcelain']).stdout).toBe('');
+			expect(fixture.git(['status', '--porcelain']).stdout).toBe('');
+			expect(cycleResolveTreeCurrent(fixture.patchesDir, base.resolution, config)).toBe(true);
+		} finally {
+			tree.release();
+			cycle.release();
+		}
+	});
+
+	it('still commits an uncommitted patchset fix when a contract-failed artifact does have changes', () => {
+		const ownFix = 'delta/own/hello.ts';
+		const ownManifest = 'delta/own/patchset.delta.json';
+		const current = state({ conflict: [], 'contract-failed': [ownManifest] });
+		const artifact: CycleResolveArtifact = {
+			artifactPath: ownManifest,
+			artifactId: 'own-manifest',
+			kind: 'contract',
+			outcome: 'contract-failed',
+			cause: { sha: CAUSE, approx: false },
+			patchesPaths: [ownFix],
+			patchsetSnapshots: [{ path: ownFix, sha256: null }]
+		};
+		use(
+			harness({
+				state: current,
+				artifacts: [artifact],
+				journal: [entry(ownManifest, 'contract-failed')],
+				treeDirt: [],
+				patchsetDirt: [
+					{ status: ' M', path: ownFix },
+					{ status: '??', path: JOURNAL }
+				]
+			}),
+			(currentHarness) => {
+				const result = runCycleResolve(currentHarness.options);
+				expect(result.status).toBe('commit-ready');
+				expect(result.commit?.paths).toEqual([JOURNAL, 'cycle/state.json', ownFix]);
+			}
+		);
 	});
 
 	it.each(['worktree-moved', 'mark-written'] as const)('recovers the real load crash window after %s', (checkpoint) => {

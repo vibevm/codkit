@@ -70,6 +70,7 @@ import {
 	inputTreePaths,
 	inputsHistoryFingerprint,
 	produceInputs,
+	restoreDeliveredInputs,
 	warnInputEdits
 } from './inputsTree.ts';
 import type { InputDelivery } from './inputsTree.ts';
@@ -288,6 +289,8 @@ export type SyncEngineOptions = {
 	readonly passStrandedExtensions?: boolean;
 	/** Internal crash recovery: rebuild even when cache/mark would take the fast path. */
 	readonly forceApply?: boolean;
+	/** Offline mode (`--ci` or `--offline`): bundle provisioning never fetches and refuses missing/mismatched archives. */
+	readonly offline?: boolean;
 	/** Test seam around the only two post-checkout durable metadata windows. */
 	readonly checkpoint?: (checkpoint: 'worktree-moved' | 'mark-written') => void;
 	/** Test seam of the branch build: its scratch index is on disk (PROP-013 ##BRANCH-BUILD-CRASH-TESTS). */
@@ -449,19 +452,26 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 			out.addError(head.toPayload());
 			return result('dirty', 1, { branch, dirtyFiles: drift.files });
 		}
-		// ##FORCED-LOAD-OWN-DELIVERY: an own file present on both sides with
-		// different bytes is no refusal here. A cycle that fixed an own test of
-		// the patch set during resolve leaves exactly that - the tree still holds
-		// the copy the last load delivered - and the drift guard of step 4 tells
-		// which side moved from the mark: it delivers the patch-set side and
+		// ##FORCED-LOAD-OWN-DELIVERY: an own file that only patchset moved is no
+		// refusal here. A cycle that fixed or retired an own file of the patch set
+		// during resolve leaves the tree holding the copy the last load delivered
+		// (modified or deleted on the patchset side), and the drift guard of step 4
+		// tells which side moved from the mark: it delivers the patch-set side and
 		// refuses an edit made in the tree. Every other dirt still stops a forced
 		// load before it touches anything.
-		const ownBothSidesOnly =
+		const mark = readTreeMark(tree);
+		const ownPatchsetOnly =
 			drift.upstream.length === 0 &&
 			drift.commits.length === 0 &&
-			drift.own.every((divergence) => divergence.kind !== 'tree-only') &&
+			drift.own.every((divergence) => {
+				if (divergence.kind !== 'tree-only') {
+					return true;
+				}
+				const markFiles = ownMarkFilesOf(mark, divergence.owned);
+				return markFiles !== null && Object.hasOwn(markFiles, divergence.relative);
+			}) &&
 			drift.extensions.every((divergence) => divergence.kind === 'patchset-only');
-		if (drift.dirty && !ownBothSidesOnly) {
+		if (drift.dirty && !ownPatchsetOnly) {
 			throw ckError('DIRTY-TREE', 'forced load recovery requires a completely clean fork tree');
 		}
 	}
@@ -810,7 +820,16 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		const inputs = deliveringInputs ? deliverInputs({ workspace: config.workspace, treeDir: tree, produced: producedInputs, out }) : [];
 		// The bundles follow the inputs: a developer's and a packager's cache, never a commit (##BUNDLES-LOAD).
 		const bundles = deliveringInputs
-			? provisionBundles({ type: options.type, config, patchesDir, treeDir: tree, context, out, mode: 'load' })
+			? provisionBundles({
+					type: options.type,
+					config,
+					patchesDir,
+					treeDir: tree,
+					context,
+					out,
+					mode: 'load',
+					...(options.offline === true ? { offline: true } : {})
+				})
 			: [];
 		writeTreeHook(tree, branch, out);
 		reportOwn(out, own);
@@ -977,9 +996,23 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		writeDevChannel(options.type, tree, overlays, context, config.pin.sha, warn);
 	}
 	writeExcludePlan(excludePlan, undefined, config.workspace?.record.id);
-	const inputs = deliveringInputs ? deliverInputs({ workspace: config.workspace, treeDir: tree, produced: producedInputs, out }) : [];
+	const changedInputTargets = changedPaths.filter((path) => inputPaths.some((dir) => path === dir || path.startsWith(`${dir}/`)));
+	const inputs = deliveringInputs
+		? deliverInputs({ workspace: config.workspace, treeDir: tree, produced: producedInputs, out })
+		: !committingInputs && changedInputTargets.length > 0
+			? restoreDeliveredInputs(tree, changedInputTargets, out)
+			: [];
 	const bundles = deliveringInputs
-		? provisionBundles({ type: options.type, config, patchesDir, treeDir: tree, context, out, mode: 'load' })
+		? provisionBundles({
+				type: options.type,
+				config,
+				patchesDir,
+				treeDir: tree,
+				context,
+				out,
+				mode: 'load',
+				...(options.offline === true ? { offline: true } : {})
+			})
 		: [];
 	writeTreeHook(tree, branch, out);
 	// The own state is recorded after the copy, when both sides are identical by
@@ -1036,7 +1069,7 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		own,
 		cleaned,
 		changedPaths,
-		nonPatchTargets: saveMaterializationTargets(prebuiltPlan, ownershipEvidence.ownTargets),
+		nonPatchTargets: saveMaterializationTargets(prebuiltPlan, generatedOwnPathsOf(ownershipEvidence), changedInputTargets),
 		generatedOwnPaths: generatedBranch ? generatedOwnPathsOf(ownershipEvidence) : [],
 		discarded: discard === null ? [] : discard.commits.map((commit) => commit.sha),
 		discardedRef,
@@ -1158,8 +1191,12 @@ function nonPatchTargets(plan: readonly Artifact[]): readonly string[] {
 	return [...new Set(plan.filter((artifact) => artifact.kind !== 'patch').map((artifact) => artifact.target))];
 }
 
-function saveMaterializationTargets(plan: readonly Artifact[], ownTargets: readonly string[]): readonly string[] {
-	return [...new Set([...nonPatchTargets(plan), ...ownTargets])];
+function saveMaterializationTargets(
+	plan: readonly Artifact[],
+	ownTargets: readonly string[],
+	inputTargets: readonly string[] = []
+): readonly string[] {
+	return [...new Set([...nonPatchTargets(plan), ...ownTargets, ...inputTargets])];
 }
 
 function layerTargets(plan: readonly Artifact[]): readonly GeneratedLayerTarget[] {

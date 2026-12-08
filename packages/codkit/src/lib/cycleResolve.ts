@@ -132,7 +132,7 @@ export function runCycleResolve(options: CycleResolveOptions): CycleResolveResul
 	if (selected === undefined) return finish(options, plans, facts.state, null);
 	const artifact = requireDescriptor(facts, selected.artifactPath);
 	const proof = requireProof(facts, artifact);
-	if (selected.status === 'ready-commit' && facts.treeDirt.length === 0) {
+	if (selected.status === 'ready-commit' && facts.treeDirt.length === 0 && !treeIsCurrent(options)) {
 		facts = recoverCleanTree(options, facts, artifact);
 		plans = makePlans(options, facts);
 		if (plans.find((plan) => plan.artifactPath === artifact.artifactPath)?.status !== 'ready-commit')
@@ -326,7 +326,11 @@ function makePlans(options: CycleResolveOptions, facts: Facts): readonly CycleRe
 		}
 		if (facts.state.resolved.includes(artifactPath)) {
 			const pending = facts.patchsetDirt.filter((item) => descriptor.patchesPaths.includes(item.path));
-			if (pending.length === 0) return result('resolved', 'state and latest green journal agree', entry.cause.sha);
+			const pendingState =
+				outcome === 'contract-failed' &&
+				facts.patchsetDirt.some((item) => item.path === CYCLE_STATE_PATH) &&
+				unknownPatchesPaths(facts, descriptor).length === 0;
+			if (pending.length === 0 && !pendingState) return result('resolved', 'state and latest green journal agree', entry.cause.sha);
 			const exact =
 				descriptor.kind === 'patch' && outcome === 'conflict' && !removedConflictPatch(descriptor)
 					? patchAdapter(options).prove(options, descriptor, entry)
@@ -430,7 +434,7 @@ function exactCommitPaths(facts: Facts, artifact: CycleResolveArtifact): readonl
 	if (staged.length > 0 || unknown.length > 0)
 		throw ckError('DIRTY-TREE', 'cannot build an exact cycle commit request from staged or unknown dirt');
 	const paths = byteSorted(facts.patchsetDirt.map((entry) => entry.path).filter((path) => allowed.has(path)));
-	if (!artifact.patchesPaths.some((path) => paths.includes(path)))
+	if (artifact.outcome !== 'contract-failed' && !artifact.patchesPaths.some((path) => paths.includes(path)))
 		throw broken(`${artifact.artifactPath}: exact artifact change vanished before commit`);
 	if (!paths.includes(CYCLE_STATE_PATH)) throw broken(`${artifact.artifactPath}: resolved state was not durably written before commit`);
 	return paths;
@@ -453,10 +457,14 @@ function unknownPatchesPaths(facts: Facts, artifact: CycleResolveArtifact): read
 }
 
 function nonPatchSnapshotMismatch(options: CycleResolveOptions, facts: Facts, artifact: CycleResolveArtifact): readonly string[] {
+	// A contract-failed artifact can legitimately stay unchanged when the fix
+	// landed in a test fixture, own code, or an earlier commit on the cycle
+	// branch; stabilization re-runs every contract test on exit from resolve.
 	return cycleResolveSnapshotMismatch(
 		options.patchesDir,
 		facts.patchsetDirt.map((item) => item.path),
-		artifact
+		artifact,
+		artifact.outcome !== 'contract-failed'
 	);
 }
 
