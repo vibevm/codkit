@@ -63,6 +63,34 @@ git clone https://github.com/vibevm/codkit.git
 git clone https://gitverse.ru/vibevm/codkit.git
 ```
 
+### Выпуск релиза и копирование артефактов на GitVerse
+
+Релизы собирает GitHub Actions (`.github/workflows/release.yml`) по тегу `vX.Y.Z`:
+проверяет ворота, собирает supply kit (`npm run kit`), все 7 платформенных
+offline-бандлов (`tools/build-release-bundle.mjs`) со smoke-тестами и публикует
+GitHub Release с `SHA256SUMS`.
+
+Пошаговый цикл выпуска новой версии:
+
+```sh
+# 1. Поднять версию в workspace-пакетах, пересобрать runtime и проверить ворота
+npm run runtime:build && npm run floor
+git tag -a vX.Y.Z -m "Codkit X.Y.Z"
+
+# 2. Запушить main и тег на GitHub и GitVerse
+npm run mirror
+# (если порт 22 на GitHub недоступен, используйте ssh://git@ssh.github.com:443/vibevm/codkit.git)
+
+# 3. После завершения workflow "Release Codkit" скопировать релиз и ассеты на GitVerse
+npm run release:sync-gitverse -- vX.Y.Z
+# или сверить / перенести все релизы сразу:
+npm run release:sync-gitverse -- --check
+npm run release:sync-gitverse -- --all
+```
+
+Токен GitVerse читается из `VIBEVM_PUBLISH_TOKEN_GITVERSE` или
+`${VIBE_SETTINGS:-~/.vibe}/gitverse.publish.token`.
+
 ## Раскладка workspace
 
 Репозиторий — npm workspace из шести публикуемых пакетов

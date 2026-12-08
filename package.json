@@ -14,6 +14,8 @@
 		"mirror": "node tools/mirror.mjs",
 		"mirror:check": "node tools/mirror.mjs --check",
 		"mirror:test": "node --test tools/test/mirror.test.mjs",
+		"release:bundle": "node tools/build-release-bundle.mjs",
+		"release:sync-gitverse": "node tools/sync-release-gitverse.mjs",
 		"codkit": "node packages/codkit/bin/codkit.mjs",
 		"kit": "node tools/build-supply-kit.mjs",
 		"runtime:build": "tsc -p packages/codkit/tsconfig.runtime.json && tsc -p packages/type-api/tsconfig.runtime.json && tsc -p packages/type-vscode/tsconfig.runtime.json && tsc -p packages/type-generic/tsconfig.runtime.json && tsc -p packages/type-theia/tsconfig.runtime.json && tsc -p packages/type-vscode-extension/tsconfig.runtime.json && npm run types:refresh",

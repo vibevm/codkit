@@ -1,0 +1,256 @@
+name: Release Codkit
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v1.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-kit:
+    name: Verify gates & build supply kit
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve and validate release version
+        id: meta
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          PKG_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('packages/codkit/package.json','utf8')).version")"
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "error: tag $TAG does not match packages/codkit/package.json version $PKG_VERSION" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Run repository gates
+        run: |
+          npm run format:check
+          npm run formats:check
+          npm run types:check
+          npm run typecheck
+          npm run runtime:check
+          npm run trace:check
+          npm run docs:check
+          npm run mirror:test
+          npm run supply:check
+
+      - name: Build air-gapped supply kit
+        run: npm run kit
+
+      - name: Upload supply kit artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: supply-kit
+          path: target/supply-kit/*
+          if-no-files-found: error
+
+  build-bundles:
+    name: Bundle (${{ matrix.target }})
+    needs: verify-and-kit
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+            smoke: linux
+          - target: linux-x64-musl
+            runner: ubuntu-latest
+            smoke: alpine
+          - target: linux-arm64
+            runner: ubuntu-latest
+            smoke: none
+          - target: darwin-arm64
+            runner: macos-latest
+            smoke: posix
+          - target: darwin-x64
+            runner: macos-latest
+            smoke: none
+          - target: win32-x64
+            runner: windows-latest
+            smoke: windows
+          - target: win32-arm64
+            runner: ubuntu-latest
+            smoke: none
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-and-kit.outputs.tag }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Download supply kit
+        uses: actions/download-artifact@v4
+        with:
+          name: supply-kit
+          path: target/supply-kit
+
+      - name: Build offline bundle for ${{ matrix.target }}
+        run: node tools/build-release-bundle.mjs --target ${{ matrix.target }} --kit-dir target/supply-kit --out target/release-bundles
+
+      - name: Smoke test POSIX bundle
+        if: matrix.smoke == 'linux' || matrix.smoke == 'posix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ needs.verify-and-kit.outputs.version }}"
+          DIR="codkit-${VER}-${{ matrix.target }}"
+          mkdir -p /tmp/smoke && tar -xzf "target/release-bundles/${DIR}.tar.gz" -C /tmp/smoke
+          "/tmp/smoke/${DIR}/bin/codkit" types
+          node -e 'const { Resvg } = require("/tmp/smoke/'"${DIR}"'/node_modules/@resvg/resvg-js"); const r = new Resvg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" fill=\"#000\"/></svg>"); const png = r.render().asPng(); if (png.length < 32) process.exit(1); console.log("resvg ok:", png.length, "bytes");'
+
+      - name: Smoke test Alpine musl bundle
+        if: matrix.smoke == 'alpine'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ needs.verify-and-kit.outputs.version }}"
+          DIR="codkit-${VER}-linux-x64-musl"
+          docker run --rm -v "$PWD/target/release-bundles:/bundles:ro" node:24-alpine sh -ceu '
+            apk add --no-cache git >/dev/null
+            mkdir -p /tmp/smoke
+            tar -xzf "/bundles/'"${DIR}"'.tar.gz" -C /tmp/smoke
+            "/tmp/smoke/'"${DIR}"'/bin/codkit" types
+            node -e "const { Resvg } = require(\"/tmp/smoke/'"${DIR}"'/node_modules/@resvg/resvg-js\"); const png = new Resvg(\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" width=\\\"16\\\" height=\\\"16\\\"><rect width=\\\"16\\\" height=\\\"16\\\"/></svg>\").render().asPng(); if (png.length < 32) process.exit(1); console.log(\"musl resvg ok:\", png.length, \"bytes\");"
+          '
+
+      - name: Smoke test Windows bundle
+        if: matrix.smoke == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ needs.verify-and-kit.outputs.version }}'
+          $dir = "codkit-$ver-win32-x64"
+          $smoke = Join-Path $env:RUNNER_TEMP 'smoke'
+          if (Test-Path $smoke) { Remove-Item -Recurse -Force $smoke }
+          Expand-Archive -Path "target\release-bundles\$dir.zip" -DestinationPath $smoke
+          & "$smoke\$dir\bin\codkit.cmd" types
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$smoke\$dir\bin\codkit.ps1" types
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e "const { Resvg } = require(process.argv[1]); const png = new Resvg('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\"/></svg>').render().asPng(); if (png.length < 32) process.exit(1); console.log('win32 resvg ok:', png.length, 'bytes');" "$smoke\$dir\node_modules\@resvg\resvg-js"
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.target }}
+          path: target/release-bundles/codkit-*
+          if-no-files-found: error
+
+  publish-github-release:
+    name: Publish GitHub Release
+    needs: [verify-and-kit, build-bundles]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.verify-and-kit.outputs.tag }}
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-staging
+
+      - name: Assemble flat release directory and SHA256SUMS
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find release-staging -type f -exec cp {} release-assets/ \;
+          (cd release-assets && LC_ALL=C sha256sum $(ls -1 | sort) > SHA256SUMS)
+          ls -la release-assets/
+          cat release-assets/SHA256SUMS
+
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.verify-and-kit.outputs.tag }}"
+          VER="${{ needs.verify-and-kit.outputs.version }}"
+          COMMIT="$(git rev-parse --short HEAD)"
+          PREV_TAG="$(git tag -l 'v*' --sort=-version:refname | grep -Fxv "$TAG" | head -n 1 || true)"
+          {
+            echo "Codkit ${VER} built from commit \`${COMMIT}\`."
+            echo ""
+            if [ -n "$PREV_TAG" ]; then
+              echo "## Changes since ${PREV_TAG}"
+              echo ""
+              git log --no-merges --format='- %s (`%h`)' "${PREV_TAG}..${TAG}"
+              echo ""
+            fi
+            echo "## Downloads"
+            echo ""
+            echo "**Offline bundles.** Codkit with all project types and platform dependencies, including the native binary of \`@resvg/resvg-js\`. Extract the archive, put its \`bin\` directory on \`PATH\`, and run \`codkit types\`."
+            echo ""
+            echo "| Platform | Archive |"
+            echo "| --- | --- |"
+            echo "| Windows x64 | \`codkit-${VER}-win32-x64.zip\` |"
+            echo "| Windows arm64 | \`codkit-${VER}-win32-arm64.zip\` |"
+            echo "| Linux x64 (glibc) | \`codkit-${VER}-linux-x64.tar.gz\` |"
+            echo "| Linux arm64 (glibc) | \`codkit-${VER}-linux-arm64.tar.gz\` |"
+            echo "| Linux x64 (musl, Alpine) | \`codkit-${VER}-linux-x64-musl.tar.gz\` |"
+            echo "| macOS x64 | \`codkit-${VER}-darwin-x64.tar.gz\` |"
+            echo "| macOS arm64 | \`codkit-${VER}-darwin-arm64.tar.gz\` |"
+            echo ""
+            echo "**Supply kit.** Platform-independent npm tarballs with \`kit-manifest.json\`:"
+            echo ""
+            echo '```sh'
+            echo "npm install --prefix . ./codkit-${VER}.tgz ./codkit-type-api-${VER}.tgz ./codkit-type-generic-${VER}.tgz \\"
+            echo "  ./codkit-type-theia-${VER}.tgz ./codkit-type-vscode-${VER}.tgz ./codkit-type-vscode-extension-${VER}.tgz"
+            echo "./node_modules/.bin/codkit types"
+            echo '```'
+            echo ""
+            echo "\`SHA256SUMS\` lists every asset of the release."
+            echo ""
+            echo "## Requirements"
+            echo ""
+            echo "- Node.js 22.6 or newer"
+            echo "- git"
+          } > release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.verify-and-kit.outputs.tag }}"
+          VER="${{ needs.verify-and-kit.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Codkit ${VER}" --notes-file release-notes.md
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --title "Codkit ${VER}" --notes-file release-notes.md
+          fi
