@@ -42,9 +42,11 @@ export type OverlayTarget = {
 	readonly allowedRemovals?: readonly string[];
 	/** Dependency sections allowing an exact, pin-guarded version replacement. */
 	readonly allowedDependencyUpdates?: readonly string[];
+	/** Dependency sections allowing a pin-guarded addition (`expectUpstream: {"$absent": true}`) paired with a lockfile `pnpm-add`. */
+	readonly allowedDependencyAdditions?: readonly string[];
 	/** This target owns guarded npm v3 lockfile operations paired with a manifest. */
 	readonly npmLockfile?: boolean;
-	/** This target owns guarded pnpm v9 lockfile operations (`pnpm-prune`, `pnpm-prune-importer`, `pnpm-update`) paired with manifests/workspaces. */
+	/** This target owns guarded pnpm v9 lockfile operations (`pnpm-add`, `pnpm-prune`, `pnpm-prune-importer`, `pnpm-update`) paired with manifests/workspaces. */
 	readonly pnpmLockfile?: boolean;
 	/** This target is a pnpm workspace manifest (`pnpm-workspace.yaml`) admitting guarded member removals paired with its lockfile. */
 	readonly pnpmWorkspace?: boolean;

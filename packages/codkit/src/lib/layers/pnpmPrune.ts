@@ -30,6 +30,13 @@ export type PnpmUpdateValue = {
 	readonly package: JsonObject;
 };
 
+export type PnpmAddValue = {
+	readonly specifier: string;
+	readonly version: string;
+	readonly packages?: Readonly<Record<string, JsonObject>>;
+	readonly snapshots?: Readonly<Record<string, JsonObject>>;
+};
+
 function isJsonObject(value: unknown): value is JsonObject {
 	return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value);
 }
@@ -151,6 +158,58 @@ export function isPnpmUpdateValue(value: JsonLike | undefined): value is PnpmUpd
 	}
 	if (FORBIDDEN_PACKAGE_DEPS.some((key) => pkg[key] !== undefined)) return false;
 	return true;
+}
+
+const PNPM_ADD_ALLOWED_KEYS = new Set(['specifier', 'version', 'packages', 'snapshots']);
+
+/** True when a pnpm resolved version matches an exact manifest specifier (optionally peer-suffixed). */
+export function pnpmAddVersionMatches(specifier: string, version: string): boolean {
+	return specifier.length > 0 && (version === specifier || version.startsWith(`${specifier}(`));
+}
+
+/** Validate a `pnpm-add` payload `{ specifier, version, packages?, snapshots? }`. */
+export function isPnpmAddValue(value: JsonLike | undefined): value is PnpmAddValue {
+	if (!isJsonObject(value)) return false;
+	for (const key of Object.keys(value)) {
+		if (!PNPM_ADD_ALLOWED_KEYS.has(key)) return false;
+	}
+	const specifier = value['specifier'];
+	const version = value['version'];
+	if (typeof specifier !== 'string' || specifier.length === 0) return false;
+	if (typeof version !== 'string' || version.length === 0) return false;
+	if (value['packages'] !== undefined) {
+		if (!isJsonObject(value['packages'])) return false;
+		for (const [pkgKey, rawPkg] of Object.entries(value['packages'])) {
+			if (pkgKey.length === 0 || !isJsonObject(rawPkg)) return false;
+			const resolution = rawPkg['resolution'];
+			if (!isJsonObject(resolution) || typeof resolution['integrity'] !== 'string' || resolution['integrity'].length === 0) {
+				return false;
+			}
+		}
+	}
+	if (value['snapshots'] !== undefined) {
+		if (!isJsonObject(value['snapshots'])) return false;
+		for (const [snapKey, rawSnap] of Object.entries(value['snapshots'])) {
+			if (snapKey.length === 0 || !isJsonObject(rawSnap)) return false;
+			for (const sec of SNAPSHOT_SECTIONS) {
+				const deps = rawSnap[sec];
+				if (deps === undefined) continue;
+				if (!isJsonObject(deps)) return false;
+				for (const [depName, depVer] of Object.entries(deps)) {
+					if (depName.length === 0 || typeof depVer !== 'string' || depVer.length === 0) return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+/** True when a promotion-mode `pnpm-add` (without inline snapshots) can resolve its snapshot at the pin. */
+export function hasPnpmAddPinSnapshot(lock: JsonObject, path: readonly string[], value: JsonLike | undefined): boolean {
+	if (!isPnpmAddValue(value) || value.snapshots !== undefined) return true;
+	const name = path[3];
+	if (name === undefined || name === '' || !isJsonObject(lock['snapshots'])) return false;
+	return findSnapshotKey(lock['snapshots'], name, value.version) !== null;
 }
 
 function assertPnpmV9(lock: JsonObject, opName: string): void {
@@ -426,4 +485,131 @@ export function updatePnpmDependency(lock: JsonObject, path: readonly string[], 
 	for (const packageKey of before.packages) {
 		if (!after.packages.has(packageKey)) delete updatedPackages[packageKey];
 	}
+}
+
+function jsonDeepEqual(left: JsonLike | undefined, right: JsonLike | undefined): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined || left === null || right === null) return false;
+	if (Array.isArray(left) || Array.isArray(right)) {
+		return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((v, i) => jsonDeepEqual(v, right[i]));
+	}
+	if (typeof left === 'object' && typeof right === 'object') {
+		const leftKeys = Object.keys(left);
+		const rightKeys = Object.keys(right);
+		return (
+			leftKeys.length === rightKeys.length &&
+			leftKeys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && jsonDeepEqual(left[key], right[key]))
+		);
+	}
+	return false;
+}
+
+function mergeNewEntries(
+	target: JsonObject,
+	incoming: Readonly<Record<string, JsonObject>> | undefined,
+	kind: 'package' | 'snapshot'
+): { merged: JsonObject; added: string[] } {
+	let merged = target;
+	const added: string[] = [];
+	if (incoming === undefined) return { merged, added };
+	for (const [key, entry] of Object.entries(incoming)) {
+		if (Object.prototype.hasOwnProperty.call(merged, key)) {
+			if (!jsonDeepEqual(merged[key], entry)) {
+				throw ckError('OVERLAY-SCHEMA', `pnpm-add refuses to overwrite existing ${kind} entry ${key} with differing metadata`);
+			}
+		} else {
+			merged = insertSortedKey(merged, key, cloneJsonObject(entry));
+			added.push(key);
+		}
+	}
+	return { merged, added };
+}
+
+/** Add one absent direct dependency to a pnpm v9 importer (promotion or explicit closure) and verify complete transitive reachability. */
+export function addPnpmDependency(lock: JsonObject, path: readonly string[], value: JsonLike | undefined): void {
+	assertPnpmV9(lock, 'pnpm-add');
+	const { importer, section, name } = parsePnpmPath(path, 'pnpm-add');
+	if (!isPnpmAddValue(value) || !pnpmAddVersionMatches(value.specifier, value.version)) {
+		throw ckError(
+			'OVERLAY-SCHEMA',
+			`pnpm-add value for ${importer}:${section}.${name} must be {specifier, version, packages?, snapshots?} with matching exact version`
+		);
+	}
+	const importers = asJsonObject(lock['importers'], 'importers');
+	const importerObj = asJsonObject(importers[importer], `importers[${JSON.stringify(importer)}]`);
+	const existingSection =
+		importerObj[section] === undefined ? {} : asJsonObject(importerObj[section], `importers[${JSON.stringify(importer)}].${section}`);
+	if (Object.prototype.hasOwnProperty.call(existingSection, name)) {
+		throw ckError('OVERLAY-SCHEMA', `pnpm-add cannot overwrite existing direct dependency ${importer}:${section}.${name}`);
+	}
+	const pkgMerge = mergeNewEntries(
+		lock['packages'] === undefined ? {} : asJsonObject(lock['packages'], 'packages'),
+		value.packages,
+		'package'
+	);
+	const snapMerge = mergeNewEntries(
+		lock['snapshots'] === undefined ? {} : asJsonObject(lock['snapshots'], 'snapshots'),
+		value.snapshots,
+		'snapshot'
+	);
+	const packages = pkgMerge.merged;
+	const snapshots = snapMerge.merged;
+	const addedPackages = pkgMerge.added;
+	const addedSnapshots = snapMerge.added;
+
+	// Verify complete transitive reachability starting from the newly added root dependency.
+	const rootSnapshotKey = resolveSnapshotKey(snapshots, name, value.version, `pnpm-add ${importer}:${section}.${name}`);
+	const reachedSnapshots = new Set<string>([rootSnapshotKey]);
+	const reachedPackages = new Set<string>();
+	const pending: string[] = [rootSnapshotKey];
+	while (pending.length > 0) {
+		const snapKey = pending.pop();
+		if (snapKey === undefined) continue;
+		reachedPackages.add(packageKeyOfSnapshot(packages, snapKey));
+		const rawSnap = snapshots[snapKey];
+		if (rawSnap === undefined || rawSnap === null) continue;
+		const snap = asJsonObject(rawSnap, `snapshots[${JSON.stringify(snapKey)}]`);
+		for (const depSec of SNAPSHOT_SECTIONS) {
+			const rawDeps = snap[depSec];
+			if (rawDeps === undefined) continue;
+			const deps = asJsonObject(rawDeps, `snapshots[${JSON.stringify(snapKey)}].${depSec}`);
+			for (const [childName, childVersion] of Object.entries(deps)) {
+				if (typeof childVersion !== 'string' || childVersion.length === 0) {
+					throw ckError('OVERLAY-SCHEMA', `snapshots[${JSON.stringify(snapKey)}].${depSec}[${JSON.stringify(childName)}] must be a string`);
+				}
+				const childSnapKey = findSnapshotKey(snapshots, childName, childVersion);
+				if (childSnapKey === null) {
+					if (isLocalWithoutSnapshot(childVersion)) continue;
+					throw ckError(
+						'OVERLAY-SCHEMA',
+						`pnpm-add ${importer}:${section}.${name}: missing transitive snapshot for ${childName}@${childVersion}`
+					);
+				}
+				if (!reachedSnapshots.has(childSnapKey)) {
+					reachedSnapshots.add(childSnapKey);
+					pending.push(childSnapKey);
+				}
+			}
+		}
+	}
+	for (const pkgKey of addedPackages) {
+		if (!reachedPackages.has(pkgKey)) {
+			throw ckError(
+				'OVERLAY-SCHEMA',
+				`pnpm-add ${importer}:${section}.${name}: unused package entry ${pkgKey} is not reachable from ${name}@${value.version}`
+			);
+		}
+	}
+	for (const snapKey of addedSnapshots) {
+		if (!reachedSnapshots.has(snapKey)) {
+			throw ckError(
+				'OVERLAY-SCHEMA',
+				`pnpm-add ${importer}:${section}.${name}: unused snapshot entry ${snapKey} is not reachable from ${name}@${value.version}`
+			);
+		}
+	}
+
+	importerObj[section] = insertSortedKey(existingSection, name, { specifier: value.specifier, version: value.version });
+	lock['packages'] = packages;
+	lock['snapshots'] = snapshots;
 }

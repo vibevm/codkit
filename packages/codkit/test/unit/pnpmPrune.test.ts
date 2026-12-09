@@ -605,3 +605,209 @@ snapshots:
 		expect(renderedLock.text).toContain('keytar@file:extensions/ms-auth/packageMocks/keytar');
 	});
 });
+
+describe('pnpm-add guarded dependency addition (promotion and explicit transitive closure)', () => {
+	const promoLockYaml = [
+		"lockfileVersion: '9.0'",
+		'importers:',
+		'  .:',
+		'    dependencies:',
+		'      keep-root:',
+		'        specifier: ^1.0.0',
+		'        version: 1.0.0',
+		'  extensions/copilot:',
+		'    dependencies:',
+		'      copilot-only:',
+		'        specifier: 1.0.0',
+		'        version: 1.0.0',
+		'      "@grpc/grpc-js":',
+		'        specifier: 1.14.5',
+		'        version: 1.14.5',
+		'packages:',
+		'  "@grpc/grpc-js@1.14.5":',
+		'    resolution: {integrity: sha512-grpc}',
+		'  "@grpc/proto-loader@0.8.0":',
+		'    resolution: {integrity: sha512-loader}',
+		'  "@js-sdsl/ordered-map@4.4.2":',
+		'    resolution: {integrity: sha512-map}',
+		'  copilot-only@1.0.0:',
+		'    resolution: {integrity: sha512-copilot}',
+		'  keep-root@1.0.0:',
+		'    resolution: {integrity: sha512-keep}',
+		'snapshots:',
+		'  "@grpc/grpc-js@1.14.5":',
+		'    dependencies:',
+		'      "@grpc/proto-loader": 0.8.0',
+		'      "@js-sdsl/ordered-map": 4.4.2',
+		'  "@grpc/proto-loader@0.8.0": {}',
+		'  "@js-sdsl/ordered-map@4.4.2": {}',
+		'  copilot-only@1.0.0: {}',
+		'  keep-root@1.0.0: {}',
+		''
+	].join('\n');
+
+	it('promotes an upstream package into root before pnpm-prune-importer and preserves its transitive closure', () => {
+		const pkgOverlay = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-010',
+				target: 'package.json',
+				operations: [{ op: 'set', path: ['dependencies', '@grpc/grpc-js'], value: '1.14.5', expectUpstream: { $absent: true } }]
+			},
+			'delta/overlays/package.json.overlay.json'
+		);
+		const wsOverlay = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-018',
+				target: 'pnpm-workspace.yaml',
+				format: 'yaml',
+				operations: [{ op: 'remove-from-array', path: ['packages'], value: 'extensions/copilot' }]
+			},
+			'delta/overlays/pnpm-workspace.yaml.overlay.json'
+		);
+		const lockOverlay = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-011',
+				target: 'pnpm-lock.yaml',
+				format: 'yaml',
+				operations: [
+					{
+						op: 'pnpm-add',
+						path: ['importers', '.', 'dependencies', '@grpc/grpc-js'],
+						value: { specifier: '1.14.5', version: '1.14.5' },
+						expectUpstream: { $absent: true }
+					},
+					{
+						op: 'pnpm-prune-importer',
+						path: ['importers', 'extensions/copilot'],
+						expectUpstream: { $present: true }
+					}
+				]
+			},
+			'delta/overlays/pnpm-lock.yaml.overlay.json'
+		);
+
+		expect(restrictedTargetViolations(vscodeType, pkgOverlay)).toEqual([]);
+		expect(restrictedTargetViolations(vscodeType, lockOverlay)).toEqual([]);
+		expect(() => validateNpmDependencyPairs([pkgOverlay, wsOverlay, lockOverlay])).not.toThrow();
+
+		// Unpaired additions are refused in both directions.
+		expect(() => validateNpmDependencyPairs([pkgOverlay])).toThrow('no matching pnpm-add');
+		expect(() => validateNpmDependencyPairs([wsOverlay, lockOverlay])).toThrow('no matching dependency addition');
+
+		const rendered = renderOverlayTarget([lockOverlay], '/unused', 'a'.repeat(40), context, Buffer.from(promoLockYaml, 'utf8'));
+		expect(rendered.text).toContain("'@grpc/grpc-js':");
+		expect(rendered.text).toContain("'@grpc/grpc-js@1.14.5':");
+		expect(rendered.text).toContain("'@grpc/proto-loader@0.8.0':");
+		expect(rendered.text).toContain("'@js-sdsl/ordered-map@4.4.2':");
+		expect(rendered.text).not.toContain('copilot-only');
+		expect(rendered.text).not.toContain('extensions/copilot');
+	});
+
+	it('supports explicit transitive packages/snapshots and refuses incomplete or orphan closures', () => {
+		const pkgOverlay = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-010',
+				target: 'package.json',
+				operations: [{ op: 'set', path: ['dependencies', 'brand-new'], value: '2.0.0', expectUpstream: { $absent: true } }]
+			},
+			'delta/overlays/package.json.overlay.json'
+		);
+		const lockOverlay = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-011',
+				target: 'pnpm-lock.yaml',
+				format: 'yaml',
+				operations: [
+					{
+						op: 'pnpm-add',
+						path: ['importers', '.', 'dependencies', 'brand-new'],
+						value: {
+							specifier: '2.0.0',
+							version: '2.0.0',
+							packages: {
+								'brand-new@2.0.0': { resolution: { integrity: 'sha512-brandnew' } },
+								'brand-sub@1.0.0': { resolution: { integrity: 'sha512-brandsub' } }
+							},
+							snapshots: {
+								'brand-new@2.0.0': { dependencies: { 'brand-sub': '1.0.0' } },
+								'brand-sub@1.0.0': {}
+							}
+						},
+						expectUpstream: { $absent: true }
+					}
+				]
+			},
+			'delta/overlays/pnpm-lock.yaml.overlay.json'
+		);
+
+		expect(restrictedTargetViolations(vscodeType, pkgOverlay)).toEqual([]);
+		expect(restrictedTargetViolations(vscodeType, lockOverlay)).toEqual([]);
+		expect(() => validateNpmDependencyPairs([pkgOverlay, lockOverlay])).not.toThrow();
+
+		const rendered = renderOverlayTarget([lockOverlay], '/unused', 'a'.repeat(40), context, Buffer.from(promoLockYaml, 'utf8'));
+		expect(rendered.text).toContain('brand-new@2.0.0');
+		expect(rendered.text).toContain('brand-sub@1.0.0');
+
+		// Missing transitive snapshot fails closed.
+		const incomplete = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-011',
+				target: 'pnpm-lock.yaml',
+				format: 'yaml',
+				operations: [
+					{
+						op: 'pnpm-add',
+						path: ['importers', '.', 'dependencies', 'brand-new'],
+						value: {
+							specifier: '2.0.0',
+							version: '2.0.0',
+							packages: { 'brand-new@2.0.0': { resolution: { integrity: 'sha512-brandnew' } } },
+							snapshots: { 'brand-new@2.0.0': { dependencies: { 'missing-dep': '1.0.0' } } }
+						},
+						expectUpstream: { $absent: true }
+					}
+				]
+			},
+			'delta/overlays/pnpm-lock.yaml.overlay.json'
+		);
+		expect(() => renderOverlayTarget([incomplete], '/unused', 'a'.repeat(40), context, Buffer.from(promoLockYaml, 'utf8'))).toThrow(
+			'missing transitive snapshot for missing-dep@1.0.0'
+		);
+
+		// Unused orphan package entry fails closed.
+		const orphan = parseOverlay(
+			{
+				...metadata,
+				id: 'CK-build-011',
+				target: 'pnpm-lock.yaml',
+				format: 'yaml',
+				operations: [
+					{
+						op: 'pnpm-add',
+						path: ['importers', '.', 'dependencies', 'brand-new'],
+						value: {
+							specifier: '2.0.0',
+							version: '2.0.0',
+							packages: {
+								'brand-new@2.0.0': { resolution: { integrity: 'sha512-brandnew' } },
+								'orphan-pkg@9.9.9': { resolution: { integrity: 'sha512-orphan' } }
+							},
+							snapshots: { 'brand-new@2.0.0': {} }
+						},
+						expectUpstream: { $absent: true }
+					}
+				]
+			},
+			'delta/overlays/pnpm-lock.yaml.overlay.json'
+		);
+		expect(() => renderOverlayTarget([orphan], '/unused', 'a'.repeat(40), context, Buffer.from(promoLockYaml, 'utf8'))).toThrow(
+			'unused package entry orphan-pkg@9.9.9'
+		);
+	});
+});

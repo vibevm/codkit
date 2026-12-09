@@ -23,8 +23,8 @@ import { runGit } from '../gitx.js';
 import { ckError } from '../messages.js';
 import { repoRelativePathProblem, resolveContainedPath } from '../pathSafety.js';
 import { pruneNpmDependency } from './npmPrune.js';
-import { hasPairedPnpmPrune, hasPairedPnpmUpdate, validatePnpmDependencyPairs } from './pnpmPairs.js';
-import { isPnpmExpectation, isPnpmUpdateValue, parseYamlOverlayDocument, prunePnpmDependency, prunePnpmImporter, serializeYamlOverlayDocument, updatePnpmDependency } from './pnpmPrune.js';
+import { hasPairedPnpmAdd, hasPairedPnpmPrune, hasPairedPnpmUpdate, validatePnpmDependencyPairs } from './pnpmPairs.js';
+import { addPnpmDependency, hasPnpmAddPinSnapshot, isPnpmAddValue, isPnpmExpectation, isPnpmUpdateValue, parseYamlOverlayDocument, pnpmAddVersionMatches, prunePnpmDependency, prunePnpmImporter, serializeYamlOverlayDocument, updatePnpmDependency } from './pnpmPrune.js';
 export const OVERLAY_SCHEMA_VERSION = 2;
 /** Overlays live here, one file per target, relative to the patchset root. */
 export const OVERLAYS_DIR = 'delta/overlays';
@@ -81,7 +81,7 @@ export function allowedOverlayKeys(type, target) {
 export const OVERLAY_VARS = ['pin.tag', 'pin.sha', 'pin.date', 'patchset.commit', 'build.date'];
 const jsonSchema = z.lazy(() => z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonSchema), z.record(z.string(), jsonSchema)]));
 const operationSchema = z.object({
-    op: z.enum(['set', 'remove', 'npm-prune', 'pnpm-prune', 'pnpm-prune-importer', 'pnpm-update', 'append', 'remove-from-array']),
+    op: z.enum(['set', 'remove', 'npm-prune', 'pnpm-add', 'pnpm-prune', 'pnpm-prune-importer', 'pnpm-update', 'append', 'remove-from-array']),
     path: z.array(z.string()).min(1),
     value: jsonSchema.optional(),
     expectUpstream: jsonSchema.optional()
@@ -120,7 +120,7 @@ const FIELD_EXPECTATION = {
     pin: 'must be "<tag>@<sha>" of the pin the overlay was written against',
     contractTests: 'must be a non-empty list of contract test names (a guard test is mandatory for this layer)',
     operations: 'must be a list of operations',
-    op: 'must be "set", "remove", "npm-prune", "pnpm-prune", "pnpm-prune-importer", "pnpm-update", "append" or "remove-from-array"',
+    op: 'must be "set", "remove", "npm-prune", "pnpm-add", "pnpm-prune", "pnpm-prune-importer", "pnpm-update", "append" or "remove-from-array"',
     path: 'must be a non-empty list of object keys (array indices are not supported)',
     value: 'must be a JSON value or {"$var": "<name>"}',
     expectUpstream: 'must be a JSON value or {"$absent": true}',
@@ -144,7 +144,8 @@ export function loadOverlays(patchesDir, type) {
             target.pnpmLockfile === true ||
             target.pnpmWorkspace === true ||
             (target.allowedRemovals?.length ?? 0) > 0 ||
-            (target.allowedDependencyUpdates?.length ?? 0) > 0)
+            (target.allowedDependencyUpdates?.length ?? 0) > 0 ||
+            (target.allowedDependencyAdditions?.length ?? 0) > 0)
             .map((target) => target.path));
         validateNpmDependencyPairs(overlays.filter((overlay) => dependencyTargets.has(overlay.target)));
     }
@@ -207,6 +208,11 @@ function validateNpmDependencyUpdates(overlays) {
                 name === undefined ||
                 !sections.includes(section))
                 continue;
+            if (isAbsentExpectation(operation.expectUpstream)) {
+                if (hasPairedPnpmAdd(overlays, manifest.target, operation))
+                    continue;
+                throw ckError('OVERLAY-SCHEMA', `${manifest.target}:${renderPath(operation.path)} has no matching pnpm-add in pnpm-lock.yaml`, 'add a pnpm-lock.yaml overlay pnpm-add operation with the same importer, section, name, version and expectUpstream: {"$absent": true}', manifest.artifactPath);
+            }
             if (hasPairedPnpmUpdate(overlays, manifest.target, operation))
                 continue;
             const rootPath = ['packages', '', section, name];
@@ -381,6 +387,9 @@ export function applyOperations(base, operations, context) {
         }
         else if (operation.op === 'remove') {
             removeAtPath(result, operation.path);
+        }
+        else if (operation.op === 'pnpm-add') {
+            addPnpmDependency(result, operation.path, operation.value);
         }
         else if (operation.op === 'pnpm-prune') {
             prunePnpmDependency(result, operation.path);
@@ -731,6 +740,21 @@ export function checkOverlay(overlay, options) {
                 continue;
             }
         }
+        if (operation.op === 'pnpm-add' && !hasPnpmAddPinSnapshot(base, operation.path, operation.value)) {
+            const pkgName = operation.path[3] ?? '';
+            const version = isPnpmAddValue(operation.value) ? operation.value.version : '';
+            drift.push({
+                overlayId: overlay.id,
+                artifactPath: overlay.artifactPath,
+                target: overlay.target,
+                operationIndex: index,
+                path: ['snapshots', `${pkgName}@${version}`],
+                expected: { $present: true },
+                expectedAbsent: false,
+                actual: undefined
+            });
+            continue;
+        }
         if (operation.expectUpstream === undefined) {
             continue;
         }
@@ -809,79 +833,93 @@ export function restrictedTargetViolations(type, overlay) {
                 operation.value !== '' &&
                 operation.value !== '.' &&
                 operation.expectUpstream === undefined
-            : operation.op === 'pnpm-prune'
+            : operation.op === 'pnpm-add'
                 ? target?.pnpmLockfile === true &&
                     operation.path.length === 4 &&
                     operation.path[0] === 'importers' &&
                     operation.path[1] !== '' &&
-                    (target.allowedRemovals ?? []).includes(operation.path[2] ?? '') &&
+                    (target.allowedDependencyAdditions ?? []).includes(operation.path[2] ?? '') &&
                     operation.path[3] !== '' &&
-                    operation.value === undefined &&
-                    isPnpmExpectation(operation.expectUpstream)
-                : operation.op === 'pnpm-prune-importer'
+                    isPnpmAddValue(operation.value) &&
+                    pnpmAddVersionMatches(operation.value.specifier, operation.value.version) &&
+                    isAbsentExpectation(operation.expectUpstream)
+                : operation.op === 'pnpm-prune'
                     ? target?.pnpmLockfile === true &&
-                        operation.path.length === 2 &&
+                        operation.path.length === 4 &&
                         operation.path[0] === 'importers' &&
                         operation.path[1] !== '' &&
-                        operation.path[1] !== '.' &&
+                        (target.allowedRemovals ?? []).includes(operation.path[2] ?? '') &&
+                        operation.path[3] !== '' &&
                         operation.value === undefined &&
-                        (operation.expectUpstream === undefined || isPresentExpectation(operation.expectUpstream))
-                    : operation.op === 'pnpm-update'
+                        isPnpmExpectation(operation.expectUpstream)
+                    : operation.op === 'pnpm-prune-importer'
                         ? target?.pnpmLockfile === true &&
-                            operation.path.length === 4 &&
+                            operation.path.length === 2 &&
                             operation.path[0] === 'importers' &&
                             operation.path[1] !== '' &&
-                            (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
-                            operation.path[3] !== '' &&
-                            isPnpmUpdateValue(operation.value) &&
-                            isPnpmExpectation(operation.expectUpstream)
-                        : target?.pnpmLockfile === true
-                            ? false
-                            : operation.op === 'append' || operation.op === 'remove-from-array'
-                                ? allowedKeys === null
-                                : operation.op === 'npm-prune'
-                                    ? target?.npmLockfile === true &&
-                                        operation.path.length === 4 &&
-                                        operation.path[0] === 'packages' &&
-                                        operation.path[1] === '' &&
-                                        (target.allowedRemovals ?? []).includes(operation.path[2] ?? '') &&
-                                        operation.path[3] !== '' &&
-                                        operation.value === undefined &&
-                                        operation.expectUpstream !== undefined
-                                    : operation.op === 'remove'
-                                        ? allowedKeys === null ||
-                                            (target !== null &&
-                                                (target?.allowedRemovals ?? []).includes(top) &&
-                                                operation.path.length === 2 &&
-                                                operation.path[1] !== '' &&
-                                                operation.expectUpstream !== undefined)
-                                        : target?.npmLockfile === true
-                                            ? operation.expectUpstream !== undefined &&
-                                                ((operation.path.length === 4 &&
-                                                    operation.path[0] === 'packages' &&
-                                                    operation.path[1] === '' &&
-                                                    (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
-                                                    operation.path[3] !== '' &&
-                                                    typeof operation.value === 'string' &&
-                                                    typeof operation.expectUpstream === 'string') ||
-                                                    (operation.path.length === 2 &&
+                            operation.path[1] !== '.' &&
+                            operation.value === undefined &&
+                            (operation.expectUpstream === undefined || isPresentExpectation(operation.expectUpstream))
+                        : operation.op === 'pnpm-update'
+                            ? target?.pnpmLockfile === true &&
+                                operation.path.length === 4 &&
+                                operation.path[0] === 'importers' &&
+                                operation.path[1] !== '' &&
+                                (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
+                                operation.path[3] !== '' &&
+                                isPnpmUpdateValue(operation.value) &&
+                                isPnpmExpectation(operation.expectUpstream)
+                            : target?.pnpmLockfile === true
+                                ? false
+                                : operation.op === 'append' || operation.op === 'remove-from-array'
+                                    ? allowedKeys === null
+                                    : operation.op === 'npm-prune'
+                                        ? target?.npmLockfile === true &&
+                                            operation.path.length === 4 &&
+                                            operation.path[0] === 'packages' &&
+                                            operation.path[1] === '' &&
+                                            (target.allowedRemovals ?? []).includes(operation.path[2] ?? '') &&
+                                            operation.path[3] !== '' &&
+                                            operation.value === undefined &&
+                                            operation.expectUpstream !== undefined
+                                        : operation.op === 'remove'
+                                            ? allowedKeys === null ||
+                                                (target !== null &&
+                                                    (target?.allowedRemovals ?? []).includes(top) &&
+                                                    operation.path.length === 2 &&
+                                                    operation.path[1] !== '' &&
+                                                    operation.expectUpstream !== undefined)
+                                            : target?.npmLockfile === true
+                                                ? operation.expectUpstream !== undefined &&
+                                                    ((operation.path.length === 4 &&
                                                         operation.path[0] === 'packages' &&
-                                                        operation.path[1]?.startsWith('node_modules/') &&
-                                                        isJsonObject(operation.value) &&
-                                                        isJsonObject(operation.expectUpstream)))
-                                            : allowedKeys === null ||
-                                                (operation.path.length === 2 &&
-                                                    (allowedKeys.includes(top) ||
-                                                        ((target?.allowedDependencyUpdates ?? []).includes(top) &&
-                                                            typeof operation.value === 'string' &&
-                                                            typeof operation.expectUpstream === 'string'))) ||
-                                                // A guarded replacement of a top-level scalar the type names: the
-                                                // licence identifier of a manifest (PROP-016 ##TYPE-AREA-LICENSING).
-                                                (operation.op === 'set' &&
-                                                    operation.path.length === 1 &&
-                                                    (target?.allowedScalarKeys ?? []).includes(top) &&
-                                                    typeof operation.value === 'string' &&
-                                                    operation.expectUpstream !== undefined);
+                                                        operation.path[1] === '' &&
+                                                        (target.allowedDependencyUpdates ?? []).includes(operation.path[2] ?? '') &&
+                                                        operation.path[3] !== '' &&
+                                                        typeof operation.value === 'string' &&
+                                                        typeof operation.expectUpstream === 'string') ||
+                                                        (operation.path.length === 2 &&
+                                                            operation.path[0] === 'packages' &&
+                                                            operation.path[1]?.startsWith('node_modules/') &&
+                                                            isJsonObject(operation.value) &&
+                                                            isJsonObject(operation.expectUpstream)))
+                                                : allowedKeys === null ||
+                                                    (operation.path.length === 2 &&
+                                                        (allowedKeys.includes(top) ||
+                                                            ((target?.allowedDependencyUpdates ?? []).includes(top) &&
+                                                                typeof operation.value === 'string' &&
+                                                                typeof operation.expectUpstream === 'string') ||
+                                                            ((target?.allowedDependencyAdditions ?? []).includes(top) &&
+                                                                typeof operation.value === 'string' &&
+                                                                operation.value.length > 0 &&
+                                                                isAbsentExpectation(operation.expectUpstream)))) ||
+                                                    // A guarded replacement of a top-level scalar the type names: the
+                                                    // licence identifier of a manifest (PROP-016 ##TYPE-AREA-LICENSING).
+                                                    (operation.op === 'set' &&
+                                                        operation.path.length === 1 &&
+                                                        (target?.allowedScalarKeys ?? []).includes(top) &&
+                                                        typeof operation.value === 'string' &&
+                                                        operation.expectUpstream !== undefined);
         if (allowed) {
             continue;
         }
@@ -889,7 +927,7 @@ export function restrictedTargetViolations(type, overlay) {
             (target?.pnpmWorkspace === true
                 ? 'only guarded remove-from-array operations on packages are allowed for this target'
                 : target?.pnpmLockfile === true
-                    ? 'only paired pnpm-prune, pnpm-prune-importer or guarded pnpm-update operations are allowed for this target'
+                    ? 'only paired pnpm-add, pnpm-prune, pnpm-prune-importer or guarded pnpm-update operations are allowed for this target'
                     : target?.npmLockfile === true
                         ? 'only paired npm-prune or guarded direct-version updates are allowed for this target'
                         : (target?.allowedRemovals?.length ?? 0) > 0
@@ -1128,7 +1166,11 @@ function assertSetHasValue(operations, artifactPath) {
     for (let index = 0; index < operations.length; index += 1) {
         const operation = operations[index];
         if (operation !== undefined &&
-            (operation.op === 'set' || operation.op === 'append' || operation.op === 'remove-from-array' || operation.op === 'pnpm-update') &&
+            (operation.op === 'set' ||
+                operation.op === 'append' ||
+                operation.op === 'remove-from-array' ||
+                operation.op === 'pnpm-add' ||
+                operation.op === 'pnpm-update') &&
             operation.value === undefined) {
             throw overlayError(`operations[${index}].value`, `is required for op "${operation.op}"`, undefined, artifactPath);
         }

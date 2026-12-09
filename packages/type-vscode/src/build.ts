@@ -793,10 +793,20 @@ export function packagingCommandsOf(config: VscodeTypeConfig): readonly BuildCom
  */
 export function packagingTargetsOf(config: VscodeTypeConfig): readonly PackageTarget[] {
 	const scoped = (config.packaging?.outputs ?? []).filter((output) => typeof output !== 'string');
-	if (scoped.length === 0) return PACKAGE_TARGETS;
+	const extraRunEnv = config.containerRunEnvironment ?? [];
+	if (scoped.length === 0 && extraRunEnv.length === 0) return PACKAGE_TARGETS;
 	return PACKAGE_TARGETS.map((target) => {
-		const extra = scoped.filter((output) => output.platforms.includes(target.platform)).map((output) => output.path);
-		return extra.length === 0 ? target : { ...target, outputs: [...(target.outputs ?? []), ...extra] };
+		const extraOutputs = scoped.filter((output) => output.platforms.includes(target.platform)).map((output) => output.path);
+		const container =
+			target.container !== undefined && extraRunEnv.length > 0
+				? { ...target.container, runEnvironment: [...new Set([...target.container.runEnvironment, ...extraRunEnv])] }
+				: target.container;
+		if (extraOutputs.length === 0 && container === target.container) return target;
+		return {
+			...target,
+			...(extraOutputs.length === 0 ? {} : { outputs: [...(target.outputs ?? []), ...extraOutputs] }),
+			...(container === undefined ? {} : { container })
+		};
 	});
 }
 

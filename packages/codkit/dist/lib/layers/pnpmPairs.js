@@ -2,7 +2,8 @@
 // Cross-file pairing and validation between package manifests, pnpm-workspace.yaml,
 // and pnpm-lock.yaml overlays.
 import { ckError } from '../messages.js';
-import { isPnpmExpectation, isPnpmUpdateValue } from './pnpmPrune.js';
+import { isAbsentExpectation } from './overlay.js';
+import { isPnpmAddValue, isPnpmExpectation, isPnpmUpdateValue, pnpmAddVersionMatches } from './pnpmPrune.js';
 export function isPnpmLockTarget(target) {
     return target === 'pnpm-lock.yaml' || target.endsWith('/pnpm-lock.yaml');
 }
@@ -115,6 +116,35 @@ export function validatePnpmDependencyPairs(overlays) {
                 }
                 continue;
             }
+            if (operation.op === 'pnpm-add') {
+                const [, importer, section, name] = operation.path;
+                if (operation.path.length !== 4 ||
+                    operation.path[0] !== 'importers' ||
+                    importer === undefined ||
+                    importer === '' ||
+                    section === undefined ||
+                    name === undefined ||
+                    name === '') {
+                    throw ckError('OVERLAY-SCHEMA', `${lock.target}:${renderPath(operation.path)} must target ["importers", "<importer>", "<section>", "<name>"]`, 'use a valid pnpm importer dependency path', lock.artifactPath);
+                }
+                if (!isAbsentExpectation(operation.expectUpstream)) {
+                    throw ckError('OVERLAY-SCHEMA', `${lock.target}:${renderPath(operation.path)} requires expectUpstream: {"$absent": true}`, 'record expectUpstream: {"$absent": true} for a guarded pnpm-add operation', lock.artifactPath);
+                }
+                if (!isPnpmAddValue(operation.value) || !pnpmAddVersionMatches(operation.value.specifier, operation.value.version)) {
+                    throw ckError('OVERLAY-SCHEMA', `${lock.target}:${renderPath(operation.path)} needs a valid pnpm-add value {specifier, version, packages?, snapshots?}`, 'provide exact specifier, matching version, and optional transitive packages/snapshots with resolution.integrity', lock.artifactPath);
+                }
+                const addValue = operation.value;
+                const manifestTarget = manifestTargetForPnpmImporter(lock.target, importer);
+                const paired = overlays.some((manifest) => manifest.target === manifestTarget &&
+                    manifest.operations.some((other) => other.op === 'set' &&
+                        pathsEqual(other.path, [section, name]) &&
+                        other.value === addValue.specifier &&
+                        isAbsentExpectation(other.expectUpstream)));
+                if (!paired) {
+                    throw ckError('OVERLAY-SCHEMA', `${lock.target}:${renderPath(operation.path)} has no matching dependency addition in ${manifestTarget}`, 'add a manifest overlay set operation with the same section, name, exact version and expectUpstream: {"$absent": true}', lock.artifactPath);
+                }
+                continue;
+            }
             if (operation.op !== 'pnpm-prune' && operation.op !== 'pnpm-update')
                 continue;
             const [, importer, section, name] = operation.path;
@@ -183,4 +213,21 @@ export function hasPairedPnpmUpdate(overlays, manifestTarget, operation) {
         isPnpmUpdateValue(other.value) &&
         other.value.specifier === operation.value &&
         other.value.version === operation.value);
+}
+/** Check whether a manifest `set` dependency addition (`$absent`) is paired with a matching `pnpm-add` operation. */
+export function hasPairedPnpmAdd(overlays, manifestTarget, operation) {
+    if (!isAbsentExpectation(operation.expectUpstream))
+        return false;
+    const pnpmLockTargets = [...new Set(overlays.map((entry) => entry.target).filter(isPnpmLockTarget))];
+    const resolved = resolvePnpmLockForManifest(manifestTarget, pnpmLockTargets);
+    if (resolved === null)
+        return false;
+    const [section, name] = operation.path;
+    if (section === undefined || name === undefined || typeof operation.value !== 'string' || operation.value.length === 0) {
+        return false;
+    }
+    return hasPnpmOperation(overlays, resolved.lockTarget, 'pnpm-add', ['importers', resolved.importer, section, name], (other) => isAbsentExpectation(other.expectUpstream) &&
+        isPnpmAddValue(other.value) &&
+        other.value.specifier === operation.value &&
+        pnpmAddVersionMatches(operation.value, other.value.version));
 }

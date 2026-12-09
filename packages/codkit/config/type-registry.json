@@ -49,11 +49,11 @@
         },
         {
           "path": "dist/build.js",
-          "sha256": "7448979f64ab50aa170ae68673080d5681a1e7c70d1be9aa4aa6629f3bdf7017"
+          "sha256": "542a44215fee38fa31ad87a52eb7114acf649530868bf59c8bf66259d10236cb"
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "b08910b2292e5c043e28f4324e03f83e6c7ccb1acd503c3aea0a41ca4ba645ed"
+          "sha256": "5c909802e469b57f329fd11a372651203a76bfacba7f238f1ac656bd52b96b81"
         },
         {
           "path": "dist/conventions.js",
@@ -101,7 +101,7 @@
         },
         {
           "path": "dist/layers.js",
-          "sha256": "8fcc6e353cbfaa94346712c7fdc3bb072ecb6af69eb570ce4588203a139e9cce"
+          "sha256": "a8cbe10c94aa1b38751285063c99195babe941fff10e63b4263d156cf72fe73c"
         },
         {
           "path": "dist/layout.js",
@@ -141,11 +141,11 @@
         },
         {
           "path": "src/build.ts",
-          "sha256": "d23b37262af2191bf2d2ef921fa04792fb1e3a54e19b6253d9f3dc6c0d67a612"
+          "sha256": "f1617530b4fbd5ce19c0f8528375dc584e20cae9febc40d8950167de0b2fcea5"
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "485e28e0107c58bc63add8501e2e5452051b9ef176e150cc38484af358dec800"
+          "sha256": "adcbc0a71adfa83fcf0ba591f87ca520d0f845b277ab828327592b71e3a9b18d"
         },
         {
           "path": "src/conventions.ts",
@@ -193,7 +193,7 @@
         },
         {
           "path": "src/layers.ts",
-          "sha256": "9d4c066b94ac2a48664c5e23878de51777d05ede3b1738727b2fcd0c80cb94b5"
+          "sha256": "98f129deb059c597b74331cc043153b71ccb4811444fa48841b9882058833e30"
         },
         {
           "path": "src/layout.ts",

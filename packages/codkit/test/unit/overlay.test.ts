@@ -90,7 +90,7 @@ describe('overlay schema', () => {
 		const failure = codeOf(() => parseOverlay(withOperations([{ op: 'insert', path: ['displayName'], value: 'x' }]), ARTIFACT));
 		expect(failure.code).toBe('OVERLAY-SCHEMA');
 		expect(failure.message).toBe(
-			'operations[0].op must be "set", "remove", "npm-prune", "pnpm-prune", "pnpm-prune-importer", "pnpm-update", "append" or "remove-from-array", got "insert"'
+			'operations[0].op must be "set", "remove", "npm-prune", "pnpm-add", "pnpm-prune", "pnpm-prune-importer", "pnpm-update", "append" or "remove-from-array", got "insert"'
 		);
 		expect(failure.file).toBe(ARTIFACT);
 	});

@@ -55,7 +55,8 @@ export const overlayTargets = [
         // the manifest, replaced under guard by `gen licensing` (modules/vscode/PROP-010).
         allowedScalarKeys: ['license'],
         allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
-        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies']
+        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyAdditions: ['dependencies', 'devDependencies', 'optionalDependencies']
     },
     {
         path: 'package-lock.json',
@@ -73,6 +74,7 @@ export const overlayTargets = [
         allowedKeys: [],
         allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
         allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyAdditions: ['dependencies', 'devDependencies', 'optionalDependencies'],
         pnpmLockfile: true
     },
     {
@@ -88,7 +90,8 @@ export const overlayTargets = [
         stampedKeys: [],
         allowedKeys: [],
         allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
-        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies']
+        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyAdditions: ['dependencies', 'devDependencies', 'optionalDependencies']
     },
     {
         path: 'remote/package-lock.json',
@@ -106,6 +109,7 @@ export const overlayTargets = [
         allowedKeys: [],
         allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
         allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyAdditions: ['dependencies', 'devDependencies', 'optionalDependencies'],
         pnpmLockfile: true
     },
     {
@@ -114,7 +118,8 @@ export const overlayTargets = [
         stampedKeys: [],
         allowedKeys: [],
         allowedRemovals: ['dependencies', 'devDependencies', 'optionalDependencies'],
-        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies']
+        allowedDependencyUpdates: ['dependencies', 'devDependencies', 'optionalDependencies'],
+        allowedDependencyAdditions: ['dependencies', 'devDependencies', 'optionalDependencies']
     },
     {
         path: 'src/tsconfig.json',

@@ -66,6 +66,33 @@ const outputPattern = z.string().superRefine((value, context) => {
     if (problem !== null)
         context.addIssue({ code: 'custom', message: problem });
 });
+const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const RESERVED_CONTAINER_ENV_VARS = new Set([
+    'PATH',
+    'HOME',
+    'USER',
+    'SHELL',
+    'TMPDIR',
+    'LD_PRELOAD',
+    'LD_LIBRARY_PATH',
+    'NODE_OPTIONS',
+    'DOCKER_HOST',
+    'CODKIT_OFFLINE',
+    'VSCODE_QUALITY',
+    'BUILD_SOURCEVERSION',
+    'VSCODE_ARCH'
+]);
+const containerRunEnvironmentSchema = z
+    .array(z
+    .string()
+    .regex(ENV_VAR_NAME, { message: 'must be a valid environment variable name (letters, digits, underscore)' })
+    .refine((name) => !RESERVED_CONTAINER_ENV_VARS.has(name), {
+    message: 'is a reserved container or build stamp variable and cannot be overridden via containerRunEnvironment'
+}))
+    .min(1)
+    .refine((values) => new Set(values).size === values.length, {
+    message: 'containerRunEnvironment variable names must be unique'
+});
 const packagingSchema = z.strictObject({
     commands: z.array(packagingCommandSchema).min(1),
     outputs: z.array(z.union([outputPattern, z.strictObject({ path: outputPattern, platforms: platformsSchema })])).optional()
@@ -90,7 +117,8 @@ export const configSchema = z
         message: 'package target ids must be unique'
     })
         .optional(),
-    packaging: packagingSchema.optional()
+    packaging: packagingSchema.optional(),
+    containerRunEnvironment: containerRunEnvironmentSchema.optional()
 })
     .strict();
 /** What the type answers for a section that never passed the schema. */

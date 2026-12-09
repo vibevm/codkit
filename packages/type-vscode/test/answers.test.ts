@@ -22,6 +22,7 @@ import {
 	WATCH_PROFILE_PATH,
 	windowsSdkEnvironment
 } from '../src/build.ts';
+import { configSchema } from '../src/configSchema.ts';
 import { conventions } from '../src/conventions.ts';
 import { identity } from '../src/identity.ts';
 import { layers, PRODUCT_JSON_TARGET, PRODUCT_OVERRIDES_FILE } from '../src/layers.ts';
@@ -55,6 +56,9 @@ describe('the layers this family shapes', () => {
 		const treeManifest = layers.overlayTargets.find((target) => target.path === 'package.json');
 		expect(treeManifest?.allowedKeys).toEqual(['scripts']);
 		expect(treeManifest?.allowedScalarKeys).toEqual(['license']);
+		expect(treeManifest?.allowedDependencyAdditions).toEqual(['dependencies', 'devDependencies', 'optionalDependencies']);
+		const pnpmLock = layers.overlayTargets.find((target) => target.path === 'pnpm-lock.yaml');
+		expect(pnpmLock?.allowedDependencyAdditions).toEqual(['dependencies', 'devDependencies', 'optionalDependencies']);
 	});
 
 	it('proves a service override by the registration call of this family', () => {
@@ -219,6 +223,38 @@ describe('build and test', () => {
 			packaging: { commands: [{ command: 'make', args: [] }], outputs: ['.build/kit/'] }
 		});
 		expect(plain.packageTargets).toBe(build.packageTargets);
+	});
+
+	it('merges declared containerRunEnvironment into containerized targets and validates names', () => {
+		const valid = configSchema.safeParse({
+			ownRoot: 'src/vs/patchset',
+			containerRunEnvironment: ['PRODUCT_DISTRO_ENDPOINT', 'PRODUCT_PROTECTED_LAYOUT']
+		});
+		expect(valid.success).toBe(true);
+		const configured = makeBuild({
+			ownRoot: 'src/vs/patchset',
+			containerRunEnvironment: ['PRODUCT_DISTRO_ENDPOINT', 'PRODUCT_PROTECTED_LAYOUT']
+		});
+		const containerized = (configured.packageTargets ?? []).filter((target) => target.container !== undefined);
+		expect(containerized.length).toBeGreaterThan(0);
+		for (const target of containerized) {
+			expect(target.container?.runEnvironment).toContain('PRODUCT_DISTRO_ENDPOINT');
+			expect(target.container?.runEnvironment).toContain('PRODUCT_PROTECTED_LAYOUT');
+			expect(target.container?.runEnvironment).toContain('HTTP_PROXY');
+		}
+		const nonContainerized = (configured.packageTargets ?? []).filter((target) => target.container === undefined);
+		expect(nonContainerized.length).toBeGreaterThan(0);
+		for (const target of nonContainerized) {
+			expect(target.container).toBeUndefined();
+		}
+
+		// Reserved, malformed, and duplicate names are refused by the schema.
+		expect(configSchema.safeParse({ ownRoot: 'src/vs/patchset', containerRunEnvironment: ['PATH'] }).success).toBe(false);
+		expect(configSchema.safeParse({ ownRoot: 'src/vs/patchset', containerRunEnvironment: ['LD_PRELOAD'] }).success).toBe(false);
+		expect(configSchema.safeParse({ ownRoot: 'src/vs/patchset', containerRunEnvironment: ['CODKIT_OFFLINE'] }).success).toBe(false);
+		expect(configSchema.safeParse({ ownRoot: 'src/vs/patchset', containerRunEnvironment: ['VSCODE_QUALITY'] }).success).toBe(false);
+		expect(configSchema.safeParse({ ownRoot: 'src/vs/patchset', containerRunEnvironment: ['bad-name'] }).success).toBe(false);
+		expect(configSchema.safeParse({ ownRoot: 'src/vs/patchset', containerRunEnvironment: ['FOO', 'FOO'] }).success).toBe(false);
 	});
 
 	it('discovers the newest Windows SDK signing tool before a Windows package spawn', () => {
