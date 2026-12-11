@@ -4,7 +4,7 @@
 // repository whose own configuration tries to mislead it.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runGit } from '../../src/lib/gitx.ts';
@@ -208,6 +208,7 @@ describe('the embedding of a tree', () => {
 			'bin/tool.bin': pointer('a tool\n'),
 			'README.md': '# fixture\n'
 		});
+		chmodSync(join(repo.dir, 'bin/tool.bin'), 0o755);
 		fixtureGit(repo.dir, ['update-index', '--chmod=+x', 'bin/tool.bin']);
 		fixtureCommit(repo.dir, 'fixture: an executable git-lfs path', '2026-01-02T00:00:00Z');
 		const tree = fixtureGit(repo.dir, ['rev-parse', 'HEAD^{tree}']).stdout.trim();
