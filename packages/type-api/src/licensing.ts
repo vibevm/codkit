@@ -92,6 +92,19 @@ export type LicenceGuard = {
 	readonly runnerDirectory?: string;
 };
 
+export type UpstreamPreservingLicensing = {
+	/** Required licence identifier or title carried by the patch-set's own licence file (e.g. "UPL-1.0"). */
+	readonly patchSetLicence: string;
+	/** Contained path of the patch-set's own licence file from the patch-set root (e.g. "LICENSE.md"). */
+	readonly patchSetLicenceFile: string;
+	/** Preserved upstream SPDX licence expression in declared manifest fields (e.g. "MIT"). */
+	readonly preservedExpression: string;
+	/** Exact copyright line added to the fork's upstream licence files and present in the patch-set licence file. */
+	readonly additiveNotice: string;
+	/** Tree-relative paths of upstream licence files that preserve upstream copyright lines and carry `additiveNotice`. */
+	readonly upstreamLicenceFiles: readonly string[];
+};
+
 export type LicensingArea = {
 	readonly headerStyle: LicenceHeaderStyle;
 	/** The directory of the product's licence file, from the tree root; the empty string is the root itself. */
@@ -105,6 +118,12 @@ export type LicensingArea = {
 	readonly renderings: readonly LicenceRendering[];
 	/** What the family's distributable leaves out through its ignore file; none for a family whose build copies by name. */
 	readonly distributableExclusions?: readonly DistributableExclusion[];
+	/**
+	 * Optional upstream-preserving open-source fork licensing policy: the patch-set
+	 * keeps its own permissive licence while the materialized fork tree preserves
+	 * upstream's licence expression and copyright notices plus an additive author line.
+	 */
+	readonly upstreamPreserving?: UpstreamPreservingLicensing;
 	/** The guard for one own root of the patch set. */
 	guard(ownRoot: string): LicenceGuard;
 };
@@ -219,5 +238,22 @@ export function licensingShapeProblems(type: LicensingShapeSubject): readonly st
 	if (guard.suite === '' || guard.test === '') problems.push(`${type.id}: the licence guard names no runner words`);
 	const runner = guard.runnerDirectory === undefined ? null : treePathProblem(guard.runnerDirectory, { rootAllowed: true });
 	if (runner !== null) problems.push(`${type.id}: the licence guard runner directory ${runner}`);
+	if (area.upstreamPreserving !== undefined) {
+		const up = area.upstreamPreserving;
+		if (up.patchSetLicence.trim() === '') problems.push(`${type.id}: upstreamPreserving.patchSetLicence is empty`);
+		const patchFileProblem = treePathProblem(up.patchSetLicenceFile);
+		if (patchFileProblem !== null) problems.push(`${type.id}: upstreamPreserving.patchSetLicenceFile ${patchFileProblem}`);
+		if (up.preservedExpression.trim() === '') problems.push(`${type.id}: upstreamPreserving.preservedExpression is empty`);
+		if (up.additiveNotice.trim() === '' || /[\r\n]/u.test(up.additiveNotice)) {
+			problems.push(`${type.id}: upstreamPreserving.additiveNotice must be one non-empty line`);
+		}
+		const preservingPaths = new Set<string>();
+		for (const filePath of up.upstreamLicenceFiles) {
+			const fileProblem = treePathProblem(filePath);
+			if (fileProblem !== null) problems.push(`${type.id}: upstreamPreserving licence file ${JSON.stringify(filePath)} ${fileProblem}`);
+			if (preservingPaths.has(filePath)) problems.push(`${type.id}: upstreamPreserving licence file ${filePath} is named twice`);
+			preservingPaths.add(filePath);
+		}
+	}
 	return problems;
 }

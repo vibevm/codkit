@@ -125,8 +125,12 @@ function updateRemoved(options) {
         });
         return next;
     });
-    if (changed)
-        options.desired.set(REMOVED_PATH, encodeUtf8(serializeRemoved({ entries })));
+    if (changed) {
+        options.desired.set(REMOVED_PATH, encodeUtf8(serializeRemoved({
+            ...(options.inventory.removedSchemaVersion === undefined ? {} : { schemaVersion: options.inventory.removedSchemaVersion }),
+            entries
+        })));
+    }
 }
 function setJson(options, path, document, changed) {
     const bytes = encodeUtf8(document);

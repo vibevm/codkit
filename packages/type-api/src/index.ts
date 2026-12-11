@@ -47,7 +47,8 @@ export type {
 	LicenceRendering,
 	LicensingArea,
 	LicensingShapeSubject,
-	UpstreamLicenceFile
+	UpstreamLicenceFile,
+	UpstreamPreservingLicensing
 } from './licensing.ts';
 export type { StandardsArea } from './standards.ts';
 export type { ConventionsArea } from './conventions.ts';

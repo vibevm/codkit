@@ -227,12 +227,24 @@ function loadInventory(root, type, recoveryBasis) {
     if (ownSnap !== null)
         snapshots.push(ownSnap);
     const removedSnap = optionalSnapshot(root, REMOVED_PATH, override);
-    const removed = removedSnap === null ? null : parseRemoved(parseJson(removedSnap)).entries;
-    if (removedSnap !== null && removed !== null)
-        assertCanonicalJson(removedSnap, serializeRemoved({ entries: removed }));
+    const parsedRemoved = removedSnap === null ? null : parseRemoved(parseJson(removedSnap));
+    const removed = parsedRemoved === null ? null : parsedRemoved.entries;
+    const removedSchemaVersion = parsedRemoved?.schemaVersion;
+    if (removedSnap !== null && parsedRemoved !== null) {
+        assertCanonicalJson(removedSnap, serializeRemoved({ schemaVersion: parsedRemoved.schemaVersion, entries: parsedRemoved.entries }));
+    }
     if (removedSnap !== null)
         snapshots.push(removedSnap);
-    return { snapshots: snapshots.sort(byPath), patches, rules, overlays, resources, own, removed };
+    return {
+        snapshots: snapshots.sort(byPath),
+        patches,
+        rules,
+        overlays,
+        resources,
+        own,
+        removed,
+        ...(removedSchemaVersion === undefined ? {} : { removedSchemaVersion })
+    };
 }
 function assertComplete(inventory, classifications) {
     const expected = [

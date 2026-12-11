@@ -132,5 +132,27 @@ export function licensingShapeProblems(type) {
     const runner = guard.runnerDirectory === undefined ? null : treePathProblem(guard.runnerDirectory, { rootAllowed: true });
     if (runner !== null)
         problems.push(`${type.id}: the licence guard runner directory ${runner}`);
+    if (area.upstreamPreserving !== undefined) {
+        const up = area.upstreamPreserving;
+        if (up.patchSetLicence.trim() === '')
+            problems.push(`${type.id}: upstreamPreserving.patchSetLicence is empty`);
+        const patchFileProblem = treePathProblem(up.patchSetLicenceFile);
+        if (patchFileProblem !== null)
+            problems.push(`${type.id}: upstreamPreserving.patchSetLicenceFile ${patchFileProblem}`);
+        if (up.preservedExpression.trim() === '')
+            problems.push(`${type.id}: upstreamPreserving.preservedExpression is empty`);
+        if (up.additiveNotice.trim() === '' || /[\r\n]/u.test(up.additiveNotice)) {
+            problems.push(`${type.id}: upstreamPreserving.additiveNotice must be one non-empty line`);
+        }
+        const preservingPaths = new Set();
+        for (const filePath of up.upstreamLicenceFiles) {
+            const fileProblem = treePathProblem(filePath);
+            if (fileProblem !== null)
+                problems.push(`${type.id}: upstreamPreserving licence file ${JSON.stringify(filePath)} ${fileProblem}`);
+            if (preservingPaths.has(filePath))
+                problems.push(`${type.id}: upstreamPreserving licence file ${filePath} is named twice`);
+            preservingPaths.add(filePath);
+        }
+    }
     return problems;
 }

@@ -42,7 +42,7 @@ import type { Overlay } from './layers/overlay.ts';
 import { OWN_MANIFEST_PATH, parseOwnManifest, serializeOwnManifest } from './layers/ownManifest.ts';
 import type { OwnExtension, OwnUnit, ServiceOverride } from './layers/ownManifest.ts';
 import { REMOVED_PATH, parseRemoved, serializeRemoved } from './layers/removed.ts';
-import type { RemovedEntry } from './layers/removed.ts';
+import type { RemovedEntry, RemovedSchemaVersion } from './layers/removed.ts';
 import { parseResourceMap, RESOURCE_FILES_PREFIX, RESOURCE_MAP_PATH, serializeResourceMap } from './layers/resource.ts';
 import type { ResourceEntry } from './layers/resource.ts';
 import { parseRule, RULES_DIR, RULE_FILE_SUFFIX, serializeRule } from './layers/rule.ts';
@@ -92,6 +92,7 @@ type Inventory = {
 		readonly extensions: readonly OwnExtension[];
 	} | null;
 	readonly removed: readonly RemovedEntry[] | null;
+	readonly removedSchemaVersion?: RemovedSchemaVersion;
 };
 
 /** Build the exact write/delete set without mutating patchset. */
@@ -293,10 +294,23 @@ function loadInventory(root: string, type: ProjectType, recoveryBasis: readonly 
 	if (ownSnap !== null && own !== null) assertCanonicalJson(ownSnap, serializeOwnManifest(own));
 	if (ownSnap !== null) snapshots.push(ownSnap);
 	const removedSnap = optionalSnapshot(root, REMOVED_PATH, override);
-	const removed = removedSnap === null ? null : parseRemoved(parseJson(removedSnap)).entries;
-	if (removedSnap !== null && removed !== null) assertCanonicalJson(removedSnap, serializeRemoved({ entries: removed }));
+	const parsedRemoved = removedSnap === null ? null : parseRemoved(parseJson(removedSnap));
+	const removed = parsedRemoved === null ? null : parsedRemoved.entries;
+	const removedSchemaVersion = parsedRemoved?.schemaVersion;
+	if (removedSnap !== null && parsedRemoved !== null) {
+		assertCanonicalJson(removedSnap, serializeRemoved({ schemaVersion: parsedRemoved.schemaVersion, entries: parsedRemoved.entries }));
+	}
 	if (removedSnap !== null) snapshots.push(removedSnap);
-	return { snapshots: snapshots.sort(byPath), patches, rules, overlays, resources, own, removed };
+	return {
+		snapshots: snapshots.sort(byPath),
+		patches,
+		rules,
+		overlays,
+		resources,
+		own,
+		removed,
+		...(removedSchemaVersion === undefined ? {} : { removedSchemaVersion })
+	};
 }
 
 function assertComplete(inventory: Inventory, classifications: ReadonlyMap<string, CycleApplyClassification>): void {

@@ -1,0 +1,19 @@
+{
+  "typeManifestVersion": 1,
+  "contractVersion": 1,
+  "id": "npm-package",
+  "package": "@codkit/type-npm-package",
+  "version": "1.1.0",
+  "engineRange": {
+    "min": "1.0.0",
+    "maxExclusive": "2.0.0"
+  },
+  "capabilities": [
+    "config-overlay",
+    "licensing",
+    "upgrade-advisory"
+  ],
+  "configurableCapabilities": [
+    "build-channels"
+  ]
+}

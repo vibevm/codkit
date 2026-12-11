@@ -75,8 +75,10 @@ describe('removed registry schema', () => {
 		expect(failure.file).toBe('delta/removed.json');
 	});
 
-	it('refuses a kind outside the four the spec names', () => {
-		expect(failureOf(() => parseRemoved(withEntry({ kind: 'command' }))).message).toContain('file, dependency, registration, setting');
+	it('refuses a kind outside the schema kinds', () => {
+		expect(failureOf(() => parseRemoved(withEntry({ kind: 'command' }))).message).toContain(
+			'file, directory, dependency, registration, setting'
+		);
 	});
 
 	it('refuses an entry that does not say how the removal was done', () => {
@@ -90,7 +92,12 @@ describe('removed registry schema', () => {
 	});
 
 	it('refuses a document of another schema version', () => {
-		expect(failureOf(() => parseRemoved({ ...VALID, codkitRemoved: 2 })).message).toContain('codkitRemoved must be exactly 1');
+		expect(failureOf(() => parseRemoved({ ...VALID, codkitRemoved: 3 })).message).toContain('codkitRemoved must be 1 or 2');
+	});
+
+	it('refuses v2-only fields inside a v1 document', () => {
+		expect(failureOf(() => parseRemoved(withEntry({ kind: 'directory', target: 'vendor' }))).code).toBe('ARTIFACT-BROKEN');
+		expect(failureOf(() => parseRemoved(withEntry({ kind: 'file', target: 'LICENSE', materialize: true }))).code).toBe('ARTIFACT-BROKEN');
 	});
 });
 

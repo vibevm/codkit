@@ -943,19 +943,21 @@
     {
       "id": "removed",
       "field": "codkitRemoved",
-      "version": 1,
+      "version": 2,
       "observedVersions": [
-        1
+        1,
+        2
       ],
       "source": "packages/codkit/src/lib/layers/removed.ts",
       "owner": "Patchset owner",
       "trustBoundary": "Untrusted delta manifests; contained targets and layer-specific validation.",
-      "compatibility": "Only current schema is read; D5 v1-to-v2 hard refusal exception is in PROP-003 where applicable.",
-      "migration": "No legacy rewrite; user repairs or regenerates metadata with the current writer.",
+      "compatibility": "Version 1 and version 2 read side by side; version 2 adds kind `directory` and optional `materialize: true` for deterministic file/subtree pruning during branch generation while keeping v1 records unchanged.",
+      "migration": "No legacy rewrite; v1 files continue to serialize as v1, and patch sets opt into v2 when using directory or materialized removals.",
       "fingerprint": "Exact delta file bytes and paths enter delta fingerprint, then generated-history fingerprint.",
       "contract": "spec://codkit/modules/codkit/PROP-005#root",
       "tests": [
-        "packages/codkit/test/unit/removed.test.ts"
+        "packages/codkit/test/unit/removed.test.ts",
+        "packages/codkit/test/unit/removedPrune.test.ts"
       ]
     },
     {

@@ -196,17 +196,25 @@ function componentTreePath(area: LicensingArea, component: string): string {
  * block-free on any machine. Without the area or without a declaration there
  * are no surfaces, and the set is empty.
  */
+/**
+ * Tree paths of upstream licence files modified in place under an
+ * `upstreamPreserving` licensing policy (additive copyright notice without code
+ * marker blocks).
+ */
+export function preservingLicenceDocumentPaths(type: ProjectType): ReadonlySet<string> {
+	return new Set(type.licensing?.upstreamPreserving?.upstreamLicenceFiles ?? []);
+}
+
 export function licensingDocumentPaths(patchesDir: string, type: ProjectType): ReadonlySet<string> {
 	const area = type.licensing;
 	if (area === undefined) return new Set();
+	const paths = new Set<string>(area.upstreamPreserving?.upstreamLicenceFiles ?? []);
 	const read = readLicensingDeclaration(patchesDir);
-	if (read === null) return new Set();
+	if (read === null) return paths;
 	const { declaration } = read;
 	const block = declaration.codkitReleaseLicensing === 2 ? declaration.product : undefined;
-	const paths = new Set<string>([
-		licenceFileTreePath(area, block?.licenseFile ?? DEFAULT_LICENCE_FILE),
-		componentTreePath(area, CODKIT_COMPONENT)
-	]);
+	paths.add(licenceFileTreePath(area, block?.licenseFile ?? DEFAULT_LICENCE_FILE));
+	paths.add(componentTreePath(area, CODKIT_COMPONENT));
 	for (const file of area.upstreamLicenceFiles) paths.add(componentTreePath(area, file.component));
 	for (const rendering of area.renderings) paths.add(rendering.path);
 	return paths;

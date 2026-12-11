@@ -51,10 +51,13 @@ describe('the registry', () => {
 
 	it('prints one row per registered type, with its package, version and capabilities', async () => {
 		const rows = await registeredTypes();
-		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension']);
+		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package']);
 		expect(rows.every((row) => row.installed)).toBe(true);
-		expect(rows.every((row) => row.version === '1.0.0')).toBe(true);
+		expect(rows.every((row) => row.version === '1.1.0')).toBe(true);
 		expect(rows[0]?.capabilities).toContain('brand-images');
+		expect(rows[4]?.package).toBe('@codkit/type-npm-package');
+		expect(rows[4]?.capabilities).toEqual(['config-overlay', 'licensing', 'upgrade-advisory']);
+		expect(rows[4]?.configurableCapabilities).toEqual(['build-channels']);
 	});
 
 	it('says which abilities a type declares only for a patch set that asks for them', async () => {

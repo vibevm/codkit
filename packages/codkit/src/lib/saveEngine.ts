@@ -28,7 +28,7 @@ import { loadConventions, matchesPatternList } from './conventionsFile.ts';
 import type { Conventions } from './conventionsFile.ts';
 import { gitLocal, runGit } from './gitx.ts';
 import { checkHunksInsideMarkers, newFileMarkerErrors } from './hunksInMarkers.ts';
-import { licensingDocumentPaths } from './licensingSurfaces.ts';
+import { licensingDocumentPaths, preservingLicenceDocumentPaths } from './licensingSurfaces.ts';
 import { inputsOnThisMachine } from './inputsDeclaration.ts';
 import { inputSaveRefusal } from './inputsTree.ts';
 import type { Output } from './jsonOut.ts';
@@ -49,6 +49,7 @@ import type { ResourceEntry, ResourceMap } from './layers/resource.ts';
 import { mirrorAllOwnBack } from './ownCopy.ts';
 import { classifyAllOwn, ownMarkFilesOf } from './ownSides.ts';
 import { ownedRootsOf, ownedTreePrefixes } from './ownedRoots.ts';
+import { loadRemoved, matchesMaterializedRemoval } from './layers/removed.ts';
 import { isDeliveredByCodkit, loadOwnManifest } from './layers/ownManifest.ts';
 import type { OwnExtension } from './layers/ownManifest.ts';
 import type { OwnMirrorReport } from './ownCopy.ts';
@@ -798,6 +799,9 @@ function planFile(
 	const artifactAbsolute = join(patchesDir, ...PATCHES_DIR.split('/'), artifactName);
 
 	if (isDeletion(entry.status)) {
+		if (matchesMaterializedRemoval(loadRemoved(patchesDir).entries, target)) {
+			return null;
+		}
 		throw ckError(
 			'DELETES-UPSTREAM-FILE',
 			'was deleted from the fork tree; a patch never removes an upstream file',
@@ -896,8 +900,10 @@ function planFile(
 	}
 	const bytes = regenerated.unchanged ? (existingBytes ?? new Uint8Array(0)) : regenerated.bytes;
 
-	// ##LICENCE-DOCUMENT-EXEMPTION (PROP-006): a licence surface shipped verbatim carries no block.
-	const isDocument = isAddFile && licensingDocumentPaths(patchesDir, options.type).has(target);
+	// ##LICENCE-DOCUMENT-EXEMPTION (PROP-006): a licence surface shipped verbatim or preserved with an additive notice carries no marker block.
+	const isDocument =
+		(isAddFile && licensingDocumentPaths(patchesDir, options.type).has(target)) ||
+		(!isAddFile && preservingLicenceDocumentPaths(options.type).has(target));
 	checkPatchAgainstMarkers(bytes, base, curBytes, ext, conventions, artifact, isAddFile, isDocument, out, entryModuleIds);
 
 	if (regenerated.unchanged) {

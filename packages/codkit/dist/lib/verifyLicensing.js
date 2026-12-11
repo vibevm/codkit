@@ -21,17 +21,23 @@
 // the rest of the engine the check reads and never writes: the patch set from
 // its files, the tree only through its git objects at the pin.
 import { addFileBodyOf } from './addFilePatch.js';
+import { applyUnified } from './applyUnified.js';
+import { decodeUtf8Strict } from './bytes.js';
 import { checkConsumerLicenses } from './consumerLicenseCheck.js';
 import { readContainedFile } from './containedFile.js';
 import { loadConventions } from './conventionsFile.js';
-import { OVERLAYS_DIR, deepEqual, loadOverlays, overlayArtifactName } from './layers/overlay.js';
+import { OVERLAYS_DIR, deepEqual, loadOverlays, overlayArtifactName, valueAtPath } from './layers/overlay.js';
+import { loadResourceMap, resourceSourcePath } from './layers/resource.js';
 import { ownLayerPaths, readLicensingDeclaration, selectLicensingProfile } from './licensingProfile.js';
 import { licensingSurfaces } from './licensingSurfaces.js';
 import { isCkError } from './messages.js';
 import { organizationPolicyRoot } from './organizationPolicyStore.js';
-import { parseCkpatch } from './patchFormat.js';
+import { encodePatchName, parseCkpatch } from './patchFormat.js';
+import { bytesAtPin } from './pinBytes.js';
 import { RELEASE_LICENSING_FILE } from './releaseLicensing.js';
+import { PATCHES_DIR } from './syncEngine.js';
 import { finding } from './verifyEngine.js';
+import { readFileSync } from 'node:fs';
 /** The hint of the profile finding: the store is the machine's, never the patch set's. */
 const PROFILE_HINT = 'install the approved profile in ~/.codkit/organization-policies.json on the machine that verifies - the CI machine included; the patch set cannot supply one';
 /** The hint of every carrier finding. */
@@ -49,6 +55,10 @@ const WHAT = 'licence surface artifact';
  * profile the machine does not carry ends the check after its one finding.
  */
 export function checkLicensing(options) {
+    const preserving = options.type.licensing?.upstreamPreserving;
+    if (preserving !== undefined) {
+        checkUpstreamPreserving(options, preserving);
+    }
     const read = readLicensingDeclaration(options.patchesDir);
     if (read === null) {
         return;
@@ -63,6 +73,118 @@ export function checkLicensing(options) {
     // no surface to compare; the carriers above are type-neutral and were checked.
     if (options.type.licensing !== undefined) {
         checkSurfaces(options, selected.value);
+    }
+}
+function checkUpstreamPreserving(options, policy) {
+    const hint = 'keep the patch-set licence file and preserve every upstream Copyright line alongside the declared additive notice in each upstream licence file';
+    const patchSetRead = readContainedFile(options.patchesDir, policy.patchSetLicenceFile, { what: 'patch-set licence file' });
+    if (patchSetRead.state !== 'ok') {
+        options.findings.push(finding('LICENSE-SURFACE', `patch-set licence file ${policy.patchSetLicenceFile} is missing or unreadable`, hint, policy.patchSetLicenceFile));
+    }
+    else {
+        const text = decodeUtf8Strict(patchSetRead.bytes);
+        if (text === null) {
+            options.findings.push(finding('LICENSE-SURFACE', `patch-set licence file ${policy.patchSetLicenceFile} is not UTF-8`, hint, policy.patchSetLicenceFile));
+        }
+        else {
+            if (!text.includes(policy.patchSetLicence)) {
+                options.findings.push(finding('LICENSE-SURFACE', `patch-set licence file ${policy.patchSetLicenceFile} does not carry ${JSON.stringify(policy.patchSetLicence)}`, hint, policy.patchSetLicenceFile));
+            }
+            if (!text.includes(policy.additiveNotice)) {
+                options.findings.push(finding('LICENSE-SURFACE', `patch-set licence file ${policy.patchSetLicenceFile} does not carry additive notice ${JSON.stringify(policy.additiveNotice)}`, hint, policy.patchSetLicenceFile));
+            }
+        }
+    }
+    const conventions = loadConventions(options.type, options.patchesDir);
+    const resources = loadResourceMap(options.patchesDir)?.entries ?? [];
+    for (const treePath of policy.upstreamLicenceFiles) {
+        const pinBytes = bytesAtPin(options.treeDir, options.config.pin.sha, treePath);
+        if (pinBytes === null) {
+            options.findings.push(finding('LICENSE-SURFACE', `upstream licence file ${treePath} does not exist at the pin`, hint, treePath));
+            continue;
+        }
+        const pinText = decodeUtf8Strict(pinBytes);
+        if (pinText === null) {
+            options.findings.push(finding('LICENSE-SURFACE', `upstream licence file ${treePath} at pin is not UTF-8`, hint, treePath));
+            continue;
+        }
+        const upstreamCopyrights = pinText
+            .split(/\r?\n/u)
+            .map((line) => line.trim())
+            .filter((line) => /^Copyright\b/iu.test(line));
+        let effectiveBytes = pinBytes;
+        let artifactPath = treePath;
+        const patchArtifact = `${PATCHES_DIR}/${encodePatchName(treePath)}`;
+        const patchRead = readContainedFile(options.patchesDir, patchArtifact, { what: WHAT });
+        if (patchRead.state === 'ok') {
+            artifactPath = patchArtifact;
+            try {
+                const parsed = parseCkpatch(patchRead.bytes, conventions, patchArtifact);
+                effectiveBytes = applyUnified(pinBytes, parsed);
+            }
+            catch (error) {
+                options.findings.push(finding('LICENSE-SURFACE', `${patchArtifact}: cannot materialize preserved licence ${treePath}: ${error instanceof Error ? error.message : String(error)}`, hint, patchArtifact));
+                continue;
+            }
+        }
+        else {
+            const resource = resources.find((entry) => entry.target === treePath);
+            if (resource !== undefined) {
+                artifactPath = resource.source;
+                effectiveBytes = readFileSync(resourceSourcePath(options.patchesDir, resource));
+            }
+        }
+        const effectiveText = decodeUtf8Strict(effectiveBytes);
+        if (effectiveText === null) {
+            options.findings.push(finding('LICENSE-SURFACE', `materialized licence file ${treePath} is not UTF-8`, hint, artifactPath));
+            continue;
+        }
+        for (const copyrightLine of upstreamCopyrights) {
+            if (!effectiveText.includes(copyrightLine)) {
+                options.findings.push(finding('LICENSE-SURFACE', `${treePath} dropped upstream copyright line ${JSON.stringify(copyrightLine)}`, hint, artifactPath));
+            }
+        }
+        if (!effectiveText.includes(policy.additiveNotice)) {
+            options.findings.push(finding('LICENSE-SURFACE', `${treePath} does not carry required additive copyright notice ${JSON.stringify(policy.additiveNotice)}`, hint, artifactPath));
+        }
+    }
+    const fields = (options.type.licensing?.fields ?? []).filter((field) => field.role === 'expression');
+    if (fields.length > 0) {
+        const overlays = loadOverlays(options.patchesDir, options.type);
+        for (const field of fields) {
+            let effective;
+            const targetOverlays = overlays.filter((overlay) => overlay.target === field.target);
+            let setByOverlay = false;
+            for (const overlay of targetOverlays) {
+                for (const op of overlay.operations) {
+                    const samePath = op.path.length === field.path.length && op.path.every((segment, index) => segment === field.path[index]);
+                    if (op.op === 'set' && samePath) {
+                        effective = op.value;
+                        setByOverlay = true;
+                    }
+                    else if (op.op === 'remove' && samePath) {
+                        effective = undefined;
+                        setByOverlay = true;
+                    }
+                }
+            }
+            if (!setByOverlay) {
+                const pinBytes = bytesAtPin(options.treeDir, options.config.pin.sha, field.target);
+                const pinText = pinBytes === null ? null : decodeUtf8Strict(pinBytes);
+                if (pinText !== null) {
+                    try {
+                        const doc = JSON.parse(pinText);
+                        effective = valueAtPath(doc, field.path);
+                    }
+                    catch {
+                        effective = undefined;
+                    }
+                }
+            }
+            if (effective !== policy.preservedExpression) {
+                options.findings.push(finding('LICENSE-SURFACE', `${field.target}#${field.path.join('.')} is ${JSON.stringify(effective)}, expected preserved upstream licence ${JSON.stringify(policy.preservedExpression)}`, hint, field.target));
+            }
+        }
     }
 }
 /**

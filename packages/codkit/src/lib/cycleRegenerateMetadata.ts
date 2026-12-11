@@ -9,7 +9,7 @@ import type { Overlay } from './layers/overlay.ts';
 import { OWN_MANIFEST_PATH, serializeOwnManifest } from './layers/ownManifest.ts';
 import type { OwnExtension, OwnUnit, ServiceOverride } from './layers/ownManifest.ts';
 import { REMOVED_PATH, serializeRemoved } from './layers/removed.ts';
-import type { RemovedEntry } from './layers/removed.ts';
+import type { RemovedEntry, RemovedSchemaVersion } from './layers/removed.ts';
 import { RESOURCE_MAP_PATH, serializeResourceMap } from './layers/resource.ts';
 import type { ResourceEntry } from './layers/resource.ts';
 import { serializeRule } from './layers/rule.ts';
@@ -26,6 +26,7 @@ export type CycleMetadataInventory = {
 		readonly extensions: readonly OwnExtension[];
 	} | null;
 	readonly removed: readonly RemovedEntry[] | null;
+	readonly removedSchemaVersion?: RemovedSchemaVersion;
 };
 
 export function updateCycleMetadata(options: {
@@ -163,7 +164,17 @@ function updateRemoved(options: UpdateOptions): void {
 		});
 		return next;
 	});
-	if (changed) options.desired.set(REMOVED_PATH, encodeUtf8(serializeRemoved({ entries })));
+	if (changed) {
+		options.desired.set(
+			REMOVED_PATH,
+			encodeUtf8(
+				serializeRemoved({
+					...(options.inventory.removedSchemaVersion === undefined ? {} : { schemaVersion: options.inventory.removedSchemaVersion }),
+					entries
+				})
+			)
+		);
+	}
 }
 
 function setJson(options: UpdateOptions, path: string, document: string, changed: CycleRegenerationAction): void {

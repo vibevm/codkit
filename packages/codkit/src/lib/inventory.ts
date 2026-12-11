@@ -272,7 +272,7 @@ export function ownTestIds(patchesDir: string): ReadonlySet<string> {
 	const ids = new Set<string>();
 	const sources: TestSource[] = [];
 	for (const relative of listOwnFiles(root, { refuseSymlinks: true })) {
-		if (!relative.endsWith('.ts') && !relative.endsWith('.js')) {
+		if (!relative.endsWith('.ts') && !relative.endsWith('.js') && !relative.endsWith('.mjs')) {
 			continue;
 		}
 		let text: string;
@@ -306,7 +306,7 @@ function declaredTestIdsInSources(sources: readonly TestSource[]): readonly stri
 	const virtualFiles: Record<string, string> = {};
 	const paths: string[] = [];
 	for (const [index, source] of sources.entries()) {
-		const extension = source.relative.endsWith('.js') ? '.js' : '.ts';
+		const extension = source.relative.endsWith('.js') || source.relative.endsWith('.mjs') ? '.js' : '.ts';
 		const path = `${TEST_SCAN_ROOT}/source-${index}${extension}`;
 		virtualFiles[path] = source.text;
 		paths.push(path);

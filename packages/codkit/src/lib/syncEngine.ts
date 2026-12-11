@@ -89,6 +89,8 @@ import {
 import type { Overlay, OverlayVarContext } from './layers/overlay.ts';
 import { RESOURCE_MAP_PATH, assertTargetAtPin, loadResourceMap, resourceSourcePath } from './layers/resource.ts';
 import type { ResourceEntry } from './layers/resource.ts';
+import { REMOVED_PATH, expandRemovedTargets, loadRemoved, materializedRemovals } from './layers/removed.ts';
+import type { RemovedEntry } from './layers/removed.ts';
 import { ckError, isCkError } from './messages.ts';
 import type { CkError } from './messages.ts';
 import { syncAllOwnCode } from './ownCopy.ts';
@@ -382,7 +384,16 @@ type OverlayArtifact = {
 	readonly overlays: readonly Overlay[];
 };
 
-type Artifact = PatchArtifact | ResourceArtifact | OverlayArtifact;
+/** One materialized removal entry (file or whole directory subtree) from delta/removed.json v2. */
+type RemovedArtifact = {
+	readonly kind: 'removed';
+	readonly id: string;
+	readonly target: string;
+	readonly artifactPath: string;
+	readonly entry: RemovedEntry;
+};
+
+type Artifact = PatchArtifact | ResourceArtifact | OverlayArtifact | RemovedArtifact;
 
 const NO_OWN: OwnSyncReport = { copied: 0, removed: 0, total: 0 };
 
@@ -1069,7 +1080,10 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		own,
 		cleaned,
 		changedPaths,
-		nonPatchTargets: saveMaterializationTargets(prebuiltPlan, generatedOwnPathsOf(ownershipEvidence), changedInputTargets),
+		nonPatchTargets: saveMaterializationTargets(prebuiltPlan, generatedOwnPathsOf(ownershipEvidence), [
+			...changedInputTargets,
+			...built.prunedTargets
+		]),
 		generatedOwnPaths: generatedBranch ? generatedOwnPathsOf(ownershipEvidence) : [],
 		discarded: discard === null ? [] : discard.commits.map((commit) => commit.sha),
 		discardedRef,
@@ -1108,6 +1122,9 @@ function buildPlan(
 		for (const entry of map.entries) {
 			artifacts.push({ kind: 'resource', id: entry.id, target: entry.target, artifactPath: entry.source, entry });
 		}
+	}
+	for (const entry of materializedRemovals(loadRemoved(patchesDir).entries)) {
+		artifacts.push({ kind: 'removed', id: entry.id, target: entry.target, artifactPath: REMOVED_PATH, entry });
 	}
 	return artifacts;
 }
@@ -1231,6 +1248,15 @@ function layerTargets(plan: readonly Artifact[]): readonly GeneratedLayerTarget[
 				ids: artifact.overlays.map((overlay) => overlay.id)
 			};
 		}
+		if (artifact.kind === 'removed') {
+			return {
+				layer: 'removed',
+				target: toPosix(artifact.target),
+				artifactPaths: [artifact.artifactPath],
+				ids: [artifact.id],
+				isDirectory: artifact.entry.kind === 'directory'
+			};
+		}
 		return { layer: artifact.kind, target: toPosix(artifact.target), artifactPaths: [artifact.artifactPath], ids: [artifact.id] };
 	});
 }
@@ -1242,7 +1268,7 @@ function layerTargets(plan: readonly Artifact[]): readonly GeneratedLayerTarget[
 function restoreDeltaBytesOf(treeDir: string, plan: readonly Artifact[], out: Output): readonly string[] {
 	const restored = restoreDeltaBytes(
 		treeDir,
-		plan.map((artifact) => toPosix(artifact.target))
+		plan.filter((artifact) => artifact.kind !== 'removed').map((artifact) => toPosix(artifact.target))
 	);
 	if (restored.length > 0) {
 		out.info(`restored the bytes of ${restored.length} file(s) the delta writes: ${restored.join(', ')}`);
@@ -1275,6 +1301,7 @@ type BuildOutcome = {
 	readonly top: string;
 	readonly pinDateIso: string;
 	readonly patchSetCommit: string;
+	readonly prunedTargets: readonly string[];
 };
 
 function buildBranch(
@@ -1292,12 +1319,13 @@ function buildBranch(
 	const pinBlobs = readBlobs(
 		tree,
 		plan.flatMap((artifact) => {
-			if (artifact.kind === 'resource' || (artifact.kind === 'patch' && artifact.patch.isAddFile)) return [];
+			if (artifact.kind === 'resource' || artifact.kind === 'removed' || (artifact.kind === 'patch' && artifact.patch.isAddFile)) return [];
 			const entry = pinEntries.get(toPosix(artifact.target));
 			return entry === undefined ? [] : [entry.oid];
 		})
 	);
 	const existingPaths = new Set([...pinEntries].filter(([, entry]) => entry.mode !== '040000').map(([path]) => path));
+	const prunedTargets: string[] = [];
 	const pinDateIso = context.buildDate;
 	const patchSetCommit = context.patchSetCommit;
 	const commits: HistoryCommit[] = [];
@@ -1325,6 +1353,27 @@ function buildBranch(
 	};
 	for (const artifact of plan) {
 		if (options.generatedBranch === true && !ownCommitted && artifact.kind !== 'patch') appendOwn();
+		if (artifact.kind === 'removed') {
+			const pruned = expandRemovedTargets([artifact.entry], existingPaths);
+			if (pruned.length === 0) {
+				throw ckError(
+					'ARTIFACT-BROKEN',
+					`${artifact.id}: materialized removal target ${artifact.target} matched no file at pin ${pinKey(config.pin)}`,
+					'remove the stale entry from delta/removed.json or update its target path',
+					artifact.artifactPath
+				);
+			}
+			commits.push({
+				message: commitMessage(artifact, config, patchSetCommit),
+				changes: pruned.map((prunedPath) => ({ path: prunedPath, remove: true as const }))
+			});
+			for (const prunedPath of pruned) {
+				existingPaths.delete(prunedPath);
+				prunedTargets.push(prunedPath);
+			}
+			labels.push(`${artifact.id} prune ${artifact.target} (${pruned.length} file(s))`);
+			continue;
+		}
 		const path = toPosix(artifact.target);
 		const bytes = materializeArtifact(artifact, options, context, pinEntries, pinBlobs);
 		commits.push({
@@ -1393,7 +1442,7 @@ function buildBranch(
 			}
 		}
 	}
-	return { top: parent, pinDateIso, patchSetCommit };
+	return { top: parent, pinDateIso, patchSetCommit, prunedTargets };
 }
 
 export type AppliedTipOptions = {
@@ -1480,7 +1529,7 @@ export function buildGeneratedTip(options: Omit<AppliedTipOptions, 'materializeO
 
 /** Materialize bytes from the pin without hashing or staging each file separately. */
 function materializeArtifact(
-	artifact: Artifact,
+	artifact: Exclude<Artifact, RemovedArtifact>,
 	options: SyncEngineOptions,
 	context: OverlayVarContext,
 	pinEntries: ReadonlyMap<string, TreeEntry>,
@@ -2441,12 +2490,25 @@ export function isLinkedGitLayout(gitDir: string, commonDir: string, platform: N
 function dryRunPlan(options: SyncEngineOptions, plan: readonly Artifact[], context: OverlayVarContext, branch: string): SyncResult {
 	const { out } = options;
 	const broken: string[] = [];
+	const pinEntries = plan.some((artifact) => artifact.kind === 'removed')
+		? readTreeEntries(options.resolution.path, options.config.pin.sha)
+		: null;
+	const pinFiles = pinEntries === null ? [] : [...pinEntries].filter(([, entry]) => entry.mode !== '040000').map(([path]) => path);
 	for (const artifact of plan) {
 		try {
 			if (artifact.kind === 'patch') {
 				applyPatchAtPin(artifact, options);
 			} else if (artifact.kind === 'overlay') {
 				renderOverlayTarget(artifact.overlays, options.resolution.path, options.config.pin.sha, context);
+			} else if (artifact.kind === 'removed') {
+				if (expandRemovedTargets([artifact.entry], pinFiles).length === 0) {
+					throw ckError(
+						'ARTIFACT-BROKEN',
+						`${artifact.id}: materialized removal target ${artifact.target} matched no file at pin ${pinKey(options.config.pin)}`,
+						'remove the stale entry from delta/removed.json or update its target path',
+						artifact.artifactPath
+					);
+				}
 			} else {
 				assertTargetAtPin(options.resolution.path, options.config.pin.sha, artifact.entry);
 			}

@@ -73,7 +73,15 @@ import {
 	serializeOwnManifest
 } from './layers/ownManifest.ts';
 import type { OwnManifest } from './layers/ownManifest.ts';
-import { REMOVED_PATH, loadRemoved, parseRemoved, serializeRemoved } from './layers/removed.ts';
+import {
+	REMOVED_PATH,
+	expandRemovedTargets,
+	loadRemoved,
+	matchesMaterializedRemoval,
+	materializedRemovals,
+	parseRemoved,
+	serializeRemoved
+} from './layers/removed.ts';
 import type { RemovedEntry, RemovedRegistry } from './layers/removed.ts';
 import { RESOURCE_MAP_PATH, loadResourceMap, parseResourceMap, resourceSourcePath, serializeResourceMap } from './layers/resource.ts';
 import type { ResourceMap } from './layers/resource.ts';
@@ -97,7 +105,7 @@ import type { ForkDirResolution } from './paths.ts';
 import { PATCHES_DIR, generatedBranchName, toPosix } from './syncEngine.ts';
 import { revParse } from './treeCache.ts';
 import { checkTree } from './treeIdentity.ts';
-import { licensingDocumentPaths } from './licensingSurfaces.ts';
+import { licensingDocumentPaths, preservingLicenceDocumentPaths } from './licensingSurfaces.ts';
 import { checkLicensing } from './verifyLicensing.ts';
 
 /** One violation, in the shape the `--json` data carries it. */
@@ -207,7 +215,15 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 	checkOwners(patchesDir, inventory.entries, removed.entries, findings);
 
 	// (d) Markers, against the pin.
-	checkPatchMarkers(tree, config, conventions, patches, licensingDocumentPaths(patchesDir, options.type), findings);
+	checkPatchMarkers(
+		tree,
+		config,
+		conventions,
+		patches,
+		licensingDocumentPaths(patchesDir, options.type),
+		preservingLicenceDocumentPaths(options.type),
+		findings
+	);
 
 	// (e) and (k): the records that are invisible to compiler and marker alike.
 	checkGuards(inventory.entries, removed.entries, testIds, findings);
@@ -258,7 +274,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 	checkHookBudget(config, patches, findings);
 
 	// (i) "No intervention outside the inventory", against the generated branch.
-	checkCompleteness(options.type, patchesDir, tree, config, patches, overlays, resources, findings, warnings);
+	checkCompleteness(options.type, patchesDir, tree, config, patches, overlays, resources, removed.entries, findings, warnings);
 
 	// (l) The dev channel has to stay invisible to the tree's git.
 	const devChannel = devChannelTarget(options.type);
@@ -340,7 +356,16 @@ export function runStagedFast(options: StagedFastOptions): StagedFastResult {
 		if (!treeUsable || options.resolution === null || !path.endsWith(PATCH_FILE_SUFFIX)) {
 			continue;
 		}
-		checkStagedPatch(options.resolution.path, config, conventions, path, bytes, documents, findings);
+		checkStagedPatch(
+			options.resolution.path,
+			config,
+			conventions,
+			path,
+			bytes,
+			documents,
+			preservingLicenceDocumentPaths(options.type),
+			findings
+		);
 	}
 
 	return { findings, warnings, counts: countByCode(findings), inventory: null, checked: staged.length, staged, treeUsable };
@@ -387,6 +412,7 @@ function checkStagedPatch(
 	path: string,
 	bytes: Uint8Array,
 	documents: ReadonlySet<string>,
+	preservingDocuments: ReadonlySet<string>,
 	findings: Finding[]
 ): void {
 	let patch: ParsedPatch;
@@ -396,7 +422,7 @@ function checkStagedPatch(
 		// Already reported by the schema pass; one broken file, one finding.
 		return;
 	}
-	checkOnePatchMarkers(treeDir, config, conventions, { artifact: path, patch }, [], documents, findings);
+	checkOnePatchMarkers(treeDir, config, conventions, { artifact: path, patch }, [], documents, preservingDocuments, findings);
 }
 
 /** Whether a path under delta/ is one the schemas of the layers describe. */
@@ -601,6 +627,7 @@ function checkPatchMarkers(
 	conventions: Conventions,
 	patches: readonly PatchArtifact[],
 	documents: ReadonlySet<string>,
+	preservingDocuments: ReadonlySet<string>,
 	findings: Finding[]
 ): void {
 	// ##MR-NO-NESTING: one id may cover blocks in several files only for the
@@ -609,7 +636,7 @@ function checkPatchMarkers(
 	const entryModuleIds = patches.filter((entry) => entry.patch.header.layer === 'entry-module').map((entry) => entry.patch.header.id);
 	for (const entry of patches) {
 		const allowIds = entry.patch.header.layer === 'entry-module' ? entryModuleIds : [];
-		checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, documents, findings);
+		checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings);
 	}
 }
 
@@ -620,6 +647,7 @@ function checkOnePatchMarkers(
 	entry: PatchArtifact,
 	allowIds: readonly string[],
 	documents: ReadonlySet<string>,
+	preservingDocuments: ReadonlySet<string>,
 	findings: Finding[]
 ): void {
 	const { patch, artifact } = entry;
@@ -648,6 +676,10 @@ function checkOnePatchMarkers(
 					artifact
 				)
 			);
+			return;
+		}
+		if (preservingDocuments.has(patch.targetPath)) {
+			applyUnified(pinBytes, patch);
 			return;
 		}
 		const outcome = checkHunksInsideMarkers(patch, pinBytes, ext, conventions, { patchFile: artifact, allowIds });
@@ -1387,6 +1419,7 @@ function checkCompleteness(
 	patches: readonly PatchArtifact[],
 	overlays: readonly Overlay[],
 	resources: readonly ResourceEntry[],
+	removedEntries: readonly RemovedEntry[],
 	findings: Finding[],
 	warnings: string[]
 ): void {
@@ -1445,7 +1478,12 @@ function checkCompleteness(
 			);
 			continue;
 		}
-		if (patchTargets.has(path) || overlayTargets.has(path) || resourceTargets.has(path)) {
+		if (
+			patchTargets.has(path) ||
+			overlayTargets.has(path) ||
+			resourceTargets.has(path) ||
+			matchesMaterializedRemoval(removedEntries, path)
+		) {
 			continue;
 		}
 		// PROP-007 ##INPUTS-GENERATED: a branch built by `ci` or `publish` ends with
@@ -1489,9 +1527,45 @@ function checkCompleteness(
 	for (const entry of resources) {
 		checkResourceEntry(branch, changed, entry, resourceBytes.get(entry.target), findings);
 	}
+	const activeRemovals = materializedRemovals(removedEntries);
+	if (activeRemovals.length > 0) {
+		const branchFiles = listedFilesAtRef(treeDir, tip);
+		const pinFiles = listedFilesAtRef(treeDir, config.pin.sha);
+		for (const entry of activeRemovals) {
+			const atPin = expandRemovedTargets([entry], pinFiles);
+			if (atPin.length === 0) {
+				findings.push(
+					finding(
+						'STALE-ARTIFACT',
+						`${entry.id}: materialized removal target ${entry.target} matches no file at pin ${pinKey(config.pin)}`,
+						'remove the stale entry from delta/removed.json or update its target path',
+						REMOVED_PATH
+					)
+				);
+				continue;
+			}
+			const surviving = expandRemovedTargets([entry], branchFiles);
+			if (surviving.length > 0) {
+				findings.push(
+					finding(
+						'STALE-ARTIFACT',
+						`${entry.id}: materialized removal target ${entry.target} still has ${surviving.length} file(s) on ${branch} (${surviving[0]})`,
+						'rebuild the branch with codkit load --fresh so materialized removals are pruned',
+						REMOVED_PATH
+					)
+				);
+			}
+		}
+	}
 	// Overlay targets are deliberately not required to appear: the local channel
 	// writes the dev channel of the type and leaves the upstream file alone
 	// (##OVERLAY-TWO-CHANNELS), so an absent overlay target is the normal state.
+}
+
+function listedFilesAtRef(treeDir: string, ref: string): readonly string[] {
+	const listed = runGit({ args: ['ls-tree', '-r', '-z', '--name-only', '--full-tree', ref], cwd: treeDir });
+	if (listed.status !== 0) return [];
+	return listed.stdout.split('\0').filter((path) => path.length > 0);
 }
 
 function checkResourceEntry(

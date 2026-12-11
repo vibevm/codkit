@@ -25,7 +25,7 @@ import { applyUnified } from './applyUnified.js';
 import { loadConventions, matchesPatternList } from './conventionsFile.js';
 import { gitLocal, runGit } from './gitx.js';
 import { checkHunksInsideMarkers, newFileMarkerErrors } from './hunksInMarkers.js';
-import { licensingDocumentPaths } from './licensingSurfaces.js';
+import { licensingDocumentPaths, preservingLicenceDocumentPaths } from './licensingSurfaces.js';
 import { inputsOnThisMachine } from './inputsDeclaration.js';
 import { inputSaveRefusal } from './inputsTree.js';
 import { markerKeyOf, parseMarkers, parseMarkersOfNewFile } from './markers.js';
@@ -36,6 +36,7 @@ import { loadOverlays } from './layers/overlay.js';
 import { mirrorAllOwnBack } from './ownCopy.js';
 import { classifyAllOwn, ownMarkFilesOf } from './ownSides.js';
 import { ownedRootsOf, ownedTreePrefixes } from './ownedRoots.js';
+import { loadRemoved, matchesMaterializedRemoval } from './layers/removed.js';
 import { isDeliveredByCodkit, loadOwnManifest } from './layers/ownManifest.js';
 import { encodePatchName, extractHeaderText, formatPatchHeader, parseCkpatch, serializeCkpatch } from './patchFormat.js';
 import { regeneratePatch } from './patchGenerate.js';
@@ -571,6 +572,9 @@ function planFile(entry, state, store, options, conventions, resources, allowNew
     const artifact = `${PATCHES_DIR}/${artifactName}`;
     const artifactAbsolute = join(patchesDir, ...PATCHES_DIR.split('/'), artifactName);
     if (isDeletion(entry.status)) {
+        if (matchesMaterializedRemoval(loadRemoved(patchesDir).entries, target)) {
+            return null;
+        }
         throw ckError('DELETES-UPSTREAM-FILE', 'was deleted from the fork tree; a patch never removes an upstream file', 'restore the file and hide it from the product instead (PROP-005 sec. 8), then record the removal in delta/removed.json', target);
     }
     if (matchesPatternList(target, conventions.forbiddenPatchTargets)) {
@@ -645,8 +649,9 @@ function planFile(entry, state, store, options, conventions, resources, allowNew
         return { target, artifact, artifactAbsolute, action: 'removed', bytes: null, consumesPending: false };
     }
     const bytes = regenerated.unchanged ? (existingBytes ?? new Uint8Array(0)) : regenerated.bytes;
-    // ##LICENCE-DOCUMENT-EXEMPTION (PROP-006): a licence surface shipped verbatim carries no block.
-    const isDocument = isAddFile && licensingDocumentPaths(patchesDir, options.type).has(target);
+    // ##LICENCE-DOCUMENT-EXEMPTION (PROP-006): a licence surface shipped verbatim or preserved with an additive notice carries no marker block.
+    const isDocument = (isAddFile && licensingDocumentPaths(patchesDir, options.type).has(target)) ||
+        (!isAddFile && preservingLicenceDocumentPaths(options.type).has(target));
     checkPatchAgainstMarkers(bytes, base, curBytes, ext, conventions, artifact, isAddFile, isDocument, out, entryModuleIds);
     if (regenerated.unchanged) {
         return { target, artifact, artifactAbsolute, action: 'unchanged', bytes: null, consumesPending: header.fromPending };

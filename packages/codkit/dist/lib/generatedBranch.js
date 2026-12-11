@@ -48,6 +48,27 @@ export function assertGeneratedTargetOwnership(patchesDir, type, roots, layerTar
         }
         ids.set(entry.id, entry.label);
     }
+    const directoryRemovals = [];
+    const assertNoRemovalOverlap = (target, layer, label, artifactFile, isDirectory = false) => {
+        for (const removed of directoryRemovals) {
+            const overlaps = target === removed.target || target.startsWith(removed.prefix) || (isDirectory && removed.target.startsWith(`${target}/`));
+            if (overlaps) {
+                throw ckError('ARTIFACT-BROKEN', `${target} overlaps materialized removal ${removed.target} (${removed.artifact}) and ${layer} layer (${label})`, 'one generated target must have exactly one source group; remove the overlapping artifact, own file, or removal entry', artifactFile);
+            }
+        }
+    };
+    for (const artifact of layerTargets) {
+        if (artifact.layer === 'removed' && artifact.isDirectory === true) {
+            const label = artifact.artifactPaths.join(', ');
+            assertNoRemovalOverlap(artifact.target, artifact.layer, label, artifact.artifactPaths[0], true);
+            for (const [claimedTarget, claim] of claims) {
+                if (claimedTarget === artifact.target || claimedTarget.startsWith(`${artifact.target}/`)) {
+                    throw ckError('ARTIFACT-BROKEN', `${claimedTarget} is claimed by both the ${claim.layer} layer (${claim.artifact}) and removed directory ${artifact.target} (${label})`, 'one generated target must have exactly one source group; remove the overlapping own file or removal entry', artifact.artifactPaths[0]);
+                }
+            }
+            directoryRemovals.push({ prefix: `${artifact.target}/`, target: artifact.target, artifact: label });
+        }
+    }
     for (const artifact of layerTargets) {
         const label = artifact.artifactPaths.join(', ');
         for (const id of artifact.ids) {
@@ -56,6 +77,9 @@ export function assertGeneratedTargetOwnership(patchesDir, type, roots, layerTar
                 throw ckError('ARTIFACT-BROKEN', `generated artifact id ${id} is claimed by both ${previous} and ${label}`, 'every generated artifact id must identify exactly one source', artifact.artifactPaths[0]);
             }
             ids.set(id, label);
+        }
+        if (!(artifact.layer === 'removed' && artifact.isDirectory === true)) {
+            assertNoRemovalOverlap(artifact.target, artifact.layer, label, artifact.artifactPaths[0], false);
         }
         const previous = claims.get(artifact.target);
         if (previous !== undefined) {

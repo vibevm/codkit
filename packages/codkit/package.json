@@ -25,6 +25,7 @@
 	"dependencies": {
 		"@codkit/type-api": "1.1.0",
 		"@codkit/type-generic": "1.1.0",
+		"@codkit/type-npm-package": "1.1.0",
 		"@codkit/type-theia": "1.1.0",
 		"@codkit/type-vscode": "1.1.0",
 		"@codkit/type-vscode-extension": "1.1.0",
