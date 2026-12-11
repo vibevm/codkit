@@ -53,7 +53,8 @@ import { refuseOverLiveSyncTransaction, SYNC_TRANSACTION_TRAILER } from './syncT
 import { readTreeMark } from './treeCache.js';
 import { CONSUMED_REF_PREFIX, foreignCommits, recordConsumedRef, treeHeadError } from './treeCommits.js';
 import { bytesOf, changesSince } from './treeState.js';
-import { checkTree, formatCheckLine } from './treeIdentity.js';
+import { checkTree, formatCheckLine, localPinShaOf, resolveTreePin } from './treeIdentity.js';
+import { isGitattributesPath } from './hydratedTree.js';
 import { assertGeneratedRefExclusive } from './worktrees.js';
 const NO_OWN = { copied: 0, removed: 0, kept: 0, total: 0 };
 /** Identity used for a patchset commit when git has no configured user. */
@@ -65,10 +66,6 @@ const FALLBACK_COMMIT_EMAIL = 'codkit@patchset.invalid';
 export function runSave(options) {
     const { patchesDir, resolution, config, out } = options;
     const tree = resolution.path;
-    // The directories the delta owns (PROP-016 ##TYPE-AREA-LAYOUT): what git may
-    // not judge, what the mirror extracts from, and what a positional path may
-    // name as own code.
-    const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha });
     const branch = `${config.generatedBranchPrefix}${pinKey(config.pin)}`;
     // 0. A live two-way sync leaves the tree and the patch set half-mutated;
     // extracting into that state is what this refusal prevents (PROP-008
@@ -88,6 +85,11 @@ export function runSave(options) {
         out.addError(identity.fatal.toPayload());
         return result('unfit', 2, { branch });
     }
+    const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
+    // The directories the delta owns (PROP-016 ##TYPE-AREA-LAYOUT): what git may
+    // not judge, what the mirror extracts from, and what a positional path may
+    // name as own code.
+    const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
     // 1b. The shared-ref preflight precedes everything below (the D7 ruling of
     // 2026-09-06; PROP-008 §4): while a sibling worktree holds the generated
     // branch, nothing here may extract - the neighbour can move the shared ref
@@ -109,7 +111,7 @@ export function runSave(options) {
     // are the same kind of fact. A HEAD outside the generated branch while
     // carrying work still refuses first (D8): extracting from the wrong line
     // has no honest meaning.
-    const treeState = foreignCommits(tree, config.pin.sha, branch);
+    const treeState = foreignCommits(tree, localPinSha, branch);
     const head = treeHeadError(treeState, branch);
     if (head !== null) {
         out.addError(head.toPayload());
@@ -133,7 +135,7 @@ export function runSave(options) {
     if (options.skipPatchsetMovedCheck !== true) {
         // D17 first: the lineage is a question about commits, answered without
         // the mark's byte map and independent of it.
-        const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: config.pin.sha, mark });
+        const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
         if (loaded.kind === 'sha') {
             const lineage = checkLineage(patchesDir, loaded.sha);
             if (!lineage.ok) {
@@ -152,7 +154,7 @@ export function runSave(options) {
         const classes = classifyTargets({
             patchesDir,
             treeDir: tree,
-            pinSha: config.pin.sha,
+            pinSha: localPinSha,
             type: options.type,
             base: treeState.base,
             mark,
@@ -194,7 +196,7 @@ export function runSave(options) {
     ];
     const entryModuleIds = loadEntryModuleIds(patchesDir, conventions);
     const knownOverlayTargets = [];
-    const isKnownOverlayMaterialization = overlayMaterializationClassifier(loadOverlays(patchesDir, options.type), tree, config.pin.sha, overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(patchesDir)), knownOverlayTargets);
+    const isKnownOverlayMaterialization = overlayMaterializationClassifier(loadOverlays(patchesDir, options.type), tree, localPinSha, overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommitId(patchesDir)), knownOverlayTargets);
     const headerOverrides = validateHeaderOverrides(options);
     // Paths on the command line name files of the tree; they are read the same
     // way whether they were typed relative, absolute or with a trailing slash.
@@ -414,7 +416,7 @@ export function runSave(options) {
         // that appeared in between would be buried by the very rebuild that is
         // supposed to rescue it (D6), so the set is re-read and compared before
         // any ref or work-tree byte moves.
-        assertCommitsHeld(treeState, foreignCommits(tree, config.pin.sha, branch));
+        assertCommitsHeld(treeState, foreignCommits(tree, localPinSha, branch));
         const rebuilt = runSync({
             patchesDir,
             resolution,
@@ -595,6 +597,10 @@ function planFile(entry, state, store, options, conventions, resources, allowNew
         throw ckError('FORBIDDEN-TARGET', 'is a forbidden patch target', `conventions.json forbids patching it (forbiddenPatchTargets: ${conventions.forbiddenPatchTargets.join(', ')}); ` +
             'revert the change in the tree', target);
     }
+    const resolvedPin = resolveTreePin(tree, config);
+    if (resolvedPin?.mode === 'hydrated-mirror' && isGitattributesPath(target)) {
+        throw ckError('CONFIG', 'cannot save edits to .gitattributes against a hydrated no-LFS mirror', 'switch to the canonical LFS tree before editing .gitattributes (a hydrated mirror strips LFS attributes from .gitattributes)', target);
+    }
     // The artifact bytes come from the planning store: over the disk for an
     // ordinary save, over what the earlier states of a replay produced for the
     // later ones (##SAVE-REPLAYS-TREE-COMMITS).
@@ -603,7 +609,7 @@ function planFile(entry, state, store, options, conventions, resources, allowNew
     // Whether the file is new is decided by the pin, not by the index: a file an
     // earlier add-file patch introduced is tracked in the tree and still absent
     // from the pin, and it must keep producing an add-file patch.
-    const pinBytes = bytesAtPin(tree, config.pin.sha, target);
+    const pinBytes = bytesAtPin(tree, resolvedPin?.localSha ?? config.pin.sha, target);
     const isAddFile = pinBytes === null;
     if (isAddFile && !allowNewFile.includes(target) && existing?.isAddFile !== true) {
         throw ckError('NEW-FILE-IN-UPSTREAM-ZONE', 'is a new file in the upstream zone: the pin does not carry it', `new files belong to own code (delta/own/, materialized as ${config.typeConfig.ownRoot}/); ` +
@@ -779,7 +785,7 @@ function assertAdvancedPendingArtifact(treeDir, state, target, patch, pending, c
         patch.header.pin !== `${pinKey(pending.pin)}@${pending.pin.sha}`) {
         throw ckError('ARTIFACT-BROKEN', `${pending.artifactPath}: transitioned conflict artifact header is not exact`);
     }
-    const pinBytes = bytesAtPin(treeDir, config.pin.sha, target);
+    const pinBytes = bytesAtPin(treeDir, localPinShaOf(treeDir, config), target);
     if ((pinBytes === null) !== patch.isAddFile) {
         throw ckError('ARTIFACT-BROKEN', `${pending.artifactPath}: transitioned conflict artifact has wrong add-file semantics`);
     }

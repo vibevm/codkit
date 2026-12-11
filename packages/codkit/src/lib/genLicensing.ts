@@ -42,6 +42,7 @@ import {
 } from './layers/overlay.ts';
 import type { Overlay, OverlayDocument, OverlayOperation } from './layers/overlay.ts';
 import { renderLicencePlainText, renderLicenceRtf } from './licenceRtf.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 import { commentStyleNames } from './licenseAnnotate.ts';
 import { licenceGuardText } from './licensingGuardTemplate.ts';
 import type { LicenceGuardField, LicenceGuardInput, LicenceGuardScope } from './licensingGuardTemplate.ts';
@@ -390,7 +391,7 @@ function planExclusion(options: LicensingPlanOptions, context: PlanContext, surf
 			ignoreFile
 		);
 	}
-	const bytes = bytesAtPin(options.treeDir, options.config.pin.sha, ignoreFile);
+	const bytes = bytesAtPin(options.treeDir, localPinShaOf(options.treeDir, options.config), ignoreFile);
 	const text = bytes === null ? null : decodeUtf8Strict(bytes);
 	if (bytes === null || text === null) {
 		throw ckError(

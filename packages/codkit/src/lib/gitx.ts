@@ -10,7 +10,9 @@
 // never change what codkit computes, and neither may the platform: `core.eol`
 // defaults to `native`, which is CRLF on Windows (##GIT-ENV-EOL).
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import type { ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ErrorCode } from './messages.ts';
@@ -265,7 +267,25 @@ type RawGitResult = {
 	readonly stderr: Buffer;
 };
 
-function spawnGit(options: RunGitOptions, isolate: boolean): RawGitResult {
+/**
+ * Spawn an isolated streaming git child process (stdin/stdout/stderr piped)
+ * under the exact same environment isolation and network rules as `runGit`.
+ */
+export function spawnGitStream(options: RunGitOptions): ChildProcessByStdio<Writable, Readable, Readable> {
+	const prepared = prepareGitInvocation(options, true);
+	return spawn('git', prepared.argv, {
+		cwd: options.cwd,
+		env: prepared.env,
+		stdio: ['pipe', 'pipe', 'pipe'],
+		shell: false,
+		windowsHide: true
+	});
+}
+
+function prepareGitInvocation(
+	options: RunGitOptions,
+	isolate: boolean
+): { readonly argv: readonly string[]; readonly env: Record<string, string> } {
 	const netAllowed = options.netAllowed ?? false;
 	const localTransportOnly = options.localTransportOnly === true;
 	if (netAllowed && runOffline) {
@@ -305,9 +325,17 @@ function spawnGit(options: RunGitOptions, isolate: boolean): RawGitResult {
 
 	const baseConfig = isolateForRun && options.pathResolution !== true ? ISOLATED_CONFIG : BASE_CONFIG;
 	const networkConfig = !netAllowed && options.pathResolution !== true ? offlineTransportConfig(options.cwd, localTransportOnly) : [];
-	const result = spawnSync('git', [...baseConfig, ...networkConfig, ...hardenDiffArgs(options.args)], {
+	return {
+		argv: [...baseConfig, ...networkConfig, ...hardenDiffArgs(options.args)],
+		env
+	};
+}
+
+function spawnGit(options: RunGitOptions, isolate: boolean): RawGitResult {
+	const prepared = prepareGitInvocation(options, isolate);
+	const result = spawnSync('git', prepared.argv, {
 		cwd: options.cwd,
-		env,
+		env: prepared.env,
 		maxBuffer: options.maxBuffer ?? DEFAULT_MAX_BUFFER,
 		shell: false,
 		windowsHide: true,

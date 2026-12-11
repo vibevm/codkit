@@ -13,7 +13,11 @@ export const legacyPinSchema = z.strictObject({
 export const revisionPinSchema = legacyPinSchema.extend({
     tag: legacyPinSchema.shape.tag.nullable().optional().default(null),
     resolvedAt: z.iso.datetime({ offset: true }).optional(),
-    provenance: z.strictObject({ source: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional()
+    provenance: z.strictObject({ source: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
+    hydratedTreeDigest: z
+        .string()
+        .regex(/^v1:[0-9a-f]{64}$/)
+        .optional()
 });
 export function pinKey(pin) {
     return pin.tag ?? `sha-${pin.sha}`;
@@ -24,9 +28,10 @@ export function pinData(pin) {
         sha: pin.sha,
         date: pin.date,
         ...(pin.resolvedAt === undefined ? {} : { resolvedAt: pin.resolvedAt }),
-        ...(pin.provenance === undefined ? {} : { provenance: pin.provenance })
+        ...(pin.provenance === undefined ? {} : { provenance: pin.provenance }),
+        ...(pin.hydratedTreeDigest === undefined ? {} : { hydratedTreeDigest: pin.hydratedTreeDigest })
     };
 }
 export function requiresRevisionPin(pin) {
-    return pin.tag === null || pin.resolvedAt !== undefined || pin.provenance !== undefined;
+    return pin.tag === null || pin.resolvedAt !== undefined || pin.provenance !== undefined || pin.hydratedTreeDigest !== undefined;
 }

@@ -26,6 +26,7 @@ import { encodePatchName } from './patchFormat.ts';
 import { bytesAtPin } from './pinBytes.ts';
 import { RUNTIME_VERSION_FILE } from './runtimePackage.ts';
 import { PATCHES_DIR } from './syncEngine.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 
 /** The component under which the tool's own licence text travels when its runtime library is delivered. */
 export const CODKIT_COMPONENT = 'codkit';
@@ -222,7 +223,7 @@ export function licensingDocumentPaths(patchesDir: string, type: ProjectType): R
 
 /** The JSON document of an overlay target at the pin, for the `expectUpstream` of every field. */
 function documentAtPin(options: LicensingSurfacesOptions, target: string): { readonly [key: string]: JsonLike } {
-	const bytes = bytesAtPin(options.treeDir, options.config.pin.sha, target);
+	const bytes = bytesAtPin(options.treeDir, localPinShaOf(options.treeDir, options.config), target);
 	if (bytes === null) {
 		throw ckError(
 			'CONFIG',
@@ -298,7 +299,7 @@ function componentSurfaces(options: LicensingSurfacesOptions, area: LicensingAre
 				'name the upstream component differently'
 			);
 		}
-		const bytes = bytesAtPin(options.treeDir, options.config.pin.sha, file.path);
+		const bytes = bytesAtPin(options.treeDir, localPinShaOf(options.treeDir, options.config), file.path);
 		const text = bytes === null ? null : decodeUtf8Strict(bytes);
 		if (text === null) {
 			throw ckError(

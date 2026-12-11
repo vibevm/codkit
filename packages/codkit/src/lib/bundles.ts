@@ -28,6 +28,7 @@ import type { JsonLike, OverlayVarContext } from './layers/overlay.ts';
 import { ckError } from './messages.ts';
 import { repoRelativePathProblem } from './pathSafety.ts';
 import { EXTRACT_VERSION, extractZip, hashFile } from './zipArchive.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 
 export type BundleState = 'provisioned' | 'unchanged' | 'missing' | 'mismatch' | 'off' | 'withdrawn';
 
@@ -111,10 +112,11 @@ export function composedManifest(
 	context: OverlayVarContext
 ): Readonly<Record<string, unknown>> {
 	const overlays = loadOverlays(patchesDir, type).filter((overlay) => overlay.target === layer.manifestTarget);
+	const localPinSha = localPinShaOf(treeDir, config);
 	if (overlays.length === 0) {
-		return overlayBaseAtPin(treeDir, config.pin.sha, layer.manifestTarget, 'json') as Readonly<Record<string, JsonLike>>;
+		return overlayBaseAtPin(treeDir, localPinSha, layer.manifestTarget, 'json') as Readonly<Record<string, JsonLike>>;
 	}
-	return renderOverlayTarget(overlays, treeDir, config.pin.sha, context).document;
+	return renderOverlayTarget(overlays, treeDir, localPinSha, context).document;
 }
 
 /** Every declared bundle with its archive of the run's target on this machine and its entry in the composed manifest. */

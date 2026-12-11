@@ -25,6 +25,7 @@ import type { JsonValue } from '../lib/jsonOut.ts';
 import { ckError, isCkError } from '../lib/messages.ts';
 import { formatForkTreeLine } from '../lib/paths.ts';
 import type { DirectoryResolution } from '../lib/paths.ts';
+import { assertCanonicalPinForUpgrade } from '../lib/treeIdentity.ts';
 import type { ProjectType } from '@codkit/type-api';
 
 const YES = '--yes';
@@ -72,6 +73,7 @@ async function runUnsafe(ctx: CommandContext): Promise<number> {
 			if (target === undefined) {
 				throw usage('cycle start needs exactly one target tag or sha', 'usage: codkit cycle start <tag-or-sha>');
 			}
+			assertCanonicalPinForUpgrade(resolution.path, config, 'cycle start');
 			prepareCycleStart(ctx.patchesDir, resolution.path, config, requireProjectType(ctx));
 			const allowBranchTransition = commandFlagGiven(ctx.commandFlags, ALLOW_BRANCH_TRANSITION);
 			if (allowBranchTransition)
@@ -93,6 +95,7 @@ async function runUnsafe(ctx: CommandContext): Promise<number> {
 			return runContinuation(ctx, resolution, bumpedConfig, [started.bumpCommit], crashCheckpoint);
 		}
 		case 'continue': {
+			assertCanonicalPinForUpgrade(resolution.path, config, 'cycle continue');
 			const resumed = resumeInterruptedInit(ctx, resolution.path, config, crashCheckpoint);
 			return runContinuation(ctx, resolution, resumed.config, resumed.commits, crashCheckpoint);
 		}

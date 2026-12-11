@@ -32,7 +32,7 @@ import { appendConflictMaterialized, readSyncTransaction, recordedRewriteOf, res
 import { readTreeMark, revParse } from './treeCache.js';
 import { foreignCommits, treeHeadError } from './treeCommits.js';
 import { changesSince } from './treeState.js';
-import { checkTree } from './treeIdentity.js';
+import { checkTree, localPinShaOf } from './treeIdentity.js';
 import { assertGeneratedRefExclusive } from './worktrees.js';
 export const NO_CLASSES = { treeOnly: [], patchsetOnly: [], both: [], unknown: true, fingerprintMatches: false };
 export function ok(status, classes, treeCommitCount, parts = {}) {
@@ -193,10 +193,11 @@ export function materializeConflicts(input, record, classes, treeState, targets)
     // First pass, pure computation (the two-pass rule of ##SYNC-TWO-PASS): an
     // artifact that does not apply, or a side that cannot be read, refuses the
     // run while it still has written nothing.
+    const localPinSha = localPinShaOf(tree, config);
     const merges = targets.map((target) => mergeConflictSides({
         patchesDir,
         treeDir: tree,
-        pinSha: config.pin.sha,
+        pinSha: localPinSha,
         type: input.type,
         base: treeState.base,
         treeHead: treeState.head,
@@ -274,7 +275,8 @@ function continueStoppedSync(input, record) {
     // refusals are the fresh run's, with one difference: the record's own
     // conflicts are exempt from the both-sides refusal, because their
     // resolution in the tree file IS the answer.
-    const treeState = foreignCommits(tree, config.pin.sha, branch);
+    const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
+    const treeState = foreignCommits(tree, localPinSha, branch);
     const head = treeHeadError(treeState, branch);
     if (head !== null) {
         out.addError(head.toPayload());
@@ -283,7 +285,7 @@ function continueStoppedSync(input, record) {
     const mark = readTreeMark(tree, (text) => {
         out.warn(text);
     });
-    const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: config.pin.sha, mark });
+    const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
     if (loaded.kind === 'sha' && !checkLineage(patchesDir, loaded.sha).ok) {
         out.addError(patchsetMovedError({
             loaded,
@@ -298,7 +300,7 @@ function continueStoppedSync(input, record) {
         return blocked(classified.classes, treeState.commits.length, { transaction: record.id });
     }
     const classes = classified.classes;
-    const roots = ownedRootsOf(input.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha });
+    const roots = ownedRootsOf(input.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
     const ownClasses = classifyAllOwn(patchesDir, tree, roots, (root) => ownMarkFilesOf(mark, root)).filter((one) => one.kind !== 'same');
     if (ownClasses.some((entry) => entry.kind === 'both-edited')) {
         out.addError(ckError('BOTH-SIDES-EDITED', 'the fork tree and the patch set both changed an own file since the stop; own code has no marker blocks to materialize a merge into', 'choose a side by hand (revert one side), then codkit sync --continue again, or codkit sync --abort').toPayload());
@@ -377,7 +379,7 @@ function differsFromSnapshot(treeDir, path, record) {
 /** Snapshots the artifacts of every changed tree file the record does not carry yet. */
 function extendRecordSnapshots(input, record, treeState) {
     const { patchesDir, resolution, config } = input;
-    const owned = ownedRootsOf(input.type, config.typeConfig, { treeDir: resolution.path, pinSha: config.pin.sha });
+    const owned = ownedRootsOf(input.type, config.typeConfig, { treeDir: resolution.path, pinSha: localPinShaOf(resolution.path, config) });
     const changes = changesSince(resolution.path, treeState.base, { kind: 'worktree' }, owned);
     const artifacts = changes.map((change) => `${PATCHES_DIR}/${encodePatchName(change.path)}`);
     const fresh = artifacts.filter((artifact) => recordedRewriteOf(record, 'patchset', artifact) === null);
@@ -415,14 +417,15 @@ export function runSyncRecovery(input, mode) {
 }
 /** The classification of the resumed run, or its refusal (a mark without the map, R13). */
 function classifySides(input, mark, treeState) {
+    const localPinSha = localPinShaOf(input.resolution.path, input.config);
     const classes = classifyTargets({
         patchesDir: input.patchesDir,
         treeDir: input.resolution.path,
-        pinSha: input.config.pin.sha,
+        pinSha: localPinSha,
         type: input.type,
         base: treeState.base,
         mark,
-        roots: ownedRootsOf(input.type, input.config.typeConfig, { treeDir: input.resolution.path, pinSha: input.config.pin.sha }),
+        roots: ownedRootsOf(input.type, input.config.typeConfig, { treeDir: input.resolution.path, pinSha: localPinSha }),
         commits: treeState.commits
     });
     if (classes.unknown) {

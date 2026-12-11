@@ -15,6 +15,7 @@ import { readCycleState } from '../lib/cycleState.js';
 import { CYCLE_TEST_CRASH_ENV, cycleTestCrashCheckpoint, isCycleTestBuild } from '../lib/cycleTestCrash.js';
 import { ckError, isCkError } from '../lib/messages.js';
 import { formatForkTreeLine } from '../lib/paths.js';
+import { assertCanonicalPinForUpgrade } from '../lib/treeIdentity.js';
 const YES = '--yes';
 const ALLOW_BRANCH_TRANSITION = '--allow-branch-transition';
 const ACTIONS = ['start', 'continue', 'status', 'restart'];
@@ -57,6 +58,7 @@ async function runUnsafe(ctx) {
             if (target === undefined) {
                 throw usage('cycle start needs exactly one target tag or sha', 'usage: codkit cycle start <tag-or-sha>');
             }
+            assertCanonicalPinForUpgrade(resolution.path, config, 'cycle start');
             prepareCycleStart(ctx.patchesDir, resolution.path, config, requireProjectType(ctx));
             const allowBranchTransition = commandFlagGiven(ctx.commandFlags, ALLOW_BRANCH_TRANSITION);
             if (allowBranchTransition)
@@ -78,6 +80,7 @@ async function runUnsafe(ctx) {
             return runContinuation(ctx, resolution, bumpedConfig, [started.bumpCommit], crashCheckpoint);
         }
         case 'continue': {
+            assertCanonicalPinForUpgrade(resolution.path, config, 'cycle continue');
             const resumed = resumeInterruptedInit(ctx, resolution.path, config, crashCheckpoint);
             return runContinuation(ctx, resolution, resumed.config, resumed.commits, crashCheckpoint);
         }

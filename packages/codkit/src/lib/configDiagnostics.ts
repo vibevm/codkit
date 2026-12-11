@@ -43,6 +43,11 @@ export function configFieldDocs(version: number) {
 			invalid: 'pin.date must be a date in YYYY-MM-DD form',
 			hint: 'run: git show -s --format=%cs <pin.sha> in the fork tree'
 		},
+		'pin.hydratedTreeDigest': {
+			required: 'pin.hydratedTreeDigest is optional',
+			invalid: 'pin.hydratedTreeDigest must be in "v1:<64 hex>" form',
+			hint: 'run: codkit config pin-digest --write   against a canonical fork tree'
+		},
 		upstreamAnchorCommit: {
 			required: 'upstreamAnchorCommit is required (40-hex root commit of the upstream history)',
 			invalid: 'upstreamAnchorCommit must be a full 40-hex commit sha',

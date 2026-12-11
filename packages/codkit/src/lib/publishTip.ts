@@ -22,6 +22,7 @@ import { reportScrub, scrubReleaseTree, squashCommit, treeOf } from './publishRe
 import type { ScrubReport, SquashRequest } from './publishRelease.ts';
 import { scrubSettingsOf, vocabularySources } from './publishVocabulary.ts';
 import { pinCommitDate } from './syncEngine.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 
 /** What `--squash` made of the checked history; `parent` is null under `--orphan`. */
 export type PublishSquash = {
@@ -119,7 +120,8 @@ export function shapeTip(request: TipRequest): ShapedTip {
 		if (outcome.leftovers.length > 0) return { ok: false, status: 'lfs-failed', scrub: scrubReport, lfs: outcome.report };
 		tree = outcome.tree;
 	}
-	const parent = request.orphan ? null : request.config.pin.sha;
+	const localPinSha = localPinShaOf(request.treeDir, request.config);
+	const parent = request.orphan ? null : localPinSha;
 	const tip = squashCommit({ treeDir: request.treeDir, scratchDir, tree, parent, request: request.squash, date: request.squashDate });
 	const author = `${request.squash.author.name} <${request.squash.author.email}>`;
 	const base = parent === null ? 'without a parent' : `on ${parent.slice(0, 12)}`;
@@ -142,7 +144,7 @@ function generatedTip(request: TipRequest): ShapedTip {
 		patchSetCommit: request.patchSetSha,
 		pinTag: request.config.pin.tag ?? '',
 		pinSha: request.config.pin.sha,
-		date: pinCommitDate(request.treeDir, request.config.pin.sha)
+		date: pinCommitDate(request.treeDir, localPinShaOf(request.treeDir, request.config))
 	});
 	request.out.info(`${lfsWord(request)}: ${request.checkedTip.slice(0, 12)} -> ${tip.slice(0, 12)} (tree ${outcome.tree.slice(0, 12)})`);
 	return { ok: true, tip, squash: null, scrub: null, lfs: outcome.report };
@@ -203,7 +205,7 @@ function lfsShaped(request: TipRequest, tree: string): LfsOutcome {
  */
 function objectBlobs(request: TipRequest, embedded: { objects: number; bytes: number }): LfsBlobs {
 	return (content) => {
-		const objects = lfsObjectsOf(content, { forkTree: request.forkTree, pinSha: request.config.pin.sha });
+		const objects = lfsObjectsOf(content, { forkTree: request.forkTree, pinSha: localPinShaOf(request.forkTree, request.config) });
 		const stored = gitOk(
 			{
 				args: ['hash-object', '-w', '--no-filters', '--stdin-paths'],
@@ -234,7 +236,7 @@ function scrubbedTree(request: TipRequest, scratchDir: string): { readonly tree:
 	const scrubbed = scrubReleaseTree({
 		treeDir: request.treeDir,
 		scratchDir,
-		pinSha: request.config.pin.sha,
+		pinSha: localPinShaOf(request.treeDir, request.config),
 		tip: request.checkedTip,
 		conventions: loadConventions(request.type, request.snapshotDir),
 		exclude: request.exclude,

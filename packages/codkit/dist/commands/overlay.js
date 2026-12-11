@@ -43,10 +43,11 @@ async function run(ctx, mode) {
         return EXIT_ENVIRONMENT;
     }
     const tree = resolution.path;
-    const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(ctx.patchesDir));
+    const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
+    const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommitId(ctx.patchesDir));
     let report;
     try {
-        report = checkOverlayTarget(selected.overlays, { type: requireProjectType(ctx), treeDir: tree, pinSha: config.pin.sha, context });
+        report = checkOverlayTarget(selected.overlays, { type: requireProjectType(ctx), treeDir: tree, pinSha: localPinSha, context });
     }
     catch (error) {
         // An artifact that no longer describes the tree is a check that did not
@@ -75,7 +76,7 @@ async function run(ctx, mode) {
     if (mode === 'check') {
         return reportCheck(ctx, selected, report);
     }
-    return applyTarget(ctx, config, tree, selected, report, context);
+    return applyTarget(ctx, localPinSha, tree, selected, report, context);
 }
 /**
  * The argument names a target of the type or the overlay file itself
@@ -144,9 +145,9 @@ function treeSentence(target, state) {
     return `the target is not materialized: the fork tree has no ${target}`;
 }
 /** `apply`: rewrite the target in the tree. A writing command, so it locks. */
-function applyTarget(ctx, config, tree, selected, report, context) {
+function applyTarget(ctx, localPinSha, tree, selected, report, context) {
     return withLock(ctx.patchesDir, treeId(tree), 'overlay apply', () => {
-        const applied = applyOverlaysToTree(selected.overlays, tree, config.pin.sha, context);
+        const applied = applyOverlaysToTree(selected.overlays, tree, localPinSha, context);
         ctx.out.info(applied.changed
             ? `${applied.target}: materialized ${selected.overlays.length} overlay(s) from the pin`
             : `${applied.target}: already materialized, left untouched`);

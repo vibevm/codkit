@@ -27,6 +27,7 @@ import { lfsFlagsRefusal, orphanRefusal, shapeTip } from './publishTip.ts';
 import type { PublishSquash } from './publishTip.ts';
 import { materializeWorkspace } from './publishWorkspace.ts';
 import type { PublishWorkspace } from './publishWorkspace.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 import type { ProjectType } from '@codkit/type-api';
 
 export type { ExportRequest, PublishExport } from './publishExport.ts';
@@ -421,9 +422,10 @@ function releasePublishConfig(patchesDir: string, snapshot: CodkitConfig): Publi
  * file.
  */
 function releaseExclusions(exclude: readonly string[], snapshot: CodkitConfig, treeDir: string): readonly string[] {
+	const localPinSha = localPinShaOf(treeDir, snapshot);
 	for (const entry of exclude) {
 		const listed = runGit({
-			args: ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', snapshot.pin.sha, '--', entry],
+			args: ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', localPinSha, '--', entry],
 			cwd: treeDir
 		});
 		if (listed.status !== 0) {

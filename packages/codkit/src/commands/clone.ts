@@ -14,13 +14,13 @@ import { pathToFileURL } from 'node:url';
 import type { CommandContext, CommandDefinition } from '../lib/command.ts';
 import { EXIT_ENVIRONMENT, EXIT_OK, commandFlagValue, forkResolution, requireProjectType } from '../lib/command.ts';
 import type { CodkitConfig } from '../lib/configFile.ts';
-import { gitOk, runGit } from '../lib/gitx.ts';
+import { gitOk } from '../lib/gitx.ts';
 import type { Output } from '../lib/jsonOut.ts';
 import type { CkErrorPayload } from '../lib/messages.ts';
 import { ckError } from '../lib/messages.ts';
 import { formatForkTreeLine, refreshResolution } from '../lib/paths.ts';
 import type { ForkDirResolution } from '../lib/paths.ts';
-import { checkTree, formatCheckLine, treeUsesLfs } from '../lib/treeIdentity.ts';
+import { checkTree, formatCheckLine, resolveTreePin, treeUsesLfs } from '../lib/treeIdentity.ts';
 import type { TreeIdentityResult } from '../lib/treeIdentity.ts';
 import { assertUpstreamLocalExists } from '../lib/upstreamSource.ts';
 import type { UpstreamSource } from '../lib/upstreamSource.ts';
@@ -177,7 +177,8 @@ export function cloneForkTree(options: {
 
 	// A source that does not carry this history leaves the pin outside the
 	// clone; say so here rather than letting `checkout` fail with git's wording.
-	if (runGit({ args: ['cat-file', '-e', config.pin.sha], cwd: path }).status !== 0) {
+	const resolved = resolveTreePin(path, config);
+	if (resolved === null) {
 		return {
 			code: 'PIN-UNREACHABLE',
 			message: `the clone does not contain pin ${pinKey(config.pin)}@${config.pin.sha}`,
@@ -185,17 +186,20 @@ export function cloneForkTree(options: {
 		};
 	}
 
+	const checkoutSha = resolved.localSha;
 	gitOk(
-		{ args: ['checkout', '--detach', config.pin.sha], cwd: path },
+		{ args: ['checkout', '--detach', checkoutSha], cwd: path },
 		{
 			code: 'PIN-UNREACHABLE',
-			message: `cannot check out pin ${pinKey(config.pin)}@${config.pin.sha}`,
-			hint: `run: git -C ${path} checkout --detach ${config.pin.sha}`
+			message: `cannot check out pin ${pinKey(config.pin)}@${checkoutSha}`,
+			hint: `run: git -C ${path} checkout --detach ${checkoutSha}`
 		}
 	);
-	out.info(`checked out ${pinKey(config.pin)}@${config.pin.sha.slice(0, 8)} (detached)`);
+	out.info(
+		`checked out ${pinKey(config.pin)}@${checkoutSha.slice(0, 8)} (detached)${resolved.mode === 'hydrated-mirror' ? ' [hydrated-mirror]' : ''}`
+	);
 
-	pullLfs(path, config, out, upstream);
+	pullLfs(path, checkoutSha, out, upstream);
 	return null;
 }
 
@@ -237,8 +241,8 @@ function cloneInto(path: string, source: string, upstream: UpstreamSource | null
 }
 
 /** LFS is only set up when the tree actually tracks paths with it. */
-function pullLfs(path: string, config: CodkitConfig, out: Output, upstream: UpstreamSource | null): void {
-	if (!treeUsesLfs(path, config.pin.sha)) {
+function pullLfs(path: string, pinSha: string, out: Output, upstream: UpstreamSource | null): void {
+	if (!treeUsesLfs(path, pinSha)) {
 		out.info('git-lfs: nothing tracked in this tree, skipping');
 		return;
 	}

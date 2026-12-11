@@ -21,6 +21,7 @@ import { loadOverlays, overlayBaseAtPin, renderOverlayTarget } from './layers/ov
 import { ckError } from './messages.js';
 import { repoRelativePathProblem } from './pathSafety.js';
 import { EXTRACT_VERSION, extractZip, hashFile } from './zipArchive.js';
+import { localPinShaOf } from './treeIdentity.js';
 const TEMP_SUFFIX = '.codkit-tmp';
 /** The bundles layer of the type; a patch set that declares bundles under a type without the layer is refused. */
 export function bundleLayerOf(type, config) {
@@ -49,10 +50,11 @@ export function runTargetOf(layer, config, packageTargets, host) {
 /** The manifest document the overlays compose for the layer's target over the pin. */
 export function composedManifest(layer, type, config, patchesDir, treeDir, context) {
     const overlays = loadOverlays(patchesDir, type).filter((overlay) => overlay.target === layer.manifestTarget);
+    const localPinSha = localPinShaOf(treeDir, config);
     if (overlays.length === 0) {
-        return overlayBaseAtPin(treeDir, config.pin.sha, layer.manifestTarget, 'json');
+        return overlayBaseAtPin(treeDir, localPinSha, layer.manifestTarget, 'json');
     }
-    return renderOverlayTarget(overlays, treeDir, config.pin.sha, context).document;
+    return renderOverlayTarget(overlays, treeDir, localPinSha, context).document;
 }
 /** Every declared bundle with its archive of the run's target on this machine and its entry in the composed manifest. */
 export function declaredBundles(type, config, patchesDir, treeDir, context, target = null) {

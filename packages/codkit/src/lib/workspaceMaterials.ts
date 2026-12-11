@@ -27,6 +27,7 @@ import { inspectInputCopies } from './inputsTree.ts';
 import { inputBlobRef, workspaceInputMatches } from './workspaceInput.ts';
 import { workspaceConfig } from './workspaceConfig.ts';
 import { captureWorkspaceBuildOutputs, verifyWorkspaceBuildOutput, workspaceBuildOutputSchema } from './workspaceBuildOutputs.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 
 const pathSchema = z.string().refine((value) => repoRelativePathProblem(value) === null && value !== '.git' && !value.startsWith('.git/'));
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -92,7 +93,8 @@ export function captureWorkspaceMaterials(
 ): WorkspaceMaterial[] {
 	const pairs: { path: string; source: string }[] = [];
 	const directories: { path: string; source: string }[] = [];
-	for (const owned of ownedRootsOf(type, config.typeConfig, { treeDir: record.fork.path, pinSha: config.pin.sha })) {
+	const localPinSha = localPinShaOf(record.fork.path, config);
+	for (const owned of ownedRootsOf(type, config.typeConfig, { treeDir: record.fork.path, pinSha: localPinSha })) {
 		for (const file of listOwnFiles(ownSourceRoot(record.patchset.path, owned.deltaDir), {
 			refuseSymlinks: true,
 			keep: ownCodeFilter(owned)
@@ -138,8 +140,8 @@ export function captureWorkspaceMaterials(
 		type,
 		record.fork.path,
 		overlays,
-		overlayVarContext(config, pinCommitDate(record.fork.path, config.pin.sha), commit),
-		config.pin.sha
+		overlayVarContext(config, pinCommitDate(record.fork.path, localPinSha), commit),
+		localPinSha
 	);
 	const devPath = devChannelFile(type);
 	const devPresent =

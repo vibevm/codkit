@@ -23,6 +23,7 @@ import { inspectInputCopies } from './inputsTree.js';
 import { inputBlobRef, workspaceInputMatches } from './workspaceInput.js';
 import { workspaceConfig } from './workspaceConfig.js';
 import { captureWorkspaceBuildOutputs, verifyWorkspaceBuildOutput, workspaceBuildOutputSchema } from './workspaceBuildOutputs.js';
+import { localPinShaOf } from './treeIdentity.js';
 const pathSchema = z.string().refine((value) => repoRelativePathProblem(value) === null && value !== '.git' && !value.startsWith('.git/'));
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const savedSource = z.strictObject({ source: pathSchema, sha256: digest });
@@ -79,7 +80,8 @@ export const workspaceMaterialsSchema = z.union([legacyReceipt, currentReceipt, 
 export function captureWorkspaceMaterials(record, config, type, commit, registryRoot) {
     const pairs = [];
     const directories = [];
-    for (const owned of ownedRootsOf(type, config.typeConfig, { treeDir: record.fork.path, pinSha: config.pin.sha })) {
+    const localPinSha = localPinShaOf(record.fork.path, config);
+    for (const owned of ownedRootsOf(type, config.typeConfig, { treeDir: record.fork.path, pinSha: localPinSha })) {
         for (const file of listOwnFiles(ownSourceRoot(record.patchset.path, owned.deltaDir), {
             refuseSymlinks: true,
             keep: ownCodeFilter(owned)
@@ -121,7 +123,7 @@ export function captureWorkspaceMaterials(record, config, type, commit, registry
         if (!files.some((file) => file.path === directory.path) && emptyDirectory(record.fork.path, directory.path, true))
             files.push({ kind: 'empty-directory', ...directory, sha256: sourceHash(record.patchset.commonDirectory, commit, directory.source) });
     const overlays = loadOverlays(record.patchset.path, type);
-    const rendered = renderDevChannel(type, record.fork.path, overlays, overlayVarContext(config, pinCommitDate(record.fork.path, config.pin.sha), commit), config.pin.sha);
+    const rendered = renderDevChannel(type, record.fork.path, overlays, overlayVarContext(config, pinCommitDate(record.fork.path, localPinSha), commit), localPinSha);
     const devPath = devChannelFile(type);
     const devPresent = devPath === null ? false : hashContainedFile(record.fork.path, devPath, { what: 'workspace dev-channel presence' }).state === 'ok';
     if (rendered.text !== null && devPresent) {

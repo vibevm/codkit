@@ -48,7 +48,7 @@ import { syncAllOwnCode } from './ownCopy.js';
 import { classifyAllOwn, ownMarkFilesOf, ownMarkState } from './ownSides.js';
 import { isBuildOutput, ownedRootOf, ownedRootsOf } from './ownedRoots.js';
 import { PATCH_FILE_SUFFIX, encodePatchName } from './patchFormat.js';
-import { checkTree, formatCheckLine } from './treeIdentity.js';
+import { checkTree, formatCheckLine, localPinShaOf, resolveTreePin } from './treeIdentity.js';
 import { TREE_CACHE_SCHEMA_VERSION, TREE_MARK_SCHEMA_VERSION, effectiveGitPath, fastPathOk, gitCommonDirOf, gitDirOf, readTreeCache, readTreeMark, writeTreeCache, writeTreeMark } from './treeCache.js';
 import { COMMIT_AUTHOR_EMAIL, COMMIT_AUTHOR_NAME, foreignCommits, treeHeadError, writeConsumedRef } from './treeCommits.js';
 import { assertCompletedRebaseMoveSyncTree, completedRebaseMoveForSync, finishCompletedRebaseMoveSync } from './rebaseOntoPinMove.js';
@@ -103,10 +103,6 @@ const NO_OWN = { copied: 0, removed: 0, total: 0 };
 export function runSync(options) {
     const { patchesDir, resolution, config, out, dryRun } = options;
     const tree = resolution.path;
-    // Every directory the delta owns, the own root first (PROP-016
-    // ##TYPE-AREA-LAYOUT). Mirroring, the drift guard, the exclusion, the
-    // generated snapshot and the mark all work over this list.
-    const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha });
     const branch = `${config.generatedBranchPrefix}${pinKey(config.pin)}`;
     let generatedBranch = options.generatedBranch === true;
     // Only a release snapshot leaves the licence notice out; every other
@@ -132,6 +128,12 @@ export function runSync(options) {
         out.addError(identity.fatal.toPayload());
         return result('unfit', 2, { branch });
     }
+    const resolvedPin = identity.resolvedPin;
+    const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
+    // Every directory the delta owns, the own root first (PROP-016
+    // ##TYPE-AREA-LAYOUT). Mirroring, the drift guard, the exclusion, the
+    // generated snapshot and the mark all work over this list.
+    const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
     // 1b. The shared-ref preflight runs before any dirt verdict, unconditionally
     // (the D7 ruling of 2026-09-06, spike S0.12; PROP-008 §4): a sibling's
     // commit on the shared branch leaves THIS tree's index staged against a HEAD
@@ -154,7 +156,7 @@ export function runSync(options) {
     if (options.forceApply === true) {
         const drift = driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
             workspace: config.workspace?.record,
-            generated: { pinSha: config.pin.sha, branch }
+            generated: { pinSha: localPinSha, branch }
         });
         const head = treeHeadError(drift.treeCommits, branch);
         if (head !== null) {
@@ -222,7 +224,7 @@ export function runSync(options) {
     let overlays;
     try {
         overlays = loadOverlays(patchesDir, options.type);
-        const drift = overlays.flatMap((overlay) => checkOverlay(overlay, { type: options.type, treeDir: tree, pinSha: config.pin.sha, pinOnly: true }).drift);
+        const drift = overlays.flatMap((overlay) => checkOverlay(overlay, { type: options.type, treeDir: tree, pinSha: localPinSha, pinOnly: true }).drift);
         if (drift.length > 0) {
             for (const error of overlayDriftErrors(drift)) {
                 out.addError(error.toPayload());
@@ -250,7 +252,7 @@ export function runSync(options) {
     assertInputPlacement({
         inputs: declaredInputs,
         treeDir: tree,
-        pinSha: config.pin.sha,
+        pinSha: localPinSha,
         type: options.type,
         roots,
         cleanupWhitelist: prebuiltConventions.cleanupWhitelist,
@@ -278,7 +280,7 @@ export function runSync(options) {
     // The variable context every materialization of this run uses, guard
     // included: the classified bytes and the bytes of the eventual apply must be
     // the same bytes, or the classification would certify something else.
-    const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), options.patchSetCommit ?? patchSetCommitId(patchesDir));
+    const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), options.patchSetCommit ?? patchSetCommitId(patchesDir));
     // The state `--discard` asked to drop (D11): captured by the guard below,
     // performed by the rebuild of step 9, and kept diagnosable by the consumed
     // ref that the rebuild writes before it makes the commits unreachable. Null
@@ -316,12 +318,12 @@ export function runSync(options) {
         const drift = driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
             untrackedIsDirt: !options.fresh,
             workspace: config.workspace?.record,
-            generated: { pinSha: config.pin.sha, branch },
+            generated: { pinSha: localPinSha, branch },
             ...(options.fresh
-                ? { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, config.pin.sha, context, materialized) }
+                ? { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, materialized) }
                 : {}),
             ...(passStranded && driftMaterializer !== null
-                ? { isStrandedExtension: strandedExtensionHook(driftMaterializer, patchesDir, tree, config.pin.sha) }
+                ? { isStrandedExtension: strandedExtensionHook(driftMaterializer, patchesDir, tree, localPinSha) }
                 : {}),
             ...(discardWorktreeEdits ? { isDiscardable: worktreeDiscardClassifier(tree, prebuiltConventions, worktreePlan) } : {})
         });
@@ -381,7 +383,7 @@ export function runSync(options) {
             return refuseDrift(`${drift.commits.length} commit(s) in the fork tree since the last codkit apply are not in patchset yet`);
         }
         if (drift.dirty) {
-            const artifacts = mark !== null && mark.pinSha === config.pin.sha && mark.branchTip === drift.treeCommits.head ? (mark.artifacts ?? null) : null;
+            const artifacts = mark !== null && mark.pinSha === localPinSha && mark.branchTip === drift.treeCommits.head ? (mark.artifacts ?? null) : null;
             const verdict = judgeOwnSides(drift, patchesDir, tree, roots, mark, fingerprint, driftMaterializer, artifacts);
             if (verdict.kind === 'both-sides') {
                 out.addError(verdict.error.toPayload());
@@ -409,7 +411,7 @@ export function runSync(options) {
                     // it sees and the recipe, which is codkit's own and not git's.
                     const materializedTargets = options.fresh || drift.commits.length > 0
                         ? []
-                        : drift.upstream.filter(overlayMaterializationClassifier(overlays, tree, config.pin.sha, context, []));
+                        : drift.upstream.filter(overlayMaterializationClassifier(overlays, tree, localPinSha, context, []));
                     if (materializedTargets.length > 0) {
                         const only = materializedTargets.length === drift.files.length;
                         return refuseDrift(`${drift.files.length} path(s) in the fork tree carry changes that are not in patchset yet; ` +
@@ -451,8 +453,8 @@ export function runSync(options) {
         driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
             untrackedIsDirt: false,
             workspace: config.workspace?.record,
-            generated: { pinSha: config.pin.sha, branch },
-            isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, config.pin.sha, context, []),
+            generated: { pinSha: localPinSha, branch },
+            isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, []),
             isDiscardable: worktreeDiscardClassifier(tree, prebuiltConventions, worktreePlan)
         });
         for (const path of worktreePlan.discard) {
@@ -489,7 +491,7 @@ export function runSync(options) {
             ? { ok: false, reason: 'post-checkout recovery was requested' }
             : options.fresh
                 ? { ok: false, reason: '--fresh was requested' }
-                : fastPathOk({ treeDir: tree, branch, cache, mark, pinSha: config.pin.sha, deltaFingerprint: fingerprint });
+                : fastPathOk({ treeDir: tree, branch, cache, mark, pinSha: localPinSha, deltaFingerprint: fingerprint });
     if (verdict.ok) {
         if (dryRun) {
             out.info('up to date');
@@ -605,7 +607,7 @@ export function runSync(options) {
         // appeared in between would be buried by the very rebuild asked to drop
         // only the named work. Checked before any ref or worktree byte moves.
         if (discard !== null) {
-            assertDiscardSetHeld(discard, foreignCommits(tree, config.pin.sha, branch));
+            assertDiscardSetHeld(discard, foreignCommits(tree, localPinSha, branch));
             // The consumed ref goes FIRST - before the rebuild makes the commits
             // unreachable from HEAD - because here it is the only keeper: unlike
             // `save`, nothing was replayed into patchset, so a crash before this
@@ -676,7 +678,7 @@ export function runSync(options) {
     // on top of each other: when the targets are materialized into the branch,
     // the dev-channel file has nothing left to say.
     if (!materializeOverlays) {
-        writeDevChannel(options.type, tree, overlays, context, config.pin.sha, warn);
+        writeDevChannel(options.type, tree, overlays, context, localPinSha, warn);
     }
     writeExcludePlan(excludePlan, undefined, config.workspace?.record.id);
     const changedInputTargets = changedPaths.filter((path) => inputPaths.some((dir) => path === dir || path.startsWith(`${dir}/`)));
@@ -708,7 +710,7 @@ export function runSync(options) {
     const ownState = ownMarkState(patchesDir, roots);
     writeTreeMark(tree, {
         codkitTreeMark: TREE_MARK_SCHEMA_VERSION,
-        pinSha: config.pin.sha,
+        pinSha: localPinSha,
         deltaFingerprint: fingerprint,
         branchTip: built.top,
         ownFingerprint: ownState.ownFingerprint,
@@ -723,8 +725,8 @@ export function runSync(options) {
     writeTreeCache(patchesDir, id, {
         codkitTreeCache: TREE_CACHE_SCHEMA_VERSION,
         treePath: tree,
-        treeRepoAnchor: config.upstreamAnchorCommit,
-        pinSha: config.pin.sha,
+        treeRepoAnchor: resolvedPin?.localAnchor ?? config.upstreamAnchorCommit,
+        pinSha: localPinSha,
         deltaFingerprint: fingerprint,
         branchTip: built.top,
         updatedAt: new Date().toISOString()
@@ -927,9 +929,11 @@ function listPatchFiles(patchesDir) {
 function buildBranch(options, plan, context, id, inputs = []) {
     const { patchesDir, config, out } = options;
     const tree = options.resolution.path;
-    const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha });
+    const resolvedPin = resolveTreePin(tree, config);
+    const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
+    const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
     assertGeneratedTargetOwnership(patchesDir, options.type, roots, layerTargets(plan));
-    const pinEntries = readTreeEntries(tree, config.pin.sha);
+    const pinEntries = readTreeEntries(tree, localPinSha);
     const pinBlobs = readBlobs(tree, plan.flatMap((artifact) => {
         if (artifact.kind === 'resource' || artifact.kind === 'removed' || (artifact.kind === 'patch' && artifact.patch.isAddFile))
             return [];
@@ -973,7 +977,7 @@ function buildBranch(options, plan, context, id, inputs = []) {
                 throw ckError('ARTIFACT-BROKEN', `${artifact.id}: materialized removal target ${artifact.target} matched no file at pin ${pinKey(config.pin)}`, 'remove the stale entry from delta/removed.json or update its target path', artifact.artifactPath);
             }
             commits.push({
-                message: commitMessage(artifact, config, patchSetCommit),
+                message: commitMessage(artifact, config, patchSetCommit, resolvedPin),
                 changes: pruned.map((prunedPath) => ({ path: prunedPath, remove: true }))
             });
             for (const prunedPath of pruned) {
@@ -984,9 +988,9 @@ function buildBranch(options, plan, context, id, inputs = []) {
             continue;
         }
         const path = toPosix(artifact.target);
-        const bytes = materializeArtifact(artifact, options, context, pinEntries, pinBlobs);
+        const bytes = materializeArtifact(artifact, options, context, localPinSha, pinEntries, pinBlobs);
         commits.push({
-            message: commitMessage(artifact, config, patchSetCommit),
+            message: commitMessage(artifact, config, patchSetCommit, resolvedPin),
             changes: [{ path, mode: pinEntries.get(path)?.mode ?? '100644', bytes }]
         });
         existingPaths.add(path);
@@ -996,7 +1000,7 @@ function buildBranch(options, plan, context, id, inputs = []) {
         appendOwn();
     const shas = writeHistory({
         treeDir: tree,
-        parent: config.pin.sha,
+        parent: localPinSha,
         dateIso: pinDateIso,
         authorName: COMMIT_AUTHOR_NAME,
         authorEmail: COMMIT_AUTHOR_EMAIL,
@@ -1004,7 +1008,7 @@ function buildBranch(options, plan, context, id, inputs = []) {
     });
     if (options.verbose)
         shas.forEach((sha, index) => out.diag(`  ${labels[index] ?? ''} -> ${sha.slice(0, 8)}`));
-    let parent = shas.at(-1) ?? config.pin.sha;
+    let parent = shas.at(-1) ?? localPinSha;
     if (inputs.length > 0) {
         const scratch = join(patchesDir, '.codkit', 'tmp');
         mkdirSync(scratch, { recursive: true });
@@ -1090,8 +1094,9 @@ export function buildAppliedTip(options) {
     const conventions = loadConventions(options.type, options.patchesDir);
     const overlays = options.generatedBranch === true || options.materializeOverlays === true ? loadOverlays(options.patchesDir, options.type) : [];
     const plan = buildPlan(options.patchesDir, conventions, overlays, warn);
-    assertGeneratedTargetOwnership(options.patchesDir, options.type, ownedRootsOf(options.type, options.config.typeConfig, { treeDir: tree, pinSha: options.config.pin.sha }), layerTargets(plan), options.omitLicenceNotice === true);
-    const context = overlayVarContext(options.config, pinCommitDate(tree, options.config.pin.sha), options.patchSetCommit ?? patchSetCommitId(options.patchesDir));
+    const localPinSha = localPinShaOf(tree, options.config);
+    assertGeneratedTargetOwnership(options.patchesDir, options.type, ownedRootsOf(options.type, options.config.typeConfig, { treeDir: tree, pinSha: localPinSha }), layerTargets(plan), options.omitLicenceNotice === true);
+    const context = overlayVarContext(options.config, pinCommitDate(tree, localPinSha), options.patchSetCommit ?? patchSetCommitId(options.patchesDir));
     return buildBranch(engine, plan, context, treeId(tree)).top;
 }
 /** Complete object-only tip for CI today and publish later. */
@@ -1099,30 +1104,29 @@ export function buildGeneratedTip(options) {
     return buildAppliedTip({ ...options, generatedBranch: true });
 }
 /** Materialize bytes from the pin without hashing or staging each file separately. */
-function materializeArtifact(artifact, options, context, pinEntries, pinBlobs) {
+function materializeArtifact(artifact, options, context, localPinSha, pinEntries, pinBlobs) {
     const tree = options.resolution.path;
     if (artifact.kind === 'resource') {
         // Retain the established diagnostic for a missing target.
         if (!pinEntries.has(toPosix(artifact.target)))
-            assertTargetAtPin(tree, options.config.pin.sha, artifact.entry);
+            assertTargetAtPin(tree, localPinSha, artifact.entry);
         return readFileSync(resourceSourcePath(options.patchesDir, artifact.entry));
     }
     const pinBytes = pinBlobs.get(pinEntries.get(toPosix(artifact.target))?.oid ?? '');
     if (artifact.kind === 'overlay')
-        return renderOverlayTarget(artifact.overlays, tree, options.config.pin.sha, context, pinBytes).bytes;
-    return applyPatchAtPin(artifact, options, pinBytes);
+        return renderOverlayTarget(artifact.overlays, tree, localPinSha, context, pinBytes).bytes;
+    return applyPatchAtPin(artifact, options, localPinSha, pinBytes);
 }
 /**
  * A codkit patch is regenerated against its own pin, so it must apply with
  * exact context. When it does not, the artifact is broken - not the tree.
  */
-function applyPatchAtPin(artifact, options, pinBytes) {
+function applyPatchAtPin(artifact, options, localPinSha, pinBytes) {
     const tree = options.resolution.path;
-    const pinSha = options.config.pin.sha;
     let base = new Uint8Array(0);
     if (!artifact.patch.isAddFile) {
         const shown = pinBytes === undefined
-            ? runGit({ args: ['show', `${pinSha}:${toPosix(artifact.target)}`], cwd: tree })
+            ? runGit({ args: ['show', `${localPinSha}:${toPosix(artifact.target)}`], cwd: tree })
             : { status: 0, stdout: Buffer.from(pinBytes).toString('utf8') };
         if (shown.status !== 0) {
             throw ckError('ARTIFACT-BROKEN', `${artifact.artifactPath}: ${artifact.target} does not exist at pin ${pinKey(options.config.pin)}`, 'regenerate the patch against the current pin with codkit save, or resolve it in an upgrade cycle', artifact.artifactPath);
@@ -1139,17 +1143,21 @@ function applyPatchAtPin(artifact, options, pinBytes) {
         throw error;
     }
 }
-function commitMessage(artifact, config, patchSetCommit) {
+function commitMessage(artifact, config, patchSetCommit, resolvedPin) {
     // One Codkit-Artifact trailer per artifact that shaped the commit: an overlay
     // target composed from two overlay files names both of them.
     const ids = artifact.kind === 'overlay' ? artifact.overlays.map((overlay) => overlay.id) : [artifact.id];
-    return [
+    const lines = [
         `codkit: ${artifact.id} ${artifact.target}`,
         '',
         ...ids.map((id) => `Codkit-Artifact: ${id}`),
         `Codkit-Patchset-Commit: ${patchSetCommit}`,
         `Codkit-Upstream-Pin: ${pinKey(config.pin)}@${config.pin.sha}`
-    ].join('\n');
+    ];
+    if (resolvedPin?.mode === 'hydrated-mirror') {
+        lines.push(`Codkit-Local-Pin: ${resolvedPin.localSha}`);
+    }
+    return lines.join('\n');
 }
 /** Commit date of the pin, ISO-8601; the date every generated commit carries. */
 export function pinCommitDate(treeDir, pinSha) {
@@ -1869,17 +1877,16 @@ export function isLinkedGitLayout(gitDir, commonDir, platform = process.platform
 function dryRunPlan(options, plan, context, branch) {
     const { out } = options;
     const broken = [];
-    const pinEntries = plan.some((artifact) => artifact.kind === 'removed')
-        ? readTreeEntries(options.resolution.path, options.config.pin.sha)
-        : null;
+    const localPinSha = localPinShaOf(options.resolution.path, options.config);
+    const pinEntries = plan.some((artifact) => artifact.kind === 'removed') ? readTreeEntries(options.resolution.path, localPinSha) : null;
     const pinFiles = pinEntries === null ? [] : [...pinEntries].filter(([, entry]) => entry.mode !== '040000').map(([path]) => path);
     for (const artifact of plan) {
         try {
             if (artifact.kind === 'patch') {
-                applyPatchAtPin(artifact, options);
+                applyPatchAtPin(artifact, options, localPinSha);
             }
             else if (artifact.kind === 'overlay') {
-                renderOverlayTarget(artifact.overlays, options.resolution.path, options.config.pin.sha, context);
+                renderOverlayTarget(artifact.overlays, options.resolution.path, localPinSha, context);
             }
             else if (artifact.kind === 'removed') {
                 if (expandRemovedTargets([artifact.entry], pinFiles).length === 0) {
@@ -1887,7 +1894,7 @@ function dryRunPlan(options, plan, context, branch) {
                 }
             }
             else {
-                assertTargetAtPin(options.resolution.path, options.config.pin.sha, artifact.entry);
+                assertTargetAtPin(options.resolution.path, localPinSha, artifact.entry);
             }
         }
         catch (error) {

@@ -12,6 +12,7 @@ import { licensePolicySnapshot } from './licensePolicy.ts';
 import type { RegisteredManifest } from '../types/manifest.ts';
 import { captureReleaseArtifacts } from './releaseArtifacts.ts';
 import type { ReleaseLicensingEvidence } from './releaseLicensing.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 
 export type CaptureReleaseOptions = {
 	readonly patchesDir: string;
@@ -44,9 +45,10 @@ export function captureComponentRelease(options: CaptureReleaseOptions): Compone
 		const tip = git(options.forkDir, ['rev-parse', '--verify', `${options.tip}^{commit}`]);
 		if (tip !== options.tip) return refuse('release tip must be an immutable full commit ID');
 		const tree = git(options.forkDir, ['rev-parse', '--verify', `${tip}^{tree}`]);
-		const upstream = git(options.forkDir, ['rev-parse', '--verify', `${options.config.pin.sha}^{commit}`]);
+		const localPinSha = localPinShaOf(options.forkDir, options.config);
+		const upstream = git(options.forkDir, ['rev-parse', '--verify', `${localPinSha}^{commit}`]);
 		const upstreamDate = git(options.forkDir, ['show', '-s', '--format=%cs', upstream]);
-		if (upstream !== options.config.pin.sha || upstreamDate !== options.config.pin.date)
+		if (upstream !== localPinSha || upstreamDate !== options.config.pin.date)
 			return refuse('upstream revision or commit date differs from the release configuration');
 		if (options.componentId === undefined && git(options.patchesDir, ['rev-parse', '--is-shallow-repository']) === 'true')
 			return refuse('a shallow patchset requires an explicit component identifier');

@@ -11,6 +11,7 @@ import { ckError } from '../lib/messages.js';
 import { formatForkTreeLine } from '../lib/paths.js';
 import { withLock } from '../lib/lock.js';
 import { treeId } from '../lib/fingerprint.js';
+import { localPinShaOf } from '../lib/treeIdentity.js';
 const DRY_RUN = '--dry-run';
 const BRANDING_DIR = '--branding-dir';
 const HELP = '--help';
@@ -120,6 +121,7 @@ async function runGen(ctx) {
             treeDir: resolution.path,
             brandingDir,
             pin: { tag: pinKey(config.pin), sha: config.pin.sha },
+            localPinSha: localPinShaOf(resolution.path, config),
             dryRun,
             onInfo: (text) => ctx.out.info(text),
             onWarn: (text) => ctx.out.warn(text)

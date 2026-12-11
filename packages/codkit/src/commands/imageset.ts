@@ -28,6 +28,7 @@ import { ckError } from '../lib/messages.ts';
 import { formatForkTreeLine } from '../lib/paths.ts';
 import { withLock } from '../lib/lock.ts';
 import { treeId } from '../lib/fingerprint.ts';
+import { localPinShaOf } from '../lib/treeIdentity.ts';
 import type { JsonValue } from '../lib/jsonOut.ts';
 
 const DRY_RUN = '--dry-run';
@@ -148,6 +149,7 @@ async function runGen(ctx: CommandContext): Promise<number> {
 				treeDir: resolution.path,
 				brandingDir,
 				pin: { tag: pinKey(config.pin), sha: config.pin.sha },
+				localPinSha: localPinShaOf(resolution.path, config),
 				dryRun,
 				onInfo: (text) => ctx.out.info(text),
 				onWarn: (text) => ctx.out.warn(text)

@@ -21,6 +21,7 @@ import { encodePatchName } from './patchFormat.js';
 import { bytesAtPin } from './pinBytes.js';
 import { RUNTIME_VERSION_FILE } from './runtimePackage.js';
 import { PATCHES_DIR } from './syncEngine.js';
+import { localPinShaOf } from './treeIdentity.js';
 /** The component under which the tool's own licence text travels when its runtime library is delivered. */
 export const CODKIT_COMPONENT = 'codkit';
 /** The file of the tool root carrying the tool's licence, shipped as the text of the component `codkit`. */
@@ -128,7 +129,7 @@ export function licensingDocumentPaths(patchesDir, type) {
 }
 /** The JSON document of an overlay target at the pin, for the `expectUpstream` of every field. */
 function documentAtPin(options, target) {
-    const bytes = bytesAtPin(options.treeDir, options.config.pin.sha, target);
+    const bytes = bytesAtPin(options.treeDir, localPinShaOf(options.treeDir, options.config), target);
     if (bytes === null) {
         throw ckError('CONFIG', `the overlay target ${target} is absent at the pin`, 'the type names a manifest the upstream does not carry at this pin', target);
     }
@@ -192,7 +193,7 @@ function componentSurfaces(options, area) {
         if (file.component === CODKIT_COMPONENT) {
             throw ckError('CONFIG', `the type names the component ${CODKIT_COMPONENT}, which is the tool's own`, 'name the upstream component differently');
         }
-        const bytes = bytesAtPin(options.treeDir, options.config.pin.sha, file.path);
+        const bytes = bytesAtPin(options.treeDir, localPinShaOf(options.treeDir, options.config), file.path);
         const text = bytes === null ? null : decodeUtf8Strict(bytes);
         if (text === null) {
             throw ckError('CONFIG', `the upstream licence file ${file.path} is absent at the pin or is not UTF-8`, 'the type names a licence file the upstream carries as text at this pin', file.path);

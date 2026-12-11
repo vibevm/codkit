@@ -63,6 +63,7 @@ import type { ForkDirResolution } from './paths.ts';
 
 import { overlayMaterializationClassifier, overlayVarContext, pinCommitDate, patchSetCommitId, restoreToTip } from './syncEngine.ts';
 import { revParse } from './treeCache.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 import { treeHeadError } from './treeCommits.ts';
 
 /** How many dirty paths the guard lists before summarizing. */
@@ -266,7 +267,8 @@ export function runPackage(options: PackageOptions): PackageResult {
 		`package plan: ${packageStepPlan(type, options.flags, packageBuild, checked.length > 0, (config.bundles?.length ?? 0) > 0).join(' -> ')}`
 	);
 	const overlays = loadOverlays(patchesDir, type);
-	const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(patchesDir));
+	const localPinSha = localPinShaOf(tree, config);
+	const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommitId(patchesDir));
 	const stamps = packageStamps(type, config, tree, env);
 	const stampValues = Object.fromEntries(stamps.map((stamp) => [stamp.name, stamp.value]));
 	const stampsFromEnvironment = stamps.filter((stamp) => stamp.fromEnvironment).map((stamp) => stamp.name);
@@ -346,7 +348,7 @@ export function runPackage(options: PackageOptions): PackageResult {
 	let runDir: string | null = null;
 	try {
 		for (const group of overlayTargets(overlays)) {
-			if (applyOverlaysToTree(group.overlays, tree, config.pin.sha, context).changed) {
+			if (applyOverlaysToTree(group.overlays, tree, localPinSha, context).changed) {
 				materialized.push(group.target);
 			}
 		}
@@ -513,15 +515,16 @@ export function guardStep(
 	const tree = options.resolution.path;
 	const branch = `${config.generatedBranchPrefix}${pinKey(config.pin)}`;
 	const known: string[] = [];
+	const localPinSha = localPinShaOf(tree, config);
 	const drift = driftDirty(
 		materializerOf(type),
 		tree,
-		ownedRootsOf(type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha }),
+		ownedRootsOf(type, config.typeConfig, { treeDir: tree, pinSha: localPinSha }),
 		patchesDir,
 		{
 			workspace: config.workspace?.record,
-			generated: { pinSha: config.pin.sha, branch },
-			isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, config.pin.sha, context, known)
+			generated: { pinSha: localPinSha, branch },
+			isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, known)
 		}
 	);
 	const head = treeHeadError(drift.treeCommits, branch);
@@ -597,7 +600,7 @@ export function restoreOverlayTargets(
 	}
 	const tree = options.resolution.path;
 	restoreToTip(tree, materialized);
-	writeDevChannel(options.type, tree, overlays, context, options.config.pin.sha, (text) => {
+	writeDevChannel(options.type, tree, overlays, context, localPinShaOf(tree, options.config), (text) => {
 		options.out.warn(text);
 	});
 	return [...materialized];

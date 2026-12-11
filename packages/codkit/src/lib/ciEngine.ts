@@ -72,7 +72,7 @@ import {
 } from './syncEngine.ts';
 import { loadOverlays } from './layers/overlay.ts';
 import { treeHeadError } from './treeCommits.ts';
-import { checkTree, formatCheckLine } from './treeIdentity.ts';
+import { checkTree, formatCheckLine, localPinShaOf } from './treeIdentity.ts';
 import { runVerify } from './verifyEngine.ts';
 import { assertGeneratedRefExclusive } from './worktrees.ts';
 import type { BuildArea, BuildCommand, DependencyProof, DependencyReceipt, ProjectType } from '@codkit/type-api';
@@ -347,16 +347,17 @@ export async function runCi(options: CiOptions): Promise<CiResult> {
 		}
 		throw error;
 	}
+	const localPinSha = localPinShaOf(tree, config);
 	const known: string[] = [];
 	const drift = driftDirty(
 		materializerOf(options.type),
 		tree,
-		ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha }),
+		ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha }),
 		patchesDir,
 		{
 			untrackedIsDirt: false,
 			workspace: config.workspace?.record,
-			generated: { pinSha: config.pin.sha, branch },
+			generated: { pinSha: localPinSha, branch },
 			...knownMaterializationExemption(patchesDir, tree, config, options.type, options.patchSetCommit, known)
 		}
 	);
@@ -1420,8 +1421,9 @@ function knownMaterializationExemption(
 ): { readonly isKnownMaterialization?: (path: string) => boolean } {
 	try {
 		const overlays = loadOverlays(patchesDir, type);
-		const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommit ?? patchSetCommitId(patchesDir));
-		return { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, config.pin.sha, context, known) };
+		const localPinSha = localPinShaOf(tree, config);
+		const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommit ?? patchSetCommitId(patchesDir));
+		return { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, known) };
 	} catch {
 		return {};
 	}

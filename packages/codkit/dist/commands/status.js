@@ -59,6 +59,12 @@ async function run(ctx) {
         return EXIT_ENVIRONMENT;
     }
     const tree = resolution.path;
+    const resolvedPin = identity.resolvedPin;
+    const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
+    const pinResolution = resolvedPin?.mode ?? 'canonical';
+    if (pinResolution === 'hydrated-mirror') {
+        ctx.out.info(`pin resolution: hydrated-mirror (local ${localPinSha.slice(0, 8)}, digest ${resolvedPin?.hydratedTreeDigest ?? ''})`);
+    }
     const conventions = loadConventions(requireProjectType(ctx), ctx.patchesDir);
     const branch = `${config.generatedBranchPrefix}${pinKey(config.pin)}`;
     // 0. A live two-way sync outranks every question below: while its
@@ -80,13 +86,13 @@ async function run(ctx) {
         branch,
         cache: readTreeCache(ctx.patchesDir, treeId(tree)),
         mark,
-        pinSha: config.pin.sha,
+        pinSha: localPinSha,
         deltaFingerprint: deltaFingerprint(ctx.patchesDir, config.pin.sha, declaredDiscipline(config))
     });
     const met = conditions.filter((condition) => condition.ok).length;
     const upToDate = met === conditions.length;
     const tip = revParse(tree, `refs/heads/${branch}`);
-    const treeCommits = foreignCommits(tree, config.pin.sha, branch);
+    const treeCommits = foreignCommits(tree, localPinSha, branch);
     ctx.out.info(`branch ${branch}: ${tip === null ? 'not created yet' : tip.slice(0, 8)}`);
     if (treeCommits.commits.length > 0) {
         ctx.out.info(`tree commits not in patchset: ${treeCommits.commits.length}`);
@@ -107,13 +113,13 @@ async function run(ctx) {
     // ##PATCHSET-MOVED-RULE). This is the data the manual merge recipe of
     // CK-E-PATCHSET-MOVED works from, so it belongs in the report even while
     // the tree itself is clean.
-    const roots = ownedRootsOf(requireProjectType(ctx), config.typeConfig, { treeDir: tree, pinSha: config.pin.sha });
-    const loaded = loadedFrom({ treeDir: tree, base: treeCommits.base, pinSha: config.pin.sha, mark });
+    const roots = ownedRootsOf(requireProjectType(ctx), config.typeConfig, { treeDir: tree, pinSha: localPinSha });
+    const loaded = loadedFrom({ treeDir: tree, base: treeCommits.base, pinSha: localPinSha, mark });
     ctx.out.info(`loaded from patchset commit: ${loadedFromLabel(loaded)}`);
     const movedArtifacts = movedArtifactsOf(classifyTargets({
         patchesDir: ctx.patchesDir,
         treeDir: tree,
-        pinSha: config.pin.sha,
+        pinSha: localPinSha,
         type: requireProjectType(ctx),
         base: treeCommits.base,
         mark,
@@ -146,7 +152,7 @@ async function run(ctx) {
     const extensionDrift = materializer === null ? [] : compareOwnExtensions(materializer, ctx.patchesDir, tree, declared);
     const stranded = materializer === null
         ? []
-        : strandedMaterializations(materializer, untrackedUnderExtensions(materializer, tree), declared, (name) => pinShipsExtension(materializer, tree, config.pin.sha, name));
+        : strandedMaterializations(materializer, untrackedUnderExtensions(materializer, tree), declared, (name) => pinShipsExtension(materializer, tree, localPinSha, name));
     ctx.out.info(`own extensions: ${declared.length} declared, ${extensionDrift.length} path(s) differ between tree and patchset, ` +
         `${stranded.length} stranded materialization(s)`);
     for (const entry of extensionDrift.slice(0, LIST_LIMIT)) {
@@ -165,7 +171,7 @@ async function run(ctx) {
     const inputs = reportInputs(ctx, config, tree);
     // 2c. The bundles (PROP-007 ##CMD-STATUS-BUNDLES): what load would do about
     // each on this machine, without doing it; none of it is work in the tree.
-    const bundles = reportBundles(ctx, config, tree);
+    const bundles = reportBundles(ctx, config, tree, localPinSha);
     // 3. Upstream files: what git sees outside the own directory and outside
     // the declared own extensions, and whether the markers of those files are
     // still valid.
@@ -196,7 +202,7 @@ async function run(ctx) {
     // ##OVERLAY-KNOWN-MATERIALIZATION). `save` has nothing to do with such a
     // file - it is an overlay target, not a patch target - and the command that
     // returns it is `load --fresh`, so the advice below has to say so.
-    const materializedTargets = knownMaterializations(ctx, config, tree, upstream);
+    const materializedTargets = knownMaterializations(ctx, config, tree, localPinSha, upstream);
     // 3b. And the other half of the same question: the paths the packager of the
     // project type rewrites as a side effect of packaging (PROP-016
     // ##TYPE-PACKAGE-SCRATCH). `codkit package` returns them itself, so what is
@@ -210,6 +216,8 @@ async function run(ctx) {
     const unextracted = upstream.length + own.filter((entry) => entry.kind !== 'patchset-edited').length + extensionDrift.length + treeCommits.commits.length;
     ctx.out.setData({
         pin: pinData(config),
+        localPinSha,
+        pinResolution,
         syncInProgress: liveSync === null ? null : { id: liveSync.id, conflicts: liveSync.conflicts.length, startedAt: liveSync.startedAt },
         branch: { name: branch, tip, upToDate, conditionsMet: met, conditionsTotal: conditions.length, conditions: conditionsData(conditions) },
         treeCommits: {
@@ -255,7 +263,7 @@ async function run(ctx) {
  * there. A location codkit.local.json gives for an input codkit.json does not
  * declare is named as well.
  */
-function reportBundles(ctx, config, tree) {
+function reportBundles(ctx, config, tree, localPinSha) {
     const declared = config.bundles ?? [];
     const local = loadLocalConfig(ctx.patchesDir);
     const unmatched = unmatchedLocalBundles(declared, local?.bundles);
@@ -263,7 +271,7 @@ function reportBundles(ctx, config, tree) {
     // more: `load` withdraws it, and status says so (##CMD-STATUS-BUNDLES).
     if (declared.length === 0 && unmatched.length === 0 && readBundleStore(tree, () => { }).length === 0)
         return [];
-    const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(ctx.patchesDir));
+    const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommitId(ctx.patchesDir));
     let reports;
     try {
         reports = inspectBundles({
@@ -390,7 +398,7 @@ function nextStepLine(unextracted, upstream, materialized, scratch) {
  * *because* something looks wrong, so an unreadable pin or a broken overlay
  * artifact costs the hint and nothing else.
  */
-function knownMaterializations(ctx, config, treeDir, upstream) {
+function knownMaterializations(ctx, config, treeDir, localPinSha, upstream) {
     if (upstream.length === 0) {
         return [];
     }
@@ -400,8 +408,8 @@ function knownMaterializations(ctx, config, treeDir, upstream) {
         if (overlays.length === 0) {
             return [];
         }
-        const context = overlayVarContext(config, pinCommitDate(treeDir, config.pin.sha), patchSetCommitId(ctx.patchesDir));
-        const classify = overlayMaterializationClassifier(overlays, treeDir, config.pin.sha, context, found);
+        const context = overlayVarContext(config, pinCommitDate(treeDir, localPinSha), patchSetCommitId(ctx.patchesDir));
+        const classify = overlayMaterializationClassifier(overlays, treeDir, localPinSha, context, found);
         for (const file of upstream) {
             classify(file.path);
         }

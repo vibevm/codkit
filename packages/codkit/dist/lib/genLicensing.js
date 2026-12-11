@@ -29,6 +29,7 @@ import { checkHunksInsideMarkers } from './hunksInMarkers.js';
 import { buildInventory } from './inventory.js';
 import { OVERLAYS_DIR, OVERLAY_SCHEMA_VERSION, devChannelTarget, loadOverlays, overlayArtifactName, parseOverlay, serializeOverlay } from './layers/overlay.js';
 import { renderLicencePlainText, renderLicenceRtf } from './licenceRtf.js';
+import { localPinShaOf } from './treeIdentity.js';
 import { commentStyleNames } from './licenseAnnotate.js';
 import { licenceGuardText } from './licensingGuardTemplate.js';
 import { OWN_LAYER_DIR, headerFieldsFor, headerStyleOf, ownLicenseFor } from './licensingProfile.js';
@@ -268,7 +269,7 @@ function planExclusion(options, context, surface) {
     if (form === null) {
         throw ckError('CONFIG', `the ignore file ${ignoreFile} has no marker form, so the exclusion of ${entry} cannot be written as a patch`, 'the type names an ignore file whose name the marker conventions know (PROP-004 MR-FORM-KEY)', ignoreFile);
     }
-    const bytes = bytesAtPin(options.treeDir, options.config.pin.sha, ignoreFile);
+    const bytes = bytesAtPin(options.treeDir, localPinShaOf(options.treeDir, options.config), ignoreFile);
     const text = bytes === null ? null : decodeUtf8Strict(bytes);
     if (bytes === null || text === null) {
         throw ckError('CONFIG', `the ignore file ${ignoreFile} is absent at the pin or is not UTF-8`, 'the type names an ignore file the upstream carries as text at this pin', ignoreFile);

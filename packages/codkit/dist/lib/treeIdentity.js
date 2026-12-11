@@ -12,10 +12,13 @@ import { accessSync, constants, closeSync, existsSync, mkdirSync, openSync, read
 import { join } from 'node:path';
 import { readContainedFile } from './containedFile.js';
 import { runGit } from './gitx.js';
+import { computeHydratedTreeDigest } from './hydratedTree.js';
 import { ckError } from './messages.js';
 import { ownedRootsOf, ownedTreePrefixes } from './ownedRoots.js';
 import { deliveredExtensionTargets } from './cycleOwnedDirt.js';
 import { deliveredInputTargets } from './inputsTree.js';
+import { pinKey } from './pinIdentity.js';
+const hydratedResolutionCache = new Map();
 /** First bytes of a git-lfs pointer file (PROP-008 ##ID-CHECK-LFS). */
 export const LFS_POINTER_MARKER = 'version https://git-lfs.github.com/spec/v1';
 /** How many LFS paths are sampled for pointer content. */
@@ -29,6 +32,96 @@ const CHECK_NAMES = {
     write: 'write access',
     clean: 'clean working tree'
 };
+/**
+ * Resolve how `config.pin` maps onto `tree`: directly via `config.pin.sha`
+ * (`canonical`), or via `refs/tags/<pin.tag>` verified against
+ * `config.pin.hydratedTreeDigest` on a no-LFS mirror (`hydrated-mirror`).
+ */
+export function resolveTreePin(tree, config) {
+    if (objectExists(tree, config.pin.sha)) {
+        return {
+            mode: 'canonical',
+            canonicalSha: config.pin.sha,
+            localSha: config.pin.sha,
+            canonicalAnchor: config.upstreamAnchorCommit,
+            localAnchor: objectExists(tree, config.upstreamAnchorCommit) ? config.upstreamAnchorCommit : null
+        };
+    }
+    const hydrated = tryResolveHydratedMirror(tree, config);
+    return hydrated.ok ? hydrated.resolved : null;
+}
+/** Local commit SHA representing `config.pin` inside `tree` (falls back to canonical SHA). */
+export function localPinShaOf(tree, config) {
+    return resolveTreePin(tree, config)?.localSha ?? config.pin.sha;
+}
+/**
+ * Refuse pin-mutating upgrade commands (`cycle`, `rebase-onto-pin`) on a
+ * hydrated no-LFS mirror: rewritten commit SHAs must never enter `codkit.json`
+ * or `# cause:` headers.
+ */
+export function assertCanonicalPinForUpgrade(tree, config, commandName) {
+    const resolved = resolveTreePin(tree, config);
+    if (resolved !== null && resolved.mode === 'hydrated-mirror') {
+        throw ckError('CONFIG', `${commandName} cannot run on a hydrated no-LFS mirror (${pinKey(config.pin)}@${shortSha(resolved.localSha)} is a rewritten mirror of canonical ${shortSha(resolved.canonicalSha)})`, 'run upgrade cycles and rebase-onto-pin against a canonical upstream tree with unmodified commit SHAs');
+    }
+}
+function tryResolveHydratedMirror(tree, config) {
+    const expectedDigest = config.pin.hydratedTreeDigest;
+    const tag = config.pin.tag;
+    if (expectedDigest === undefined || tag === null) {
+        return { ok: false, reason: 'no hydratedTreeDigest declared for this pin' };
+    }
+    const tagResolved = runGit({ args: ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`], cwd: tree });
+    if (tagResolved.status !== 0) {
+        return { ok: false, reason: `tag refs/tags/${tag} is not present in ${tree}` };
+    }
+    const localSha = tagResolved.stdout.trim();
+    const cacheKey = `${tree}\0${config.pin.sha}\0${localSha}\0${expectedDigest}`;
+    const cached = hydratedResolutionCache.get(cacheKey);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const store = (entry) => {
+        hydratedResolutionCache.set(cacheKey, entry);
+        return entry;
+    };
+    if (treeUsesLfs(tree, localSha)) {
+        return store({ ok: false, reason: `tag ${tag}@${shortSha(localSha)} still uses git-lfs and cannot act as a no-LFS hydrated mirror` });
+    }
+    let computed;
+    try {
+        computed = computeHydratedTreeDigest(tree, localSha);
+    }
+    catch (error) {
+        return store({
+            ok: false,
+            reason: `cannot compute hydrated tree digest at ${tag}@${shortSha(localSha)}: ${error instanceof Error ? error.message : String(error)}`
+        });
+    }
+    if (computed.lfsPointerCount > 0) {
+        return store({
+            ok: false,
+            reason: `tag ${tag}@${shortSha(localSha)} still contains ${computed.lfsPointerCount} git-lfs pointer blob(s)`
+        });
+    }
+    if (computed.digest !== expectedDigest) {
+        return store({
+            ok: false,
+            reason: `hydratedTreeDigest mismatch at ${tag}@${shortSha(localSha)}: expected ${expectedDigest}, got ${computed.digest}`
+        });
+    }
+    return store({
+        ok: true,
+        resolved: {
+            mode: 'hydrated-mirror',
+            canonicalSha: config.pin.sha,
+            localSha,
+            canonicalAnchor: config.upstreamAnchorCommit,
+            localAnchor: objectExists(tree, config.upstreamAnchorCommit) ? config.upstreamAnchorCommit : null,
+            hydratedTreeDigest: computed.digest
+        }
+    });
+}
 /**
  * Run the identity checks against an already-resolved fork tree path.
  * Returns a report; it never throws for a diagnosed condition, so the caller
@@ -47,21 +140,93 @@ export function checkTree(resolution, config, options) {
         };
     }
     checks.push(makeCheck('repo', true, `git dir: ${repo.gitDir}`));
-    // 2. Origin, by reachability of the anchor commit - remote names are only a hint.
-    const anchor = config.upstreamAnchorCommit;
-    if (!objectExists(tree, anchor)) {
-        checks.push(makeCheck('upstream', false));
-        return {
-            checks,
-            fatal: ckError('NOT-UPSTREAM', `the upstream anchor commit ${anchor} is not present in ${tree}`, 'this is a git repository, but not a clone of the upstream history patchset tracks; ' +
-                'point --fork-dir at the fork tree, or run: codkit clone')
+    // 2 & 3. Origin anchor and pin reachability (canonical fast path, or verified hydrated no-LFS mirror).
+    let resolvedPin;
+    const canonicalPresent = objectExists(tree, config.pin.sha);
+    if (canonicalPresent) {
+        const anchor = config.upstreamAnchorCommit;
+        if (!objectExists(tree, anchor)) {
+            checks.push(makeCheck('upstream', false));
+            return {
+                checks,
+                fatal: ckError('NOT-UPSTREAM', `the upstream anchor commit ${anchor} is not present in ${tree}`, 'this is a git repository, but not a clone of the upstream history patchset tracks; ' +
+                    'point --fork-dir at the fork tree, or run: codkit clone')
+            };
+        }
+        checks.push(makeCheck('upstream', true, `anchor ${shortSha(anchor)} present`));
+        const pinFatal = checkPin(tree, config, checks);
+        if (pinFatal !== null) {
+            return { checks, fatal: pinFatal };
+        }
+        resolvedPin = {
+            mode: 'canonical',
+            canonicalSha: config.pin.sha,
+            localSha: config.pin.sha,
+            canonicalAnchor: anchor,
+            localAnchor: anchor
         };
     }
-    checks.push(makeCheck('upstream', true, `anchor ${shortSha(anchor)} present`));
-    // 3. The pin is present and belongs to that history.
-    const pinFatal = checkPin(tree, config, checks);
-    if (pinFatal !== null) {
-        return { checks, fatal: pinFatal };
+    else if (config.pin.hydratedTreeDigest !== undefined && config.pin.tag !== null) {
+        const hydrated = tryResolveHydratedMirror(tree, config);
+        if (!hydrated.ok) {
+            const anchor = config.upstreamAnchorCommit;
+            if (!objectExists(tree, anchor)) {
+                checks.push(makeCheck('upstream', false));
+                return {
+                    checks,
+                    fatal: ckError('NOT-UPSTREAM', `the upstream anchor commit ${anchor} is not present in ${tree}, and hydrated no-LFS mirror check failed: ${hydrated.reason}`, 'point --fork-dir at a canonical fork tree or a verified no-LFS mirror matching pin.hydratedTreeDigest')
+                };
+            }
+            checks.push(makeCheck('upstream', true, `anchor ${shortSha(anchor)} present`));
+            checks.push(makeCheck('pin', false));
+            return {
+                checks,
+                fatal: ckError('PIN-UNREACHABLE', `pin ${pinKey(config.pin)}@${config.pin.sha} is not present in ${tree}, and hydrated mirror verification failed: ${hydrated.reason}`, `fetch canonical tag ${config.pin.tag} or ensure the no-LFS mirror matches codkit.json pin.hydratedTreeDigest`)
+            };
+        }
+        resolvedPin = hydrated.resolved;
+        if (resolvedPin.localAnchor !== null) {
+            const descends = runGit({
+                args: ['merge-base', '--is-ancestor', resolvedPin.localAnchor, resolvedPin.localSha],
+                cwd: tree
+            });
+            if (descends.status !== 0) {
+                checks.push(makeCheck('upstream', true, `anchor ${shortSha(resolvedPin.localAnchor)} present`));
+                checks.push(makeCheck('pin', false));
+                return {
+                    checks,
+                    fatal: ckError('PIN-UNREACHABLE', `hydrated mirror pin ${pinKey(config.pin)}@${resolvedPin.localSha} does not descend from the upstream anchor ${resolvedPin.localAnchor}`, 'check codkit.json against the no-LFS mirror you point at')
+                };
+            }
+            checks.push(makeCheck('upstream', true, `anchor ${shortSha(resolvedPin.localAnchor)} present`));
+        }
+        else {
+            checks.push(makeCheck('upstream', true, `canonical anchor ${shortSha(config.upstreamAnchorCommit)} rewritten by LFS removal; verified via hydratedTreeDigest`));
+        }
+        checks.push(makeCheck('pin', true, `${pinKey(config.pin)}@${shortSha(resolvedPin.localSha)} (hydrated mirror of ${shortSha(resolvedPin.canonicalSha)}, digest verified)`));
+    }
+    else {
+        const anchor = config.upstreamAnchorCommit;
+        if (!objectExists(tree, anchor)) {
+            checks.push(makeCheck('upstream', false));
+            return {
+                checks,
+                fatal: ckError('NOT-UPSTREAM', `the upstream anchor commit ${anchor} is not present in ${tree}`, 'this is a git repository, but not a clone of the upstream history patchset tracks; ' +
+                    'point --fork-dir at the fork tree, or run: codkit clone')
+            };
+        }
+        checks.push(makeCheck('upstream', true, `anchor ${shortSha(anchor)} present`));
+        const pinFatal = checkPin(tree, config, checks);
+        if (pinFatal !== null) {
+            return { checks, fatal: pinFatal };
+        }
+        resolvedPin = {
+            mode: 'canonical',
+            canonicalSha: config.pin.sha,
+            localSha: config.pin.sha,
+            canonicalAnchor: anchor,
+            localAnchor: anchor
+        };
     }
     // 4. The tree really carries a checkout of this family (the type's answer).
     const familyFatal = checkFingerprints(repo.topLevel, options.type, checks);
@@ -69,7 +234,7 @@ export function checkTree(resolution, config, options) {
         return { checks, fatal: familyFatal };
     }
     // 5. git-lfs: pointer files must never be mistaken for real content.
-    const lfsFatal = checkLfs(repo.topLevel, config.pin.sha, checks);
+    const lfsFatal = checkLfs(repo.topLevel, resolvedPin.localSha, checks);
     if (lfsFatal !== null) {
         return { checks, fatal: lfsFatal };
     }
@@ -82,9 +247,10 @@ export function checkTree(resolution, config, options) {
     }
     // 7. Cleanliness, only when the command requires it.
     if (options.requireClean === true) {
-        return checkClean(repo.topLevel, ownedRootsOf(options.type ?? null, config.typeConfig, { treeDir: repo.topLevel, pinSha: config.pin.sha }), deliveredTargets(repo.topLevel, config, options), checks);
+        const clean = checkClean(repo.topLevel, ownedRootsOf(options.type ?? null, config.typeConfig, { treeDir: repo.topLevel, pinSha: resolvedPin.localSha }), deliveredTargets(repo.topLevel, config, options), checks);
+        return { ...clean, resolvedPin };
     }
-    return { checks, fatal: null };
+    return { checks, fatal: null, resolvedPin };
 }
 /**
  * The exact deliveries of the delta the tree carries untracked

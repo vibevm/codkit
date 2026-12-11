@@ -25,7 +25,7 @@ import { PENDING_DIR, listPendingHeaders, pendingFileName, readPendingHeader, re
 import { resolveContainedPath } from '../lib/pathSafety.js';
 import { bytesAtPin } from '../lib/saveEngine.js';
 import { PATCHES_DIR, toPosix } from '../lib/syncEngine.js';
-import { checkTree } from '../lib/treeIdentity.js';
+import { checkTree, localPinShaOf } from '../lib/treeIdentity.js';
 const ID = '--id';
 const TYPE = '--type';
 const OWNER = '--owner';
@@ -113,7 +113,7 @@ function locateTarget(treeDir, config, given, conventions, newFile = false) {
         throw ckError('FORBIDDEN-TARGET', `no marker form is defined for "${markerKeyOf(target)}" files, so this file cannot carry a codkit marker`, 'a target without a comment syntax belongs to the config-overlay or resource-file layer, not to a patch; ' +
             `a file the pin does not carry at all is a whole-file intervention: ${NEW_FILE}`, target);
     }
-    if (newFile && bytesAtPin(treeDir, config.pin.sha, target) !== null) {
+    if (newFile && bytesAtPin(treeDir, localPinShaOf(treeDir, config), target) !== null) {
         throw ckError('FORBIDDEN-TARGET', 'exists at the pin, so it is not a new file', `a file the pin carries is patched inside a marker block: run marker new without ${NEW_FILE}`, target);
     }
     return { target, absolute, form };

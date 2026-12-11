@@ -6,7 +6,7 @@ import { formatForkTreeLine } from '../lib/paths.js';
 import { rebaseOntoPin } from '../lib/rebaseOntoPin.js';
 import { treeId } from '../lib/fingerprint.js';
 import { withLock } from '../lib/lock.js';
-import { checkTree, formatCheckLine } from '../lib/treeIdentity.js';
+import { assertCanonicalPinForUpgrade, checkTree, formatCheckLine } from '../lib/treeIdentity.js';
 const FEATURE_FAILURE_CODES = new Set([
     'ARTIFACT-BROKEN',
     'ENCODING',
@@ -37,6 +37,7 @@ async function run(ctx) {
         ctx.out.addError(identity.fatal.toPayload());
         return EXIT_ENVIRONMENT;
     }
+    assertCanonicalPinForUpgrade(resolution.path, config, 'rebase-onto-pin');
     return withLock(ctx.patchesDir, treeId(resolution.path), 'rebase-onto-pin', () => {
         let result;
         try {

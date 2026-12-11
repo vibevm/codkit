@@ -36,6 +36,7 @@ import { encodePatchName, parseCkpatch } from './patchFormat.js';
 import { bytesAtPin } from './pinBytes.js';
 import { RELEASE_LICENSING_FILE } from './releaseLicensing.js';
 import { PATCHES_DIR } from './syncEngine.js';
+import { localPinShaOf } from './treeIdentity.js';
 import { finding } from './verifyEngine.js';
 import { readFileSync } from 'node:fs';
 /** The hint of the profile finding: the store is the machine's, never the patch set's. */
@@ -97,8 +98,9 @@ function checkUpstreamPreserving(options, policy) {
     }
     const conventions = loadConventions(options.type, options.patchesDir);
     const resources = loadResourceMap(options.patchesDir)?.entries ?? [];
+    const localPinSha = localPinShaOf(options.treeDir, options.config);
     for (const treePath of policy.upstreamLicenceFiles) {
-        const pinBytes = bytesAtPin(options.treeDir, options.config.pin.sha, treePath);
+        const pinBytes = bytesAtPin(options.treeDir, localPinSha, treePath);
         if (pinBytes === null) {
             options.findings.push(finding('LICENSE-SURFACE', `upstream licence file ${treePath} does not exist at the pin`, hint, treePath));
             continue;
@@ -169,7 +171,7 @@ function checkUpstreamPreserving(options, policy) {
                 }
             }
             if (!setByOverlay) {
-                const pinBytes = bytesAtPin(options.treeDir, options.config.pin.sha, field.target);
+                const pinBytes = bytesAtPin(options.treeDir, localPinSha, field.target);
                 const pinText = pinBytes === null ? null : decodeUtf8Strict(pinBytes);
                 if (pinText !== null) {
                     try {

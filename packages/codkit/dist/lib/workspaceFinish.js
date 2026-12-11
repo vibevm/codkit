@@ -18,6 +18,7 @@ import { driftDirty } from './driftGuard.js';
 import { ownedRootsOf } from './ownedRoots.js';
 import { materializerOf } from './layers/ownExtensions.js';
 import { foreignCommits } from './treeCommits.js';
+import { localPinShaOf } from './treeIdentity.js';
 import { readRecordState } from './buildRuntime.js';
 import { repoRelativePathProblem, resolveContainedPath } from './pathSafety.js';
 import { runGit } from './gitx.js';
@@ -60,24 +61,25 @@ export function finishWorkspace(options) {
                     throw ckError('CONFIG', 'workspace contains unextracted fork commits without a generated mark');
             }
             else {
+                const localPinSha = localPinShaOf(record.fork.path, config);
                 const cache = readTreeCache(record.patchset.path, treeId(record.fork.path));
                 fingerprint = deltaFingerprint(record.patchset.path, config.pin.sha, declaredDiscipline(config));
                 if (cache === null ||
-                    cache.pinSha !== config.pin.sha ||
+                    cache.pinSha !== localPinSha ||
                     cache.deltaFingerprint !== fingerprint ||
                     mark.deltaFingerprint !== fingerprint ||
                     mark.branchTip !== forkHead ||
                     cache.branchTip !== forkHead)
                     throw ckError('CONFIG', 'workspace save/apply evidence is stale; save and reload before finish');
-                const commits = foreignCommits(record.fork.path, config.pin.sha, `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}`);
+                const commits = foreignCommits(record.fork.path, localPinSha, `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}`);
                 if (commits.commits.length > 0 || commits.anomaly !== null)
                     throw ckError('CONFIG', 'workspace contains unextracted fork history');
-                const drift = driftDirty(materializerOf(options.type), record.fork.path, ownedRootsOf(options.type, config.typeConfig, { treeDir: record.fork.path, pinSha: config.pin.sha }), record.patchset.path, {
+                const drift = driftDirty(materializerOf(options.type), record.fork.path, ownedRootsOf(options.type, config.typeConfig, { treeDir: record.fork.path, pinSha: localPinSha }), record.patchset.path, {
                     workspace: record,
                     ownedUntrackedFiles: [
                         ...workspaceGitOwnedPaths(record.fork.path, locks[1], materials.map((file) => file.path))
                     ],
-                    generated: { pinSha: config.pin.sha, branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}` }
+                    generated: { pinSha: localPinSha, branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}` }
                 });
                 if (drift.dirty)
                     throw ckError('DIRTY-TREE', 'workspace own/upstream work is not saved to its patchset');

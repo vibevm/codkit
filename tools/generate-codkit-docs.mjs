@@ -159,7 +159,10 @@ const valueLabels = {
 	'--title': 'text',
 	'--header-style': 'line|block',
 	'--header-file': 'path',
-	'--session': 'identifier'
+	'--session': 'identifier',
+	'--extra-lfs': 'dir',
+	'--out': 'dir',
+	'--verify-tag': 'tag'
 };
 
 const commandGuidance = {
@@ -188,11 +191,23 @@ const commandGuidance = {
 		detail:
 			'Remove only an unchanged finished pair. Ignored files, unowned empty directories, dirty work, foreign receipts, live writers and submodules refuse. Both heads survive in UUID-scoped repository refs; interrupted deletion retains a removing journal for retry. This command needs no installed adapter. Explicit external root flags refuse.'
 	},
-	config: { positional: '', detail: 'Configuration namespace; use config migrate for the explicit schema transition.' },
+	config: { positional: '', detail: 'Configuration namespace; use `config migrate` for schema transitions or `config pin-digest` for `pin.hydratedTreeDigest`.' },
 	'config migrate': {
 		positional: '',
 		detail:
 			'Preview config v2/v3 to v4 with minimal-intervention@1 without importing a type adapter. --write explicitly applies the canonical conversion under the config lock; active operations and changed bytes refuse. Repeating an already-v4 conversion writes nothing. V4 permits pin.tag to be absent; pin.sha remains the immutable revision, pin.date the commit date, resolvedAt the resolution timestamp when known, and provenance declarative source/digest evidence. Ordinary v2/v3 writes preserve their schema. No fork is required.'
+	},
+	'config pin-digest': {
+		positional: '',
+		detail:
+			'Compute the deterministic `pin.hydratedTreeDigest` (`v1:<64-hex>`) for the configured pin from the fork tree without network access. Pass `--write` against a canonical tree to record it in schema-4 `codkit.json`; `--extra-lfs <dir>` is repeatable for additional Git LFS object stores.'
+	},
+	mirror: { positional: '', detail: 'Offline upstream mirror preparation namespace; choose `mirror export-no-lfs`.' },
+	'mirror export-no-lfs': {
+		positional: '',
+		flagLabels: { '--source': 'dir' },
+		detail:
+			'Export a history-preserving offline Git mirror with all Git LFS objects verified (SHA-256 and byte size) and embedded as ordinary blobs, and `filter=lfs`/`diff=lfs`/`merge=lfs` stripped from root and nested `.gitattributes`. Never modifies `--source` or reaches the network; verifies zero remaining LFS pointers, zero `filter=lfs` attributes, and matching `hydratedTreeDigest` on `--verify-tag`.'
 	},
 	where: {
 		positional: '',

@@ -11,6 +11,7 @@ import type { CodkitConfig } from './configFile.ts';
 import { runGit } from './gitx.ts';
 import { ckError } from './messages.ts';
 import type { ForkDirResolution } from './paths.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 
 export type PublishWorkspace = {
 	/** The scratch root of this run; everything under it goes with `release`. */
@@ -55,7 +56,8 @@ export function materializeWorkspace(
 		});
 		if (cloned.status !== 0) throw ckError('CONFIG', `cannot create disposable publish fork: ${firstLine(cloned.stderr)}`);
 		shareLfsContent(source.path, fork);
-		mustLocalGit(fork, ['checkout', '--quiet', '--detach', config.pin.sha], {}, `cannot check out publish pin ${config.pin.sha}`);
+		const localPinSha = localPinShaOf(fork, config);
+		mustLocalGit(fork, ['checkout', '--quiet', '--detach', localPinSha], {}, `cannot check out publish pin ${localPinSha}`);
 		copySupplyKit(source.path, fork, dependencyRoots);
 	} catch (error) {
 		release();

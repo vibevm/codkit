@@ -130,7 +130,7 @@ export function runImageset(options) {
     }
     for (const write of writes) {
         if (write.entry !== null) {
-            assertTargetAtPin(treeDir, options.pin.sha, write.entry);
+            assertTargetAtPin(treeDir, options.localPinSha ?? options.pin.sha, write.entry);
         }
     }
     for (const write of writes) {

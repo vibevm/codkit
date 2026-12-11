@@ -48,7 +48,7 @@ import type { PendingHeader } from '../lib/pendingHeader.ts';
 import { resolveContainedPath } from '../lib/pathSafety.ts';
 import { bytesAtPin } from '../lib/saveEngine.ts';
 import { PATCHES_DIR, toPosix } from '../lib/syncEngine.ts';
-import { checkTree } from '../lib/treeIdentity.ts';
+import { checkTree, localPinShaOf } from '../lib/treeIdentity.ts';
 
 const ID = '--id';
 const TYPE = '--type';
@@ -196,7 +196,7 @@ function locateTarget(treeDir: string, config: CodkitConfig, given: string, conv
 			target
 		);
 	}
-	if (newFile && bytesAtPin(treeDir, config.pin.sha, target) !== null) {
+	if (newFile && bytesAtPin(treeDir, localPinShaOf(treeDir, config), target) !== null) {
 		throw ckError(
 			'FORBIDDEN-TARGET',
 			'exists at the pin, so it is not a new file',

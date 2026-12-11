@@ -40,7 +40,7 @@ async function run(ctx) {
             ctx.out.info(`  ... and ${result.dirtyFiles.length - DIRTY_LIST_LIMIT} more`);
         }
     }
-    ctx.out.setData(buildData(result.checks, requireClean, result.dirtyFiles));
+    ctx.out.setData(buildData(result.checks, requireClean, result.dirtyFiles, result.resolvedPin ?? null));
     if (result.fatal !== null) {
         // Fatal: the tree cannot be used at all, and no codkit command fixes it.
         ctx.out.addError(result.fatal.toPayload());
@@ -58,7 +58,7 @@ async function run(ctx) {
     ctx.out.info('tree is usable');
     return EXIT_OK;
 }
-function buildData(checks, requireClean, dirtyFiles) {
+function buildData(checks, requireClean, dirtyFiles, resolvedPin) {
     const rendered = checks.map((check) => {
         const entry = { id: check.id, name: check.name, ok: check.ok };
         if (check.info !== undefined) {
@@ -66,12 +66,17 @@ function buildData(checks, requireClean, dirtyFiles) {
         }
         return entry;
     });
+    const data = { checks: rendered };
+    if (resolvedPin !== null) {
+        data['pinResolution'] = resolvedPin.mode;
+        data['localPinSha'] = resolvedPin.localSha;
+    }
     // `clean` appears only when the check actually ran: a fatal condition earlier
     // in the sequence stops it, and reporting `false` then would be a lie.
-    if (!requireClean || dirtyFiles === undefined) {
-        return { checks: rendered };
+    if (requireClean && dirtyFiles !== undefined) {
+        data['clean'] = dirtyFiles.length === 0;
     }
-    return { checks: rendered, clean: dirtyFiles.length === 0 };
+    return data;
 }
 export const checkTreeCommand = {
     name: 'check-tree',

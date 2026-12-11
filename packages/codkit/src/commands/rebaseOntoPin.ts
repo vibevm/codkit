@@ -12,7 +12,7 @@ import { rebaseOntoPin } from '../lib/rebaseOntoPin.ts';
 import type { RebaseOntoPinResult } from '../lib/rebaseOntoPin.ts';
 import { treeId } from '../lib/fingerprint.ts';
 import { withLock } from '../lib/lock.ts';
-import { checkTree, formatCheckLine } from '../lib/treeIdentity.ts';
+import { assertCanonicalPinForUpgrade, checkTree, formatCheckLine } from '../lib/treeIdentity.ts';
 
 const FEATURE_FAILURE_CODES = new Set([
 	'ARTIFACT-BROKEN',
@@ -43,6 +43,7 @@ async function run(ctx: CommandContext): Promise<number> {
 		ctx.out.addError(identity.fatal.toPayload());
 		return EXIT_ENVIRONMENT;
 	}
+	assertCanonicalPinForUpgrade(resolution.path, config, 'rebase-onto-pin');
 
 	return withLock(
 		ctx.patchesDir,

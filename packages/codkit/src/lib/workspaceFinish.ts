@@ -20,6 +20,7 @@ import { driftDirty } from './driftGuard.ts';
 import { ownedRootsOf } from './ownedRoots.ts';
 import { materializerOf } from './layers/ownExtensions.ts';
 import { foreignCommits } from './treeCommits.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 import { readRecordState } from './buildRuntime.ts';
 import { repoRelativePathProblem, resolveContainedPath } from './pathSafety.ts';
 import { runGit } from './gitx.ts';
@@ -71,11 +72,12 @@ export function finishWorkspace(options: {
 				if (forkHead !== record.fork.baseCommit)
 					throw ckError('CONFIG', 'workspace contains unextracted fork commits without a generated mark');
 			} else {
+				const localPinSha = localPinShaOf(record.fork.path, config);
 				const cache = readTreeCache(record.patchset.path, treeId(record.fork.path));
 				fingerprint = deltaFingerprint(record.patchset.path, config.pin.sha, declaredDiscipline(config));
 				if (
 					cache === null ||
-					cache.pinSha !== config.pin.sha ||
+					cache.pinSha !== localPinSha ||
 					cache.deltaFingerprint !== fingerprint ||
 					mark.deltaFingerprint !== fingerprint ||
 					mark.branchTip !== forkHead ||
@@ -84,14 +86,14 @@ export function finishWorkspace(options: {
 					throw ckError('CONFIG', 'workspace save/apply evidence is stale; save and reload before finish');
 				const commits = foreignCommits(
 					record.fork.path,
-					config.pin.sha,
+					localPinSha,
 					`${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}`
 				);
 				if (commits.commits.length > 0 || commits.anomaly !== null) throw ckError('CONFIG', 'workspace contains unextracted fork history');
 				const drift = driftDirty(
 					materializerOf(options.type),
 					record.fork.path,
-					ownedRootsOf(options.type, config.typeConfig, { treeDir: record.fork.path, pinSha: config.pin.sha }),
+					ownedRootsOf(options.type, config.typeConfig, { treeDir: record.fork.path, pinSha: localPinSha }),
 					record.patchset.path,
 					{
 						workspace: record,
@@ -102,7 +104,7 @@ export function finishWorkspace(options: {
 								materials.map((file) => file.path)
 							)
 						],
-						generated: { pinSha: config.pin.sha, branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}` }
+						generated: { pinSha: localPinSha, branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}` }
 					}
 				);
 				if (drift.dirty) throw ckError('DIRTY-TREE', 'workspace own/upstream work is not saved to its patchset');

@@ -11,7 +11,7 @@ import type { JsonValue } from '../lib/jsonOut.ts';
 import { ckError } from '../lib/messages.ts';
 import { formatForkTreeLine } from '../lib/paths.ts';
 import { checkTree, formatCheckLine } from '../lib/treeIdentity.ts';
-import type { TreeCheck } from '../lib/treeIdentity.ts';
+import type { ResolvedTreePin, TreeCheck } from '../lib/treeIdentity.ts';
 
 const REQUIRE_CLEAN = '--require-clean';
 
@@ -54,7 +54,7 @@ async function run(ctx: CommandContext): Promise<number> {
 			ctx.out.info(`  ... and ${result.dirtyFiles.length - DIRTY_LIST_LIMIT} more`);
 		}
 	}
-	ctx.out.setData(buildData(result.checks, requireClean, result.dirtyFiles));
+	ctx.out.setData(buildData(result.checks, requireClean, result.dirtyFiles, result.resolvedPin ?? null));
 
 	if (result.fatal !== null) {
 		// Fatal: the tree cannot be used at all, and no codkit command fixes it.
@@ -74,7 +74,12 @@ async function run(ctx: CommandContext): Promise<number> {
 	return EXIT_OK;
 }
 
-function buildData(checks: readonly TreeCheck[], requireClean: boolean, dirtyFiles: readonly string[] | undefined): JsonValue {
+function buildData(
+	checks: readonly TreeCheck[],
+	requireClean: boolean,
+	dirtyFiles: readonly string[] | undefined,
+	resolvedPin: ResolvedTreePin | null
+): JsonValue {
 	const rendered: JsonValue = checks.map((check) => {
 		const entry: { [key: string]: JsonValue } = { id: check.id, name: check.name, ok: check.ok };
 		if (check.info !== undefined) {
@@ -82,12 +87,17 @@ function buildData(checks: readonly TreeCheck[], requireClean: boolean, dirtyFil
 		}
 		return entry;
 	});
+	const data: { [key: string]: JsonValue } = { checks: rendered };
+	if (resolvedPin !== null) {
+		data['pinResolution'] = resolvedPin.mode;
+		data['localPinSha'] = resolvedPin.localSha;
+	}
 	// `clean` appears only when the check actually ran: a fatal condition earlier
 	// in the sequence stops it, and reporting `false` then would be a lie.
-	if (!requireClean || dirtyFiles === undefined) {
-		return { checks: rendered };
+	if (requireClean && dirtyFiles !== undefined) {
+		data['clean'] = dirtyFiles.length === 0;
 	}
-	return { checks: rendered, clean: dirtyFiles.length === 0 };
+	return data;
 }
 
 export const checkTreeCommand: CommandDefinition = {

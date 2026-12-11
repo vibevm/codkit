@@ -8,6 +8,7 @@ import { disciplineOf } from './discipline.js';
 import { runGit } from './gitx.js';
 import { licensePolicySnapshot } from './licensePolicy.js';
 import { captureReleaseArtifacts } from './releaseArtifacts.js';
+import { localPinShaOf } from './treeIdentity.js';
 export function captureComponentRelease(options) {
     try {
         if (!/^[0-9a-f]{40}$/.test(options.tip))
@@ -26,9 +27,10 @@ export function captureComponentRelease(options) {
         if (tip !== options.tip)
             return refuse('release tip must be an immutable full commit ID');
         const tree = git(options.forkDir, ['rev-parse', '--verify', `${tip}^{tree}`]);
-        const upstream = git(options.forkDir, ['rev-parse', '--verify', `${options.config.pin.sha}^{commit}`]);
+        const localPinSha = localPinShaOf(options.forkDir, options.config);
+        const upstream = git(options.forkDir, ['rev-parse', '--verify', `${localPinSha}^{commit}`]);
         const upstreamDate = git(options.forkDir, ['show', '-s', '--format=%cs', upstream]);
-        if (upstream !== options.config.pin.sha || upstreamDate !== options.config.pin.date)
+        if (upstream !== localPinSha || upstreamDate !== options.config.pin.date)
             return refuse('upstream revision or commit date differs from the release configuration');
         if (options.componentId === undefined && git(options.patchesDir, ['rev-parse', '--is-shallow-repository']) === 'true')
             return refuse('a shallow patchset requires an explicit component identifier');

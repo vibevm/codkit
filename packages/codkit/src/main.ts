@@ -13,7 +13,7 @@ import { bundlesRemoveCommand } from './commands/bundlesRemove.ts';
 import { checkTreeCommand } from './commands/checkTree.ts';
 import { ciCommand } from './commands/ci.ts';
 import { cloneCommand } from './commands/clone.ts';
-import { configCommand, configMigrateCommand } from './commands/config.ts';
+import { configCommand, configMigrateCommand, configPinDigestCommand } from './commands/config.ts';
 import { cycleCommand } from './commands/cycle.ts';
 import { forecastCommand } from './commands/forecast.ts';
 import { gcCommand } from './commands/gc.ts';
@@ -27,6 +27,7 @@ import { licenseAnnotateCommand, licenseCheckCommand, licenseCommand, licenseNot
 import { loadCommand } from './commands/load.ts';
 import { markerNewCommand } from './commands/markerNew.ts';
 import { markerReasonCommand } from './commands/markerReason.ts';
+import { mirrorCommand, mirrorExportNoLfsCommand } from './commands/mirror.ts';
 import { overlayApplyCommand, overlayCheckCommand, overlayNewCommand } from './commands/overlay.ts';
 import { packageCommand } from './commands/package.ts';
 import { previewCommand } from './commands/preview.ts';
@@ -64,7 +65,7 @@ import { assertTypeConfig } from './types/typeConfig.ts';
 const MAX_COMMAND_WORDS = 2;
 
 /** Width of the name column in `codkit --help`; the longest name plus two. */
-const HELP_NAME_COLUMN = 19;
+const HELP_NAME_COLUMN = 22;
 
 /** The one command-scoped help flag; a namespace answers it instead of usage. */
 const GLOBAL_FLAG_HELP_NAME = '--help';
@@ -83,6 +84,9 @@ const COMMANDS: ReadonlyMap<string, CommandDefinition> = new Map(
 		typesCommand,
 		configCommand,
 		configMigrateCommand,
+		configPinDigestCommand,
+		mirrorCommand,
+		mirrorExportNoLfsCommand,
 		checkTreeCommand,
 		cloneCommand,
 		loadCommand,
@@ -227,7 +231,7 @@ async function main(argv: readonly string[]): Promise<number> {
 		const patches = needsPatches ? requirePatchesDir(locations) : locations.patchesDir;
 		const patchRoot = patches?.path ?? '';
 		if (needsPatches && patches !== null) out.info(formatPatchesLine(patches));
-		const declared = matched.definition.configMode === 'none' || helpOnly ? null : loadConfig(patchRoot);
+		const declared = matched.definition.configMode === 'none' || helpOnly || patchRoot === '' ? null : loadConfig(patchRoot);
 		const config = declared === null || selection === null ? declared : workspaceConfig(declared, selection.record);
 		// PROP-016 ##TYPE-REGISTRY: the type is resolved once, here, and handed to
 		// the command with everything else it needs. A configuration always names

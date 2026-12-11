@@ -166,7 +166,12 @@ const COMMAND_FLAG_KINDS = new Map([
     // gen licensing and license annotate --own (PROP-007 CMD-GEN-LICENSING, CMD-LICENSE-ANNOTATE); --owner and --dry-run above
     ['--update', 'boolean'],
     ['--own', 'boolean'],
-    ['--replace-retired', 'boolean']
+    ['--replace-retired', 'boolean'],
+    // config pin-digest and mirror export-no-lfs (PROP-007 CMD-CONFIG-PIN-DIGEST, CMD-MIRROR); --write and --source above
+    ['--extra-lfs', 'repeatable'],
+    ['--out', 'value'],
+    ['--verify-tag', 'value'],
+    ['--force', 'boolean']
 ]);
 export function parseArgv(argv) {
     let workspace;

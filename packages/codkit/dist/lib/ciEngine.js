@@ -47,7 +47,7 @@ import { ownedRootsOf } from './ownedRoots.js';
 import { buildGeneratedTip, overlayMaterializationClassifier, overlayVarContext, patchSetCommitId, pinCommitDate, runSync } from './syncEngine.js';
 import { loadOverlays } from './layers/overlay.js';
 import { treeHeadError } from './treeCommits.js';
-import { checkTree, formatCheckLine } from './treeIdentity.js';
+import { checkTree, formatCheckLine, localPinShaOf } from './treeIdentity.js';
 import { runVerify } from './verifyEngine.js';
 import { assertGeneratedRefExclusive } from './worktrees.js';
 import { materializerOf } from './layers/ownExtensions.js';
@@ -213,11 +213,12 @@ export async function runCi(options) {
         }
         throw error;
     }
+    const localPinSha = localPinShaOf(tree, config);
     const known = [];
-    const drift = driftDirty(materializerOf(options.type), tree, ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha }), patchesDir, {
+    const drift = driftDirty(materializerOf(options.type), tree, ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha }), patchesDir, {
         untrackedIsDirt: false,
         workspace: config.workspace?.record,
-        generated: { pinSha: config.pin.sha, branch },
+        generated: { pinSha: localPinSha, branch },
         ...knownMaterializationExemption(patchesDir, tree, config, options.type, options.patchSetCommit, known)
     });
     if (known.length > 0) {
@@ -1139,8 +1140,9 @@ function firstLine(text) {
 function knownMaterializationExemption(patchesDir, tree, config, type, patchSetCommit, known) {
     try {
         const overlays = loadOverlays(patchesDir, type);
-        const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommit ?? patchSetCommitId(patchesDir));
-        return { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, config.pin.sha, context, known) };
+        const localPinSha = localPinShaOf(tree, config);
+        const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommit ?? patchSetCommitId(patchesDir));
+        return { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, known) };
     }
     catch {
         return {};

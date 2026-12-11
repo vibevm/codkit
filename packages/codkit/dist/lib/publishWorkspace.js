@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGit } from './gitx.js';
 import { ckError } from './messages.js';
+import { localPinShaOf } from './treeIdentity.js';
 export function materializeWorkspace(patchesDir, sha, source, config, dependencyRoots) {
     const root = mkdtempSync(join(tmpdir(), `codkit-publish-${sha.slice(0, 12)}-`));
     const snapshot = join(root, 'patchset');
@@ -33,7 +34,8 @@ export function materializeWorkspace(patchesDir, sha, source, config, dependency
         if (cloned.status !== 0)
             throw ckError('CONFIG', `cannot create disposable publish fork: ${firstLine(cloned.stderr)}`);
         shareLfsContent(source.path, fork);
-        mustLocalGit(fork, ['checkout', '--quiet', '--detach', config.pin.sha], {}, `cannot check out publish pin ${config.pin.sha}`);
+        const localPinSha = localPinShaOf(fork, config);
+        mustLocalGit(fork, ['checkout', '--quiet', '--detach', localPinSha], {}, `cannot check out publish pin ${localPinSha}`);
         copySupplyKit(source.path, fork, dependencyRoots);
     }
     catch (error) {

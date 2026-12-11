@@ -9,7 +9,7 @@
 // are removed before the child starts. Machine-level git configuration must
 // never change what codkit computes, and neither may the platform: `core.eol`
 // defaults to `native`, which is CRLF on Windows (##GIT-ENV-EOL).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ckError } from './messages.js';
@@ -165,7 +165,21 @@ export function runGitUserPathResolution(relative) {
 export function gitLocal(options) {
     return textResult(spawnGit(options, false));
 }
-function spawnGit(options, isolate) {
+/**
+ * Spawn an isolated streaming git child process (stdin/stdout/stderr piped)
+ * under the exact same environment isolation and network rules as `runGit`.
+ */
+export function spawnGitStream(options) {
+    const prepared = prepareGitInvocation(options, true);
+    return spawn('git', prepared.argv, {
+        cwd: options.cwd,
+        env: prepared.env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: false,
+        windowsHide: true
+    });
+}
+function prepareGitInvocation(options, isolate) {
     const netAllowed = options.netAllowed ?? false;
     const localTransportOnly = options.localTransportOnly === true;
     if (netAllowed && runOffline) {
@@ -195,9 +209,16 @@ function spawnGit(options, isolate) {
     }
     const baseConfig = isolateForRun && options.pathResolution !== true ? ISOLATED_CONFIG : BASE_CONFIG;
     const networkConfig = !netAllowed && options.pathResolution !== true ? offlineTransportConfig(options.cwd, localTransportOnly) : [];
-    const result = spawnSync('git', [...baseConfig, ...networkConfig, ...hardenDiffArgs(options.args)], {
+    return {
+        argv: [...baseConfig, ...networkConfig, ...hardenDiffArgs(options.args)],
+        env
+    };
+}
+function spawnGit(options, isolate) {
+    const prepared = prepareGitInvocation(options, isolate);
+    const result = spawnSync('git', prepared.argv, {
         cwd: options.cwd,
-        env,
+        env: prepared.env,
         maxBuffer: options.maxBuffer ?? DEFAULT_MAX_BUFFER,
         shell: false,
         windowsHide: true,

@@ -58,7 +58,7 @@ import type { TreeMark } from './treeCache.ts';
 import { foreignCommits, treeHeadError } from './treeCommits.ts';
 import type { TreeCommits } from './treeCommits.ts';
 import { changesSince } from './treeState.ts';
-import { checkTree } from './treeIdentity.ts';
+import { checkTree, localPinShaOf } from './treeIdentity.ts';
 import type { ProjectType } from '@codkit/type-api';
 import { assertGeneratedRefExclusive } from './worktrees.ts';
 
@@ -295,11 +295,12 @@ export function materializeConflicts(
 	// First pass, pure computation (the two-pass rule of ##SYNC-TWO-PASS): an
 	// artifact that does not apply, or a side that cannot be read, refuses the
 	// run while it still has written nothing.
+	const localPinSha = localPinShaOf(tree, config);
 	const merges = targets.map((target) =>
 		mergeConflictSides({
 			patchesDir,
 			treeDir: tree,
-			pinSha: config.pin.sha,
+			pinSha: localPinSha,
 			type: input.type,
 			base: treeState.base,
 			treeHead: treeState.head,
@@ -392,7 +393,8 @@ function continueStoppedSync(input: TwoWayInput, record: SyncTransaction): TwoWa
 	// refusals are the fresh run's, with one difference: the record's own
 	// conflicts are exempt from the both-sides refusal, because their
 	// resolution in the tree file IS the answer.
-	const treeState = foreignCommits(tree, config.pin.sha, branch);
+	const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
+	const treeState = foreignCommits(tree, localPinSha, branch);
 	const head = treeHeadError(treeState, branch);
 	if (head !== null) {
 		out.addError(head.toPayload());
@@ -401,7 +403,7 @@ function continueStoppedSync(input: TwoWayInput, record: SyncTransaction): TwoWa
 	const mark = readTreeMark(tree, (text) => {
 		out.warn(text);
 	});
-	const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: config.pin.sha, mark });
+	const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
 	if (loaded.kind === 'sha' && !checkLineage(patchesDir, loaded.sha).ok) {
 		out.addError(
 			patchsetMovedError({
@@ -418,7 +420,7 @@ function continueStoppedSync(input: TwoWayInput, record: SyncTransaction): TwoWa
 		return blocked(classified.classes, treeState.commits.length, { transaction: record.id });
 	}
 	const classes = classified.classes;
-	const roots = ownedRootsOf(input.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha });
+	const roots = ownedRootsOf(input.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
 	const ownClasses = classifyAllOwn(patchesDir, tree, roots, (root) => ownMarkFilesOf(mark, root)).filter((one) => one.kind !== 'same');
 	if (ownClasses.some((entry) => entry.kind === 'both-edited')) {
 		out.addError(
@@ -519,7 +521,7 @@ function differsFromSnapshot(treeDir: string, path: string, record: SyncTransact
 /** Snapshots the artifacts of every changed tree file the record does not carry yet. */
 function extendRecordSnapshots(input: TwoWayInput, record: SyncTransaction, treeState: TreeCommits): SyncTransaction {
 	const { patchesDir, resolution, config } = input;
-	const owned = ownedRootsOf(input.type, config.typeConfig, { treeDir: resolution.path, pinSha: config.pin.sha });
+	const owned = ownedRootsOf(input.type, config.typeConfig, { treeDir: resolution.path, pinSha: localPinShaOf(resolution.path, config) });
 	const changes = changesSince(resolution.path, treeState.base, { kind: 'worktree' }, owned);
 	const artifacts = changes.map((change) => `${PATCHES_DIR}/${encodePatchName(change.path)}`);
 	const fresh = artifacts.filter((artifact) => recordedRewriteOf(record, 'patchset', artifact) === null);
@@ -570,14 +572,15 @@ function classifySides(
 	mark: TreeMark | null,
 	treeState: TreeCommits
 ): { readonly classes: TargetClasses; readonly error: CkError | null } {
+	const localPinSha = localPinShaOf(input.resolution.path, input.config);
 	const classes = classifyTargets({
 		patchesDir: input.patchesDir,
 		treeDir: input.resolution.path,
-		pinSha: input.config.pin.sha,
+		pinSha: localPinSha,
 		type: input.type,
 		base: treeState.base,
 		mark,
-		roots: ownedRootsOf(input.type, input.config.typeConfig, { treeDir: input.resolution.path, pinSha: input.config.pin.sha }),
+		roots: ownedRootsOf(input.type, input.config.typeConfig, { treeDir: input.resolution.path, pinSha: localPinSha }),
 		commits: treeState.commits
 	});
 	if (classes.unknown) {

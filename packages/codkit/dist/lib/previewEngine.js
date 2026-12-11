@@ -35,6 +35,7 @@ import { ckError, isCkError } from './messages.js';
 import { guardStep, overlayTargets, packageStamps, restoreOverlayTargets, restoreScratch } from './packageEngine.js';
 import { packageOutputPaths } from './packagePaths.js';
 import { runCommands } from './packageRuntime.js';
+import { localPinShaOf } from './treeIdentity.js';
 import { hostCandidate, hostRefusal, resolveHost, sourceLabel } from './previewHost.js';
 import { PREVIEW_DIR, PREVIEW_RECORD_SCHEMA_VERSION, isolationProblem, isolationRefusal, previewStateDir, spawnPreviewHost, writePreviewRecord } from './previewIsolation.js';
 import { overlayVarContext, patchSetCommitId, pinCommitDate } from './syncEngine.js';
@@ -137,7 +138,8 @@ export function preparePreview(options) {
     out.info(`preview plan: ${previewStepPlan(flags.wait).join(' -> ')}`);
     const packageOptions = packageOptionsOf(options, env);
     const overlays = loadOverlays(patchesDir, type);
-    const context = overlayVarContext(config, pinCommitDate(tree, config.pin.sha), patchSetCommitId(patchesDir));
+    const localPinSha = localPinShaOf(tree, config);
+    const context = overlayVarContext(config, pinCommitDate(tree, localPinSha), patchSetCommitId(patchesDir));
     // 1. The guard of `load`, before any write (##CMD-PACKAGE step 1).
     const guard = guardStep(packageOptions, overlays, context);
     if (guard !== null) {
@@ -170,7 +172,7 @@ export function preparePreview(options) {
         // 3. The overlay targets, materialized the way `package` does it: the
         // host reads the target file itself (##CMD-PACKAGE step 2).
         for (const group of overlayTargets(overlays)) {
-            if (applyOverlaysToTree(group.overlays, tree, config.pin.sha, context).changed) {
+            if (applyOverlaysToTree(group.overlays, tree, localPinSha, context).changed) {
                 materialized.push(group.target);
             }
         }
@@ -285,7 +287,7 @@ export function preparePreview(options) {
 export function restorePreviewTargets(options, result) {
     const tree = options.resolution.path;
     const overlays = loadOverlays(options.patchesDir, options.type);
-    const context = overlayVarContext(options.config, pinCommitDate(tree, options.config.pin.sha), patchSetCommitId(options.patchesDir));
+    const context = overlayVarContext(options.config, pinCommitDate(tree, localPinShaOf(tree, options.config)), patchSetCommitId(options.patchesDir));
     const restored = restoreOverlayTargets(packageOptionsOf(options, options.env ?? process.env), overlays, context, result.materialized);
     const detail = restored.length === 0 ? 'this run materialized nothing to put back' : restored.join(', ');
     options.out.info(`preview restore: ok (${detail})`);

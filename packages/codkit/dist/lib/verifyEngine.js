@@ -49,7 +49,8 @@ import { NOTICE_NAME } from './licenceNotice.js';
 import { compareTrees } from './standardsPackage.js';
 import { PATCHES_DIR, generatedBranchName, toPosix } from './syncEngine.js';
 import { revParse } from './treeCache.js';
-import { checkTree } from './treeIdentity.js';
+import { checkTree, localPinShaOf, resolveTreePin } from './treeIdentity.js';
+import { isGitattributesPath } from './hydratedTree.js';
 import { licensingDocumentPaths, preservingLicenceDocumentPaths } from './licensingSurfaces.js';
 import { checkLicensing } from './verifyLicensing.js';
 /**
@@ -125,7 +126,26 @@ export function runVerify(options) {
     // each carries a manifest of the same shape, and every file inside it belongs
     // to exactly one unit of that manifest - own code nobody claimed is own code
     // nobody maintains, wherever the delta keeps it.
-    checkOwnedRoots(patchesDir, ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: config.pin.sha }), findings);
+    const resolvedPin = resolveTreePin(tree, config);
+    const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
+    if (resolvedPin?.mode === 'hydrated-mirror') {
+        for (const patch of patches) {
+            if (isGitattributesPath(patch.patch.targetPath)) {
+                warnings.push(`${patch.artifact}: targets ${patch.patch.targetPath}, whose LFS attributes are normalized on a hydrated no-LFS mirror; verify and edit .gitattributes against the canonical LFS tree`);
+            }
+        }
+        for (const resource of resources) {
+            if (isGitattributesPath(resource.target)) {
+                warnings.push(`${RESOURCE_MAP_PATH}: targets ${resource.target}, whose LFS attributes are normalized on a hydrated no-LFS mirror; verify against the canonical LFS tree`);
+            }
+        }
+        for (const rule of rules) {
+            if (isGitattributesPath(rule.target)) {
+                warnings.push(`${rule.artifactPath}: targets ${rule.target}, whose LFS attributes are normalized on a hydrated no-LFS mirror; verify against the canonical LFS tree`);
+            }
+        }
+    }
+    checkOwnedRoots(patchesDir, ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha }), findings);
     // (h2) What codkit delivered into the own layer: the installed runtime
     // library is byte-equal to the shipped one, and no record of the product
     // claims a path inside the root that belongs to codkit (PROP-015 sec. 4,
@@ -423,7 +443,7 @@ function checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, doc
             }
             return;
         }
-        const pinBytes = bytesAtPin(treeDir, config.pin.sha, patch.targetPath);
+        const pinBytes = bytesAtPin(treeDir, localPinShaOf(treeDir, config), patch.targetPath);
         if (pinBytes === null) {
             findings.push(finding('STALE-ARTIFACT', `${patch.header.id}: the target ${patch.targetPath} does not exist at pin ${pinKey(config.pin)}`, 'regenerate the patch against the current pin (codkit load, then codkit save), or move the change to the own layer', artifact));
             return;
@@ -480,8 +500,9 @@ function reportGuard(id, contractTests, testIds, artifact, reason, findings) {
 // (f) Rules
 // ---------------------------------------------------------------------------
 function checkRules(treeDir, config, rules, findings) {
+    const localPinSha = localPinShaOf(treeDir, config);
     for (const rule of rules) {
-        const pinBytes = bytesAtPin(treeDir, config.pin.sha, rule.target);
+        const pinBytes = bytesAtPin(treeDir, localPinSha, rule.target);
         if (pinBytes === null) {
             findings.push(finding('STALE-ARTIFACT', `${rule.id}: the target ${rule.target} does not exist at pin ${pinKey(config.pin)}`, 'point the rule at a file the pin carries, or retire the rule', rule.artifactPath));
             continue;
@@ -498,8 +519,9 @@ function checkRules(treeDir, config, rules, findings) {
 // (g) Overlays
 // ---------------------------------------------------------------------------
 function checkOverlays(type, treeDir, config, overlays, findings) {
+    const localPinSha = localPinShaOf(treeDir, config);
     for (const overlay of overlays) {
-        const report = checkOverlay(overlay, { type, treeDir, pinSha: config.pin.sha, pinOnly: true });
+        const report = checkOverlay(overlay, { type, treeDir, pinSha: localPinSha, pinOnly: true });
         for (const error of overlayDriftErrors(report.drift)) {
             findings.push(toFinding(error, overlay.artifactPath));
         }
@@ -674,7 +696,8 @@ function checkOwnExtensionLayer(materializer, patchesDir, treeDir, config, manif
         return;
     }
     const deltaRoot = materializer.deltaRoot;
-    for (const problem of checkOwnExtensions(materializer, patchesDir, manifest.extensions, (name) => pinShipsExtension(materializer, treeDir, config.pin.sha, name))) {
+    const localPinSha = localPinShaOf(treeDir, config);
+    for (const problem of checkOwnExtensions(materializer, patchesDir, manifest.extensions, (name) => pinShipsExtension(materializer, treeDir, localPinSha, name))) {
         findings.push(finding('OWN-EXTENSION-MANIFEST', problem.message, problem.hint, problem.file));
     }
     const hint = 'the delta is the source of truth: extract the tree-side edit with codkit save, or restore the tree with codkit load';
@@ -924,7 +947,8 @@ function checkCompleteness(type, patchesDir, treeDir, config, patches, overlays,
             'run codkit load first');
         return;
     }
-    const changed = changedPaths(treeDir, config.pin.sha, tip);
+    const localPinSha = localPinShaOf(treeDir, config);
+    const changed = changedPaths(treeDir, localPinSha, tip);
     if (changed === null) {
         warnings.push(`cannot diff ${pinKey(config.pin)} against ${branch}, so completeness was not checked`);
         return;
@@ -937,7 +961,7 @@ function checkCompleteness(type, patchesDir, treeDir, config, patches, overlays,
     // reported in the same words - `ci`, which built the branch, recognises the
     // finding as its own and drops it.
     const materializer = materializerOf(type);
-    const roots = ownedRootsOf(type, config.typeConfig, { treeDir, pinSha: config.pin.sha });
+    const roots = ownedRootsOf(type, config.typeConfig, { treeDir, pinSha: localPinSha });
     const extensionPrefixes = materializer === null ? [] : ownExtensionTreePrefixes(materializer, loadOwnManifest(patchesDir).extensions);
     // Inside an owned directory the pin is the boundary: a file the pin ships
     // there is an upstream file and is judged by the layer that changes it, not
@@ -987,7 +1011,7 @@ function checkCompleteness(type, patchesDir, treeDir, config, patches, overlays,
     const activeRemovals = materializedRemovals(removedEntries);
     if (activeRemovals.length > 0) {
         const branchFiles = listedFilesAtRef(treeDir, tip);
-        const pinFiles = listedFilesAtRef(treeDir, config.pin.sha);
+        const pinFiles = listedFilesAtRef(treeDir, localPinSha);
         for (const entry of activeRemovals) {
             const atPin = expandRemovedTargets([entry], pinFiles);
             if (atPin.length === 0) {

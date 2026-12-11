@@ -12,6 +12,7 @@ import { readContainedFile, writeContainedFileExclusive, hashContainedFile } fro
 import { bytesEqual, encodeUtf8 } from './bytes.js';
 import { runGit } from './gitx.js';
 import { ckError } from './messages.js';
+import { localPinShaOf } from './treeIdentity.js';
 export const workspaceBuildOutputSchema = z
     .strictObject({
     kind: z.literal('build-output'),
@@ -29,7 +30,7 @@ export const workspaceBuildOutputSchema = z
         ctx.addIssue({ code: 'custom', message: 'output kind/link snapshot differs' });
 });
 export function captureWorkspaceBuildOutputs(record, config, type, configSha256, authority, alreadyOwned) {
-    const roots = ownedRootsOf(type, config.typeConfig, { treeDir: record.fork.path, pinSha: config.pin.sha });
+    const roots = ownedRootsOf(type, config.typeConfig, { treeDir: record.fork.path, pinSha: localPinShaOf(record.fork.path, config) });
     const declared = [
         ...type.layout.cleanupWhitelist,
         ...type.build.packageOutputs,

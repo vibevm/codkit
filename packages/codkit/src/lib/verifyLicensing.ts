@@ -43,6 +43,7 @@ import { encodePatchName, parseCkpatch } from './patchFormat.ts';
 import { bytesAtPin } from './pinBytes.ts';
 import { RELEASE_LICENSING_FILE } from './releaseLicensing.ts';
 import { PATCHES_DIR } from './syncEngine.ts';
+import { localPinShaOf } from './treeIdentity.ts';
 import { finding } from './verifyEngine.ts';
 import type { Finding } from './verifyEngine.ts';
 import { readFileSync } from 'node:fs';
@@ -162,8 +163,9 @@ function checkUpstreamPreserving(options: LicensingCheckOptions, policy: Upstrea
 
 	const conventions = loadConventions(options.type, options.patchesDir);
 	const resources = loadResourceMap(options.patchesDir)?.entries ?? [];
+	const localPinSha = localPinShaOf(options.treeDir, options.config);
 	for (const treePath of policy.upstreamLicenceFiles) {
-		const pinBytes = bytesAtPin(options.treeDir, options.config.pin.sha, treePath);
+		const pinBytes = bytesAtPin(options.treeDir, localPinSha, treePath);
 		if (pinBytes === null) {
 			options.findings.push(finding('LICENSE-SURFACE', `upstream licence file ${treePath} does not exist at the pin`, hint, treePath));
 			continue;
@@ -250,7 +252,7 @@ function checkUpstreamPreserving(options: LicensingCheckOptions, policy: Upstrea
 				}
 			}
 			if (!setByOverlay) {
-				const pinBytes = bytesAtPin(options.treeDir, options.config.pin.sha, field.target);
+				const pinBytes = bytesAtPin(options.treeDir, localPinSha, field.target);
 				const pinText = pinBytes === null ? null : decodeUtf8Strict(pinBytes);
 				if (pinText !== null) {
 					try {

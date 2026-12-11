@@ -188,6 +188,7 @@ export type ClassifyInput = {
 export function classifyTargets(input: ClassifyInput): TargetClasses {
 	const marked = input.mark?.artifacts ?? null;
 	if (marked === null) {
+		const baseConfig = loadBaseConfig(input.patchesDir);
 		return {
 			treeOnly: [],
 			patchsetOnly: [],
@@ -196,7 +197,7 @@ export function classifyTargets(input: ClassifyInput): TargetClasses {
 			fingerprintMatches:
 				input.mark !== null &&
 				input.mark.deltaFingerprint ===
-					deltaFingerprint(input.patchesDir, input.pinSha, declaredDiscipline(loadBaseConfig(input.patchesDir) ?? { codkitConfig: 2 }))
+					deltaFingerprint(input.patchesDir, baseConfig?.pin.sha ?? input.pinSha, declaredDiscipline(baseConfig ?? { codkitConfig: 2 }))
 		};
 	}
 	const current = artifactMapOf(input.patchesDir);

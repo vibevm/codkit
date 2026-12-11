@@ -16,6 +16,7 @@ import { ckError } from './messages.js';
 import { assertExportTarget, writeExport } from './publishExport.js';
 import { lfsFlagsRefusal, orphanRefusal, shapeTip } from './publishTip.js';
 import { materializeWorkspace } from './publishWorkspace.js';
+import { localPinShaOf } from './treeIdentity.js';
 const ZERO_SHA = '0'.repeat(40);
 const SHA = /^[0-9a-f]{40}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
@@ -286,9 +287,10 @@ function releasePublishConfig(patchesDir, snapshot) {
  * file.
  */
 function releaseExclusions(exclude, snapshot, treeDir) {
+    const localPinSha = localPinShaOf(treeDir, snapshot);
     for (const entry of exclude) {
         const listed = runGit({
-            args: ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', snapshot.pin.sha, '--', entry],
+            args: ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', localPinSha, '--', entry],
             cwd: treeDir
         });
         if (listed.status !== 0) {

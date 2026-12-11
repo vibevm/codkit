@@ -78,6 +78,7 @@ export type ImagesetOptions = {
 	readonly treeDir: string;
 	readonly brandingDir: string;
 	readonly pin: { readonly tag: string; readonly sha: string };
+	readonly localPinSha?: string;
 	readonly dryRun: boolean;
 	readonly onInfo: (text: string) => void;
 	readonly onWarn: (text: string) => void;
@@ -201,7 +202,7 @@ export function runImageset(options: ImagesetOptions): { exitCode: number; repor
 	}
 	for (const write of writes) {
 		if (write.entry !== null) {
-			assertTargetAtPin(treeDir, options.pin.sha, write.entry);
+			assertTargetAtPin(treeDir, options.localPinSha ?? options.pin.sha, write.entry);
 		}
 	}
 

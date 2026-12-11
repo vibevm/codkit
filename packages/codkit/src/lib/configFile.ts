@@ -220,7 +220,7 @@ const CONFIG_KEYS: readonly string[] = [
 ];
 
 const PIN_KEYS: readonly string[] = ['tag', 'sha', 'date'];
-const REVISION_PIN_KEYS: readonly string[] = [...PIN_KEYS, 'resolvedAt', 'provenance'];
+const REVISION_PIN_KEYS: readonly string[] = [...PIN_KEYS, 'resolvedAt', 'provenance', 'hydratedTreeDigest'];
 
 /** Fields codkit.local.json may carry; the rest are pin-bearing and refused. */
 const LOCAL_ALLOWED_KEYS: readonly string[] = [
@@ -464,7 +464,8 @@ export function serializeBaseConfig(config: CodkitConfig): string {
 					sha: config.pin.sha,
 					date: config.pin.date,
 					...(config.pin.resolvedAt === undefined ? {} : { resolvedAt: config.pin.resolvedAt }),
-					...(config.pin.provenance === undefined ? {} : { provenance: config.pin.provenance })
+					...(config.pin.provenance === undefined ? {} : { provenance: config.pin.provenance }),
+					...(config.pin.hydratedTreeDigest === undefined ? {} : { hydratedTreeDigest: config.pin.hydratedTreeDigest })
 				}
 			: config.pin;
 	const parsed = parseBaseConfig(
@@ -483,7 +484,8 @@ export function serializeBaseConfig(config: CodkitConfig): string {
 			sha: parsed.pin.sha,
 			date: parsed.pin.date,
 			...(parsed.pin.resolvedAt === undefined ? {} : { resolvedAt: parsed.pin.resolvedAt }),
-			...(parsed.pin.provenance === undefined ? {} : { provenance: parsed.pin.provenance })
+			...(parsed.pin.provenance === undefined ? {} : { provenance: parsed.pin.provenance }),
+			...(parsed.pin.hydratedTreeDigest === undefined ? {} : { hydratedTreeDigest: parsed.pin.hydratedTreeDigest })
 		},
 		upstreamAnchorCommit: parsed.upstreamAnchorCommit,
 		type: parsed.type,
