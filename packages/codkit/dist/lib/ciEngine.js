@@ -990,7 +990,7 @@ export function productTestsStep(type, patchesDir, treeDir, ownRoot, out, run = 
             detail: 'no runnable own product/contract tests found',
             error: {
                 code: 'LOG-INCOMPLETE',
-                message: `the build profile cannot run product tests: ${root} has no test/**/*.test.ts or .js files`,
+                message: `the build profile cannot run product tests: ${root} has no test/**/*.test.{ts,js,mjs,cjs} files`,
                 hint: 'add the own contract/guard tests required by PROP-010 sec. 4, then re-run the build profile'
             },
             exitCode: EXIT_ENVIRONMENT
@@ -1108,7 +1108,7 @@ function renderCommand(command) {
  * upstream family, and the engine only has to find the files a run would carry.
  */
 function isProductTestFile(relative) {
-    return /(^|\/)test\/.*\.(test|spec)\.(ts|js|tsx)$/.test(relative);
+    return /(^|\/)test\/.*\.(test|spec)\.(ts|js|tsx|mjs|cjs)$/.test(relative);
 }
 // ---------------------------------------------------------------------------
 // The summary

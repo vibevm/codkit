@@ -272,7 +272,7 @@ export function ownTestIds(patchesDir: string): ReadonlySet<string> {
 	const ids = new Set<string>();
 	const sources: TestSource[] = [];
 	for (const relative of listOwnFiles(root, { refuseSymlinks: true })) {
-		if (!relative.endsWith('.ts') && !relative.endsWith('.js') && !relative.endsWith('.mjs')) {
+		if (!relative.endsWith('.ts') && !relative.endsWith('.js') && !relative.endsWith('.mjs') && !relative.endsWith('.cjs')) {
 			continue;
 		}
 		let text: string;

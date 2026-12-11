@@ -162,7 +162,7 @@ export function ownTestIds(patchesDir) {
     const ids = new Set();
     const sources = [];
     for (const relative of listOwnFiles(root, { refuseSymlinks: true })) {
-        if (!relative.endsWith('.ts') && !relative.endsWith('.js') && !relative.endsWith('.mjs')) {
+        if (!relative.endsWith('.ts') && !relative.endsWith('.js') && !relative.endsWith('.mjs') && !relative.endsWith('.cjs')) {
             continue;
         }
         let text;
