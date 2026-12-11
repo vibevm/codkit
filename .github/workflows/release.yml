@@ -231,7 +231,7 @@ jobs:
             echo ""
             echo '```sh'
             echo "npm install --prefix . ./codkit-${VER}.tgz ./codkit-type-api-${VER}.tgz ./codkit-type-generic-${VER}.tgz \\"
-            echo "  ./codkit-type-theia-${VER}.tgz ./codkit-type-vscode-${VER}.tgz ./codkit-type-vscode-extension-${VER}.tgz"
+            echo "  ./codkit-type-npm-package-${VER}.tgz ./codkit-type-theia-${VER}.tgz ./codkit-type-vscode-${VER}.tgz ./codkit-type-vscode-extension-${VER}.tgz"
             echo "./node_modules/.bin/codkit types"
             echo '```'
             echo ""

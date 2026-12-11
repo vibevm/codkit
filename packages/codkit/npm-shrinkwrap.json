@@ -1,12 +1,12 @@
 {
   "name": "codkit",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "codkit",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "license": "UPL-1.0",
       "dependencies": {
         "@resvg/resvg-js": "2.6.2",
