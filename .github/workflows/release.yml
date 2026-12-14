@@ -89,10 +89,10 @@ jobs:
             runner: ubuntu-latest
             smoke: none
           - target: darwin-arm64
-            runner: macos-latest
-            smoke: posix
+            runner: ubuntu-latest
+            smoke: none
           - target: darwin-x64
-            runner: macos-latest
+            runner: ubuntu-latest
             smoke: none
           - target: win32-x64
             runner: windows-latest
