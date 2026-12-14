@@ -72,8 +72,8 @@ describe('the declarative manifest', () => {
 		const result = validateTypeManifest(raw, {
 			id: TYPE_ID,
 			package: '@codkit/type-vscode-extension',
-			version: '1.2.0',
-			engineVersion: '1.2.0'
+			version: '1.3.0',
+			engineVersion: '1.3.0'
 		});
 		expect(result.ok, result.ok ? '' : result.problem.message).toBe(true);
 		if (!result.ok) {
