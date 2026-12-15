@@ -172,9 +172,40 @@ jobs:
           path: target/release-bundles/codkit-*
           if-no-files-found: error
 
+  build-npm-package:
+    name: Build npm package (@vibevm/codkit)
+    needs: verify-and-kit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-and-kit.outputs.tag }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Download supply kit
+        uses: actions/download-artifact@v4
+        with:
+          name: supply-kit
+          path: target/supply-kit
+
+      - name: Build and smoke-test @vibevm/codkit tarball
+        run: node tools/build-npm-package.mjs --kit-dir target/supply-kit --out target/npm-package --smoke-test
+
+      - name: Upload npm package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: target/npm-package/vibevm-codkit-*.tgz
+          if-no-files-found: error
+
   publish-github-release:
     name: Publish GitHub Release
-    needs: [verify-and-kit, build-bundles]
+    needs: [verify-and-kit, build-bundles, build-npm-package]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -226,6 +257,13 @@ jobs:
             echo "| Linux x64 (musl, Alpine) | \`codkit-${VER}-linux-x64-musl.tar.gz\` |"
             echo "| macOS x64 | \`codkit-${VER}-darwin-x64.tar.gz\` |"
             echo "| macOS arm64 | \`codkit-${VER}-darwin-arm64.tar.gz\` |"
+            echo ""
+            echo "**npm package.** Install globally from npm or from the standalone release tarball \`vibevm-codkit-${VER}.tgz\`:"
+            echo ""
+            echo '```sh'
+            echo "npm install -g @vibevm/codkit@${VER}"
+            echo "codkit types"
+            echo '```'
             echo ""
             echo "**Supply kit.** Platform-independent npm tarballs with \`kit-manifest.json\`:"
             echo ""
