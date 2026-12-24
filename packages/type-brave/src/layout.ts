@@ -3,6 +3,8 @@
 // auto-included `//<brave.dir>`, build/gclient cleanup whitelist, and optional
 // touched-upstream file budget.
 
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { oneOwnedDirectory } from '@codkit/type-api';
 import type { LayoutArea, Refusal } from '@codkit/type-api';
 import type { BraveTypeConfig } from './configSchema.ts';
@@ -38,8 +40,49 @@ export const DEFAULT_CLEANUP_WHITELIST: readonly string[] = [
 	'/.cipd/',
 	'/.depot_tools/',
 	'/build/util/LASTCHANGE',
-	'/build/util/LASTCHANGE.*'
+	'/build/util/LASTCHANGE.*',
+	'/build/config/siso/brave_siso_config.star',
+	'/chrome/app/theme/brave/',
+	'/chrome/app/theme/brave_origin/',
+	'/chrome/app/theme/default_100_percent/brave/',
+	'/chrome/app/theme/default_100_percent/brave_origin/',
+	'/chrome/app/theme/default_200_percent/brave/',
+	'/chrome/app/theme/default_200_percent/brave_origin/',
+	'/chrome/app/brave*_strings.grd',
+	'/chrome/app/settings_brave_strings.grdp',
+	'/components/components_brave*_strings.grd',
+	'/components/vector_icons/brave/',
+	'/components/vector_icons/brave_origin/',
+	'/chrome/installer/setup/brave_behaviors.cc',
+	'/chrome/installer/setup/brave_origin_behaviors.cc',
+	'/third_party/siso/'
 ];
+
+/**
+ * Read sibling `.gclient_entries` so `--fresh` cleanup preserves every hydrated
+ * non-Git CIPD/GCS DEPS directory (clang, rust-toolchain, sysroots, gn, node).
+ */
+export function gclientEntriesCleanupWhitelist(treeDir: string): readonly string[] {
+	const found = new Set<string>();
+	for (const candidate of [join(dirname(treeDir), '.gclient_entries'), join(treeDir, '.gclient_entries')]) {
+		if (!existsSync(candidate)) continue;
+		let text: string;
+		try {
+			text = readFileSync(candidate, 'utf8');
+		} catch {
+			continue;
+		}
+		for (const match of text.matchAll(/^\s*['"]([^'"]+)['"]\s*:/gmu)) {
+			const rawKey = match[1] ?? '';
+			const dirPart = rawKey.split(':', 1)[0] ?? '';
+			if (!dirPart.startsWith('src/')) continue;
+			const rel = dirPart.slice('src/'.length).replace(/\/+$/u, '');
+			if (rel === '' || !isSafeTreePath(rel) || /[*?[\]\\]/u.test(rel)) continue;
+			found.add(`/${rel}/`);
+		}
+	}
+	return [...found].sort();
+}
 
 export const FORBIDDEN_PATCH_TARGETS: readonly string[] = ['chrome/VERSION', '.gclient', '.gclient_entries'];
 
@@ -90,6 +133,7 @@ export function makeLayout(config: BraveTypeConfig): LayoutArea {
 		ownRoots: ({ ownRoot }) => oneOwnedDirectory(ownRoot),
 		ownExtensionPath: () => null,
 		cleanupWhitelist: whitelist,
+		extraCleanupWhitelist: gclientEntriesCleanupWhitelist,
 		protectNestedGitRepos: true,
 		patchedRepos,
 		...(config.maxTouchedUpstreamFiles === undefined ? {} : { maxTouchedUpstreamFiles: config.maxTouchedUpstreamFiles }),

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -227,5 +227,64 @@ describe('Origin GN preset, build scripts, guard tests, and advisory readers', (
 				listGitTree: () => []
 			})
 		).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'brave-core commit', ok: true })]));
+	});
+
+	it('protects CIPD/GCS dirs from sibling .gclient_entries and writes gn.imports before sorted args', () => {
+		const root = mkdtempSync(join(tmpdir(), 'codkit-brave-gclient-'));
+		try {
+			const src = join(root, 'src');
+			mkdirSync(src, { recursive: true });
+			writeFileSync(
+				join(root, '.gclient_entries'),
+				[
+					'entries = {',
+					"  'src': 'https://chromium.googlesource.com/chromium/src.git',",
+					"  'src/third_party/llvm-build/Release+Asserts:Linux_x64/clang.tar.xz': 'gs://bucket/clang',",
+					"  'src/third_party/rust-toolchain:Linux_x64/rust.tar.xz': 'gs://bucket/rust',",
+					"  'src/buildtools/linux64:gn/gn/linux-amd64': 'https://cipd/gn',",
+					'}'
+				].join('\n'),
+				'utf8'
+			);
+			const configured = projectTypeFor(
+				configSchema.parse({
+					ownRoot: 'vibevm',
+					brave: { tag: 'v1.101.68', sha: SHA_A },
+					gn: {
+						outDir: 'out/Release',
+						imports: ['//brave/build/args/brave_defaults.gni', '//brave/build/args/brave_origin/branding_defaults.gni'],
+						args: { safe_browsing_mode: 1, safebrowsing_api_endpoint: '' }
+					}
+				})
+			);
+			expect(configured.layout.extraCleanupWhitelist?.(src)).toEqual([
+				'/buildtools/linux64/',
+				'/third_party/llvm-build/Release+Asserts/',
+				'/third_party/rust-toolchain/'
+			]);
+			expect(BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS.enable_brave_vpn_v1).toBe(false);
+			expect(BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS.enable_brave_vpn_v2).toBe(false);
+
+			const run = spawnSync(
+				process.execPath,
+				[
+					WRITE_ARGS_SCRIPT,
+					'--tree-dir',
+					src,
+					'--out-dir',
+					'out/Release',
+					'--imports-json',
+					JSON.stringify(['//brave/build/args/brave_defaults.gni']),
+					'--args-json',
+					JSON.stringify({ is_debug: false, safe_browsing_mode: 1 })
+				],
+				{ encoding: 'utf8' }
+			);
+			expect(run.status).toBe(0);
+			const written = readFileSync(join(src, 'out', 'Release', 'args.gn'), 'utf8');
+			expect(written).toContain('import("//brave/build/args/brave_defaults.gni")\nis_debug = false\nsafe_browsing_mode = 1\n');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

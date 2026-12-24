@@ -16,7 +16,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 function run(command, args, cwd, env = process.env) {
-	const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', stdio: 'pipe' });
+	const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', stdio: 'pipe', maxBuffer: 256 * 1024 * 1024 });
 	if (result.error) throw result.error;
 	return result;
 }

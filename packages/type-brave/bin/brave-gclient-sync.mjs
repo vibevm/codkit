@@ -17,7 +17,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 function run(command, args, cwd, env = process.env) {
-	const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', stdio: 'pipe' });
+	const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', stdio: 'pipe', maxBuffer: 256 * 1024 * 1024 });
 	if (result.error) throw result.error;
 	return result;
 }
@@ -182,13 +182,19 @@ function main(argv) {
 	const customVars = JSON.parse(customVarsJson);
 	const extraArgs = JSON.parse(extraArgsJson);
 
-	const env = { ...process.env, DEPOT_TOOLS_UPDATE: '0' };
+	const pathSep = process.platform === 'win32' ? ';' : ':';
+	const braveScriptDir = resolve(absTree, ...braveDir.split('/'), 'script');
+	const env = {
+		...process.env,
+		DEPOT_TOOLS_UPDATE: '0',
+		PYTHONPATH: process.env.PYTHONPATH ? `${braveScriptDir}${pathSep}${process.env.PYTHONPATH}` : braveScriptDir
+	};
 	if (depotToolsDir !== '') {
 		const absDepot = resolve(depotToolsDir);
 		if (!existsSync(absDepot)) {
 			throw new Error(`depot_tools directory not found: ${absDepot}`);
 		}
-		env.PATH = `${absDepot}${process.platform === 'win32' ? ';' : ':'}${env.PATH ?? ''}`;
+		env.PATH = `${absDepot}${pathSep}${env.PATH ?? ''}`;
 	}
 
 	if (dryRun) {

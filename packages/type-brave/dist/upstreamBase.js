@@ -46,6 +46,11 @@ export function planBraveUpstreamBase(config, ctx) {
                         targetPath: 'chrome/VERSION',
                         bytes: updated,
                         mode: '100644'
+                    }, {
+                        id: 'brave/version-sidecar',
+                        targetPath: 'chrome/VERSION.chromium',
+                        bytes: rawChromeBytes,
+                        mode: '100644'
                     });
                 }
             }

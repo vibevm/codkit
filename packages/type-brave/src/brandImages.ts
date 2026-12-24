@@ -9,7 +9,7 @@ import { STANDARD_IMAGE_CODECS } from '@codkit/type-api';
 import type { BrandImagesArea, ImageTargetPattern } from '@codkit/type-api';
 import type { BraveTypeConfig } from './configSchema.ts';
 
-const WORDMARK_EXCLUDE = ['product_logo_name_22.png', 'product_logo_name_22_white.png'];
+const WORDMARK_EXCLUDE = ['product_logo_name_22.png', 'product_logo_name_22_white.png', 'product_logo_name_48.png'];
 
 function chromiumBaseTargets(): readonly ImageTargetPattern[] {
 	return [

@@ -282,4 +282,25 @@ describe('bin helpers: write-args-gn and gclient-sync', () => {
 		expect(bad.status).not.toBe(0);
 		expect(bad.stderr).toContain('saved-by-gclient-deadbeef');
 	});
+
+	it('protects non-Git CIPD/GCS dirs from sibling .gclient_entries via extraCleanupWhitelist', () => {
+		const root = mkdtempSync(join(tmpdir(), 'codkit-chromium-gclient-entries-'));
+		temps.push(root);
+		const src = join(root, 'src');
+		mkdirSync(src, { recursive: true });
+		writeFileSync(
+			join(root, '.gclient_entries'),
+			[
+				'entries = {',
+				"  'src': 'https://chromium.googlesource.com/chromium/src.git',",
+				"  'src/buildtools/linux64:gn/gn/linux-amd64': 'https://cipd/gn',",
+				"  'src/third_party/llvm-build/Release+Asserts:clang.tar.xz': 'gs://clang',",
+				"  'src/../escape': 'bad',",
+				'}'
+			].join('\n'),
+			'utf8'
+		);
+		const configured = projectTypeFor(configSchema.parse({ ownRoot: 'vibevm' }));
+		expect(configured.layout.extraCleanupWhitelist?.(src)).toEqual(['/buildtools/linux64/', '/third_party/llvm-build/Release+Asserts/']);
+	});
 });

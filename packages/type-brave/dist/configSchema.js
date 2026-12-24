@@ -30,7 +30,8 @@ export const BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS = {
     enable_ai_chat: false,
     enable_local_ai: false,
     enable_brave_news: false,
-    enable_brave_vpn: false,
+    enable_brave_vpn_v1: false,
+    enable_brave_vpn_v2: false,
     enable_tor: false,
     enable_brave_talk: false,
     enable_playlist: false,
@@ -57,6 +58,7 @@ const braveLayerSchema = z
 const gnConfigSchema = z
     .object({
     outDir: safePath.default('out/Default'),
+    imports: z.array(z.string().min(1)).default([]),
     args: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/u), gnArgValue).default({}),
     targets: z.array(z.string().min(1)).default([]),
     cycleGates: z.array(z.string().min(1)).default([]),

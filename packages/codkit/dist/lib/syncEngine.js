@@ -678,7 +678,8 @@ export function runSync(options) {
         // --fresh cleanup used to delete user untracked files and only then learn
         // that a sibling held the generated branch.
         if (options.fresh) {
-            cleaned = cleanUntracked(tree, roots, conventions, config.workspace?.record, options.type.layout.protectNestedGitRepos === true);
+            const extraWhitelist = options.type.layout.extraCleanupWhitelist?.(tree) ?? [];
+            cleaned = cleanUntracked(tree, roots, conventions, config.workspace?.record, options.type.layout.protectNestedGitRepos === true, extraWhitelist);
             out.info(`fresh: removed ${cleaned} untracked path(s), kept everything the cleanup whitelist protects`);
         }
         // Checkout patched child repositories deepest-first BEFORE moving `src`,
@@ -1413,11 +1414,12 @@ function* batches(paths) {
  * minus the whitelist is what gets removed. Discipline: what is not on the list
  * goes away.
  */
-export function cleanUntracked(treeDir, roots, conventions, workspace, protectNestedGitRepos = false) {
+export function cleanUntracked(treeDir, roots, conventions, workspace, protectNestedGitRepos = false, extraWhitelist = []) {
+    const effectiveWhitelist = extraWhitelist.length === 0 ? conventions.cleanupWhitelist : [...conventions.cleanupWhitelist, ...extraWhitelist];
     // File by file, never `--directory`: a collapsed directory entry would hide
     // whitelisted content nested inside an untracked one (a build output under an
     // untracked materialization root, for instance) and take it down with it.
-    const ignoredExcludes = safeExcludeDirectoryPathspecs(treeDir, roots, conventions.cleanupWhitelist);
+    const ignoredExcludes = safeExcludeDirectoryPathspecs(treeDir, roots, effectiveWhitelist);
     const ignoredArgs = ignoredExcludes.length > 0
         ? ['--others', '--ignored', '--exclude-standard', '-z', '--', '.', ...ignoredExcludes]
         : ['--others', '--ignored', '--exclude-standard', '-z'];
@@ -1451,7 +1453,7 @@ export function cleanUntracked(treeDir, roots, conventions, workspace, protectNe
             collectAncestors(path, emptied);
             continue;
         }
-        if (matchesCleanupWhitelist(path, conventions.cleanupWhitelist)) {
+        if (matchesCleanupWhitelist(path, effectiveWhitelist)) {
             continue;
         }
         rmSync(join(treeDir, ...path.split('/')), { recursive: true, force: true });

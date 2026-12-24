@@ -5,7 +5,7 @@
 // Brave's own `<brave.dir>/app/theme/{brave,brave_origin}/**` targets (discovered
 // cleanly via globs so both standard and Origin-branded trees work without noise).
 import { STANDARD_IMAGE_CODECS } from '@codkit/type-api';
-const WORDMARK_EXCLUDE = ['product_logo_name_22.png', 'product_logo_name_22_white.png'];
+const WORDMARK_EXCLUDE = ['product_logo_name_22.png', 'product_logo_name_22_white.png', 'product_logo_name_48.png'];
 function chromiumBaseTargets() {
     return [
         {

@@ -107,10 +107,18 @@ export function effectiveGnArgs(config: BraveTypeConfig): Readonly<Record<string
 export function writeArgsGnCommand(config: BraveTypeConfig): BuildCommand {
 	const outDir = config.gn?.outDir ?? 'out/Default';
 	const argsJson = JSON.stringify(effectiveGnArgs(config));
+	const imports = config.gn?.imports ?? [];
 	return {
 		label: 'write args.gn',
 		command: process.execPath,
-		args: [WRITE_ARGS_GN_SCRIPT, '--out-dir', outDir, '--args-json', argsJson]
+		args: [
+			WRITE_ARGS_GN_SCRIPT,
+			'--out-dir',
+			outDir,
+			'--args-json',
+			argsJson,
+			...(imports.length === 0 ? [] : ['--imports-json', JSON.stringify(imports)])
+		]
 	};
 }
 

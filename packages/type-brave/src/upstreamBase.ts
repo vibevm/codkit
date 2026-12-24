@@ -74,12 +74,20 @@ export function planBraveUpstreamBase(config: BraveTypeConfig, ctx: UpstreamBase
 			if (version !== null) {
 				const updated = renderBraveChromeVersion(Buffer.from(rawChromeBytes).toString('utf8'), version);
 				if (updated !== null) {
-					rootRewrites.push({
-						id: 'brave/version-update',
-						targetPath: 'chrome/VERSION',
-						bytes: updated,
-						mode: '100644'
-					});
+					rootRewrites.push(
+						{
+							id: 'brave/version-update',
+							targetPath: 'chrome/VERSION',
+							bytes: updated,
+							mode: '100644'
+						},
+						{
+							id: 'brave/version-sidecar',
+							targetPath: 'chrome/VERSION.chromium',
+							bytes: rawChromeBytes,
+							mode: '100644'
+						}
+					);
 				}
 			}
 		}

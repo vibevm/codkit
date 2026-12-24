@@ -90,6 +90,13 @@ export type LayoutArea = {
 	 */
 	readonly cleanupWhitelist: readonly string[];
 	/**
+	 * Optional tree-dependent cleanup whitelist entries resolved from the fork
+	 * tree at runtime (for example, hydrated non-Git dependency directories
+	 * recorded in a sibling manifest outside the Git root). Merged with
+	 * `cleanupWhitelist` during `--fresh` cleanup.
+	 */
+	readonly extraCleanupWhitelist?: (treeDir: string) => readonly string[];
+	/**
 	 * When true, `cleanUntracked` never removes files inside nested Git
 	 * repositories (sub-checkouts containing a `.git` directory or pointer file,
 	 * such as Chromium DEPS sub-repos).
