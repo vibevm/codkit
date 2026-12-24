@@ -9,7 +9,7 @@
 // writes is inside it - the bundler writes into `dist/` or `out/` of the
 // extension root (##VSX-ONE-OWNED-DIRECTORY).
 
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 import type { LayoutArea, OwnedDirectory, Refusal } from '@codkit/type-api';
 import type { VsxTypeConfig } from './configSchema.ts';
 
@@ -125,6 +125,7 @@ export function makeLayout(config: VsxTypeConfig): LayoutArea {
 		ownRoots: (layoutConfig): readonly OwnedDirectory[] => oneOwnedDirectory(layoutConfig.ownRoot),
 		ownExtensionPath: () => null,
 		cleanupWhitelist: cleanupWhitelistOf(config),
+		...multiRepoLayoutFields(config),
 		forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
 	};
 }

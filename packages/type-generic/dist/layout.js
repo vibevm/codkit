@@ -7,7 +7,7 @@
 // extensions - a family with no extension host has nowhere to materialize one -
 // and no forbidden patch targets beyond the overlay targets the engine adds
 // from the layers area.
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 /** ##TYPE-GENERIC: any directory of the tree, named from its root. */
 export function ownRootProblem(ownRoot) {
     if (ownRoot === '') {
@@ -32,7 +32,7 @@ export function ownRootProblem(ownRoot) {
  * so it comes from `typeConfig.ownBuildOutputs` and is empty when nothing is
  * declared.
  */
-export function makeLayout(cleanupWhitelist, ownBuildOutputs = []) {
+export function makeLayout(cleanupWhitelist, ownBuildOutputs = [], multiRepo = {}) {
     return {
         ownRootProblem,
         ownRoots: (config) => oneOwnedDirectory(config.ownRoot, ownBuildOutputs),
@@ -40,6 +40,7 @@ export function makeLayout(cleanupWhitelist, ownBuildOutputs = []) {
         // refuses the layer through the capability rather than through a path.
         ownExtensionPath: () => null,
         cleanupWhitelist,
+        ...multiRepoLayoutFields(multiRepo),
         forbiddenPatchTargets: []
     };
 }

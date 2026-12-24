@@ -12,7 +12,7 @@ import { conventions } from './conventions.js';
 import { generators } from './generators.js';
 import { identity } from './identity.js';
 import { layers } from './layers.js';
-import { layout } from './layout.js';
+import { makeLayout } from './layout.js';
 import { licensing } from './licensing.js';
 import { runtime } from './runtime.js';
 import { standards } from './standards.js';
@@ -44,7 +44,7 @@ export function projectTypeFor(config) {
         capabilities: new Set(CAPABILITIES),
         configSchema,
         identity,
-        layout,
+        layout: makeLayout(config),
         layers,
         build: makeBuild(config),
         advisory,
@@ -79,7 +79,7 @@ export { conventions, FORBIDDEN_SERVICE_IDS, SUBSYSTEMS } from './conventions.js
 export { brandGraft, bundleGuard, featureClassName, featureSkeleton, generators, settingId } from './generators.js';
 export { identity } from './identity.js';
 export { BUILT_IN_EXTENSIONS_CACHE, BUNDLE_NAME_PATTERN, bundles, EXTENSION_TARGETS, extensionTargetOf, entryModule, layers, overlayTargets, ownExtensions, serviceOverride } from './layers.js';
-export { layout, OWN_ROOT_PREFIX } from './layout.js';
+export { layout, makeLayout, OWN_ROOT_PREFIX } from './layout.js';
 export { COMPONENT_LICENCE_DIRECTORY, LICENCE_FIELDS, LICENCE_GUARD_PATH, LICENCE_RENDERINGS, licenceGuard, licensing, UPSTREAM_LICENCE_FILES } from './licensing.js';
 export { runtime } from './runtime.js';
 export { standards } from './standards.js';

@@ -11,6 +11,7 @@
 // unknown fields are refused, and every refusal becomes `CK-E-CONFIG` naming
 // the field (`spec://codkit/modules/codkit/PROP-016#TYPE-CONFIG-FIELD`).
 
+import { isSafeRepoPrefix } from '@codkit/type-api';
 import { z } from 'zod';
 import { isTreePath, ownRootProblem, treePath } from './layout.ts';
 
@@ -144,6 +145,10 @@ export const configSchema = z
 		localeManifests: z.array(treePathSchema).optional(),
 		/** ##VSX-CLEANUP-WHITELIST: patterns added to the family's whitelist. */
 		cleanupWhitelist: z.array(z.string().min(1)).optional(),
+		/** Optional nested sub-repositories (`"//<rel>"`) patched alongside the root repository. */
+		patchedRepos: z.array(z.string().refine(isSafeRepoPrefix, { message: 'must be "//" or "//<safe-posix-path>"' })).optional(),
+		/** Protect nested Git repositories / submodules from `load --fresh` cleanup. */
+		protectNestedGitRepos: z.boolean().optional(),
 		/** ##VSX-PACKAGE-SCRATCH (PROP-004): tracked files the product's build rewrites in passing. */
 		packageScratch: z.array(z.string().min(1)).optional(),
 		/** ##VSX-PACKAGE-OUTPUTS (PROP-004): patterns replacing `<extensionRoot>/dist/*.vsix`. */

@@ -1,6 +1,6 @@
 /** @scope spec://codkit/modules/codkit/PROP-016#TYPE-AREA-LAYOUT */
 // Tree layout for an npm package or workspace monorepo.
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 export const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock'];
 export const DEFAULT_CLEANUP_WHITELIST = ['node_modules', '.build', 'dist', 'target'];
 export function treePath(base, relative) {
@@ -27,6 +27,7 @@ export function makeLayout(config) {
         ownRoots: (layoutConfig) => oneOwnedDirectory(layoutConfig.ownRoot, ownBuildOutputs),
         ownExtensionPath: () => null,
         forbiddenPatchTargets: LOCKFILES,
-        cleanupWhitelist: whitelist
+        cleanupWhitelist: whitelist,
+        ...multiRepoLayoutFields(config)
     };
 }

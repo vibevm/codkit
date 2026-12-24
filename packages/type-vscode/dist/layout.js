@@ -5,7 +5,7 @@
 // To the engine the own root is an opaque directory. Only this type knows why
 // it has to sit under `src/vs/`: the tsconfig, layering, test and nls globs of
 // the distribution are anchored there (##OWN-UNDER-SRC-VS).
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 /** The bounds of `typeConfig.ownRoot` for this family, with a trailing slash. */
 export const OWN_ROOT_PREFIX = 'src/vs/';
 /** Where the upstream build looks for built-in extensions, from the tree root. */
@@ -58,10 +58,14 @@ export function ownExtensionPath(name) {
 export function ownRoots(config) {
     return oneOwnedDirectory(config.ownRoot);
 }
-export const layout = {
-    ownRootProblem,
-    ownRoots,
-    ownExtensionPath,
-    cleanupWhitelist: CLEANUP_WHITELIST,
-    forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
-};
+export function makeLayout(multiRepo = {}) {
+    return {
+        ownRootProblem,
+        ownRoots,
+        ownExtensionPath,
+        cleanupWhitelist: CLEANUP_WHITELIST,
+        ...multiRepoLayoutFields(multiRepo),
+        forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
+    };
+}
+export const layout = makeLayout();

@@ -8,6 +8,7 @@
 // and is the product's own word about the packaging it wants
 // (##VSCODE-QUALITY-IS-A-PRODUCT-ANSWER).
 
+import { isSafeRepoPrefix } from '@codkit/type-api';
 import { z } from 'zod';
 import { ownRootProblem } from './layout.ts';
 
@@ -82,6 +83,8 @@ export type VscodeTypeConfig = {
 	 * packaging runs (e.g. distribution build flags read by packaging scripts).
 	 */
 	readonly containerRunEnvironment?: readonly string[] | undefined;
+	readonly patchedRepos?: readonly string[] | undefined;
+	readonly protectNestedGitRepos?: boolean | undefined;
 };
 
 /** A tree-relative output pattern: forward slashes, no leading slash, no empty, dot or dot-dot segment. */
@@ -171,7 +174,9 @@ export const configSchema = z
 			})
 			.optional(),
 		packaging: packagingSchema.optional(),
-		containerRunEnvironment: containerRunEnvironmentSchema.optional()
+		containerRunEnvironment: containerRunEnvironmentSchema.optional(),
+		patchedRepos: z.array(z.string().refine(isSafeRepoPrefix, { message: 'must be "//" or "//<safe-posix-path>"' })).optional(),
+		protectNestedGitRepos: z.boolean().optional()
 	})
 	.strict();
 

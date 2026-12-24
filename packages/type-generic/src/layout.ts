@@ -8,7 +8,7 @@
 // and no forbidden patch targets beyond the overlay targets the engine adds
 // from the layers area.
 
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 import type { LayoutArea, OwnedDirectory, Refusal } from '@codkit/type-api';
 
 /** ##TYPE-GENERIC: any directory of the tree, named from its root. */
@@ -36,7 +36,11 @@ export function ownRootProblem(ownRoot: string): Refusal {
  * so it comes from `typeConfig.ownBuildOutputs` and is empty when nothing is
  * declared.
  */
-export function makeLayout(cleanupWhitelist: readonly string[], ownBuildOutputs: readonly string[] = []): LayoutArea {
+export function makeLayout(
+	cleanupWhitelist: readonly string[],
+	ownBuildOutputs: readonly string[] = [],
+	multiRepo: { readonly patchedRepos?: readonly string[] | undefined; readonly protectNestedGitRepos?: boolean | undefined } = {}
+): LayoutArea {
 	return {
 		ownRootProblem,
 		ownRoots: (config): readonly OwnedDirectory[] => oneOwnedDirectory(config.ownRoot, ownBuildOutputs),
@@ -44,6 +48,7 @@ export function makeLayout(cleanupWhitelist: readonly string[], ownBuildOutputs:
 		// refuses the layer through the capability rather than through a path.
 		ownExtensionPath: () => null,
 		cleanupWhitelist,
+		...multiRepoLayoutFields(multiRepo),
 		forbiddenPatchTargets: []
 	};
 }

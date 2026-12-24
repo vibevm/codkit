@@ -12,6 +12,7 @@
 //
 // The engine validates the universal fields of `codkit.json` and hands this the
 // rest; a refusal becomes `CK-E-CONFIG` naming the field.
+import { isSafeRepoPrefix } from '@codkit/type-api';
 import { z } from 'zod';
 import { ownRootProblem } from './layout.js';
 /**
@@ -106,6 +107,10 @@ export const configSchema = z
     overlayTargets: z.array(treePathSchema).optional(),
     /** Untracked build outputs a fresh pass may remove without asking. */
     cleanupWhitelist: z.array(z.string().min(1)).optional(),
+    /** Optional nested sub-repositories (`"//<rel>"`) patched alongside the root repository. */
+    patchedRepos: z.array(z.string().refine(isSafeRepoPrefix, { message: 'must be "//" or "//<safe-posix-path>"' })).optional(),
+    /** Protect nested Git repositories / submodules from `load --fresh` cleanup. */
+    protectNestedGitRepos: z.boolean().optional(),
     /**
      * The paths a build writes *inside* the own root, as globs relative to
      * it (`lib/**`, `*.tsbuildinfo`). They are not own code: the mirror never

@@ -8,7 +8,7 @@
 // `src/` (##VSX-OWN-ROOT). The type owns that one directory and nothing a build
 // writes is inside it - the bundler writes into `dist/` or `out/` of the
 // extension root (##VSX-ONE-OWNED-DIRECTORY).
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 /**
  * ##VSX-FORBIDDEN-TARGETS: the lockfiles of the four package managers, at any
  * depth - a pattern without a slash matches at every level. A lockfile is
@@ -110,6 +110,7 @@ export function makeLayout(config) {
         ownRoots: (layoutConfig) => oneOwnedDirectory(layoutConfig.ownRoot),
         ownExtensionPath: () => null,
         cleanupWhitelist: cleanupWhitelistOf(config),
+        ...multiRepoLayoutFields(config),
         forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
     };
 }

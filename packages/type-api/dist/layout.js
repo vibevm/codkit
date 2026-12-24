@@ -22,3 +22,34 @@
 export function oneOwnedDirectory(ownRoot, buildOutputs = []) {
     return [{ path: ownRoot, role: 'own', buildOutputs }];
 }
+/**
+ * Whether a value is a canonical GN-style repository prefix (`"//"` for root or
+ * `"//<safe-posix-path>"` for a nested sub-repository).
+ */
+export function isSafeRepoPrefix(value) {
+    if (value === '//') {
+        return true;
+    }
+    if (!value.startsWith('//') || value.endsWith('/') || value.includes('\\') || value.includes('\0')) {
+        return false;
+    }
+    const rel = value.slice(2);
+    if (rel === '') {
+        return false;
+    }
+    return rel.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+/**
+ * Normalize optional multi-repository configuration into `LayoutArea` fields.
+ * When neither `patchedRepos` nor `protectNestedGitRepos` is set, returns `{}`
+ * so single-repository patch sets stay byte-identical.
+ */
+export function multiRepoLayoutFields(options) {
+    const childRepos = [...new Set((options.patchedRepos ?? []).filter((entry) => entry !== '//'))].sort();
+    const patchedRepos = childRepos.length === 0 ? undefined : ['//', ...childRepos];
+    const protectNestedGitRepos = options.protectNestedGitRepos ?? (patchedRepos !== undefined ? true : undefined);
+    return {
+        ...(patchedRepos === undefined ? {} : { patchedRepos }),
+        ...(protectNestedGitRepos === undefined ? {} : { protectNestedGitRepos })
+    };
+}

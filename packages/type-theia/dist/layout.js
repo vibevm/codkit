@@ -7,6 +7,7 @@
 // package too and it has to sit under one of the workspace globs of the root
 // manifest, or `lerna run`, the generated tsconfig references and the
 // localization extraction never see it (##THEIA-OWN-ROOT).
+import { multiRepoLayoutFields } from '@codkit/type-api';
 /**
  * ##THEIA-OWN-ROOT: the workspace globs an own package may live under. The
  * fourth glob of the root manifest, `sample-plugins/*&#47;*`, is deliberately not
@@ -126,7 +127,7 @@ export const APPLICATION_BUILD_OUTPUTS = [
  * its bundler entry and its resources are the product's, not upstream's - so
  * the delta owns it and materializes it exactly as it materializes own code.
  */
-export function makeLayout(applicationRoot) {
+export function makeLayout(applicationRoot, multiRepo = {}) {
     return {
         ownRootProblem,
         ownRoots: (config) => [
@@ -138,6 +139,7 @@ export function makeLayout(applicationRoot) {
         // (##THEIA-EXTENSIONS-ARE-OWN-CODE).
         ownExtensionPath: () => null,
         cleanupWhitelist: CLEANUP_WHITELIST,
+        ...multiRepoLayoutFields(multiRepo),
         forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
     };
 }

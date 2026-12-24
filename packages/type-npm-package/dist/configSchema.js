@@ -1,5 +1,6 @@
 /** @scope spec://codkit/modules/codkit/PROP-016#TYPE-CONFIG-FIELD */
 // Configuration schema for the `npm-package` project type.
+import { isSafeRepoPrefix } from '@codkit/type-api';
 import { z } from 'zod';
 import { ownRootProblem } from './layout.js';
 export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn'];
@@ -94,6 +95,8 @@ export const configSchema = z
     outputs: z.array(z.string().min(1)).optional(),
     packageScratch: z.array(z.string().min(1)).optional(),
     cleanupWhitelist: z.array(z.string().min(1)).optional(),
+    patchedRepos: z.array(z.string().refine(isSafeRepoPrefix, { message: 'must be "//" or "//<safe-posix-path>"' })).optional(),
+    protectNestedGitRepos: z.boolean().optional(),
     ownBuildOutputs: z.array(z.string().min(1)).optional(),
     identity: z
         .object({

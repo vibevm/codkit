@@ -53,7 +53,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "5c909802e469b57f329fd11a372651203a76bfacba7f238f1ac656bd52b96b81"
+          "sha256": "330f8b9e71ea7ab677edc42dc565857bd7e5e8fe1abe8bbfeb553e1e1186c656"
         },
         {
           "path": "dist/conventions.js",
@@ -97,7 +97,7 @@
         },
         {
           "path": "dist/index.js",
-          "sha256": "4caa2acb0ff8c90368867ad871a7c2d9b61afe9facc462798069a1382cc15c47"
+          "sha256": "df44dc44380100e63fee13c85b4b6e525ef55cfe61efe6bc01619af7f13511fb"
         },
         {
           "path": "dist/layers.js",
@@ -105,7 +105,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "9a6fc85686fb3466ef1e01590617005bd151b1487cf889f695fc92d06b014b2e"
+          "sha256": "13afcd2442c6ba1368b15f1c9b9596f27f53a423f8e339c446a043eba6c4599f"
         },
         {
           "path": "dist/licensing.js",
@@ -145,7 +145,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "adcbc0a71adfa83fcf0ba591f87ca520d0f845b277ab828327592b71e3a9b18d"
+          "sha256": "8640e80b5db754c81c08aa5e638d4ba2038086d43779364da287959c0fad6408"
         },
         {
           "path": "src/conventions.ts",
@@ -189,7 +189,7 @@
         },
         {
           "path": "src/index.ts",
-          "sha256": "344789c028063f9f5520f0ea64d26c07bcb8dc5f56161f588a5dbf1e5fc9be63"
+          "sha256": "c88b3e41d211135e628826a2def2cfe7d3095329eff5e44bc5702983977c11a0"
         },
         {
           "path": "src/layers.ts",
@@ -197,7 +197,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "fc40da9bbbdea9e9ec08005d17ba6717daa5e1f8c5998e8f81dbcbc8aa60c42a"
+          "sha256": "cc421076be5d46d8811731b977ed7e45d8408a1ddd41e6fc6c2eb95f0e604822"
         },
         {
           "path": "src/licensing.ts",
@@ -255,7 +255,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "9aa49eb98341c56b476d027ed2dcc31eeafd5bf3036cb6ef3545422aa44341b2"
+          "sha256": "ef4d0ee25d18d1ae117de4551a8f4531ec2d657509514c576495d6c4e3576997"
         },
         {
           "path": "dist/conventions.js",
@@ -271,7 +271,7 @@
         },
         {
           "path": "dist/index.js",
-          "sha256": "425d8274b5650418a6704f0c78b9710493b3d8a75ffb7d77425fff0c3f211eb7"
+          "sha256": "069fd823fcda69c2d6551aaf3af64c92140170aba9ac36dc4d5a7985d6d0e58f"
         },
         {
           "path": "dist/layers.js",
@@ -279,7 +279,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "fbe4a668b5576b154352fc65ad9e9adeec83d827d719e44736f7a4ff3cddfc42"
+          "sha256": "ae587ce78d1cbf6b8ba68501332c4a5a952b9815fb130c68990e53777f3088fb"
         },
         {
           "path": "dist/standards.js",
@@ -303,7 +303,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "5adf9c359b1cd6c66f04bbc7b282806c62b81c3167d6d0da4a1fec8f9d908810"
+          "sha256": "854a0e00d4393809fcfaeaea18aa435680a4d349ca3735ce431c33853bf5d789"
         },
         {
           "path": "src/conventions.ts",
@@ -319,7 +319,7 @@
         },
         {
           "path": "src/index.ts",
-          "sha256": "4715d29836364884aed433359b21f65e790ef19c4dd28b7fc42c3022d01bffed"
+          "sha256": "b158cb0ad9588a24d2d9e44f1fe45e2cb64d0e6a640491dc88527eb52a45510a"
         },
         {
           "path": "src/layers.ts",
@@ -327,7 +327,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "92ffb2c31a9fa154595dbd7621880aea6268191f7d5c2ce24a4818542dd4e3fc"
+          "sha256": "a4ccec797e0ab861c23fc6885a9b2b90c5ba9fb4eae16743520e15d895ad9e95"
         },
         {
           "path": "src/standards.ts",
@@ -373,7 +373,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "f6def457b3af583a986410e47ca60efe1dbaf49c2061b7c1680561cc4811a31b"
+          "sha256": "ede50ad7881c97f4f4eba5387a796af2b7bbe02792371a56f509c30b8dae6ef8"
         },
         {
           "path": "dist/conventions.js",
@@ -389,7 +389,7 @@
         },
         {
           "path": "dist/index.js",
-          "sha256": "81063991e5e60b49d8a679371c1645d68f02232d2b296513c9b2e1f941c09713"
+          "sha256": "22b619a8e244688abfba4289897aca662e3bdb59cb80d2975ed0f6baa47ffa95"
         },
         {
           "path": "dist/layers.js",
@@ -397,7 +397,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "ce80f7053269fb70cc3c2b031b034dd2a8e354438b9fe07c7ac479de5d651953"
+          "sha256": "4b64b800551ca1c34cffa1ed1a262e32dc71ca126a7363e3cb0cd213637061b2"
         },
         {
           "path": "dist/standards.js",
@@ -421,7 +421,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "92c870a8f4e9a7a86dbda716806ee9f893afe13dbe7b54bf4d4e691f342aaf7c"
+          "sha256": "2a06aca4a9cdcdba43dda452c6e1e0d785afc819187f016b4840f1383bb826c0"
         },
         {
           "path": "src/conventions.ts",
@@ -437,7 +437,7 @@
         },
         {
           "path": "src/index.ts",
-          "sha256": "cd383e49d6f6c1364e5198b36d8cfe32f0c64ca667d9ac1c33c9cd28b9884cb8"
+          "sha256": "de77f9e21205a73a3be9d13072a3f03fb94379407c4b7dbd3100991c56583f34"
         },
         {
           "path": "src/layers.ts",
@@ -445,7 +445,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "41374af54f8e3cbb1e7398eb49bb5c1a590beaf55d4db9645bba0e554cc7a728"
+          "sha256": "f9fb49e310a8a24f603301b775e7526afa7f92151e794410e329eda5839241c5"
         },
         {
           "path": "src/standards.ts",
@@ -495,7 +495,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "f39c471f43fdbf912328fd3f5a1ccc35a1acfa42212e0112177f4bd3e6b0f2e9"
+          "sha256": "01c4a6ac37bcc3a4a5b4bedd7ab3a08f99b64d49268d3a37c30dece34ccec909"
         },
         {
           "path": "dist/conventions.js",
@@ -519,7 +519,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "1c56b3229512f5f62b7f81d257a799d2ec2b1987062b1fda15136840a0ecf6a2"
+          "sha256": "94dfd55981b26b5db036991361640dbb86e19edc91dcf10cba88bb52b946efe0"
         },
         {
           "path": "dist/licensing.js",
@@ -559,7 +559,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "77420f20a1efda975b68b7deeb88c1615c4c60814e081ec31c16cd8b5c881c5f"
+          "sha256": "c27f9ec348ecd5d4e70383d002f75e4b85be5523c33a70404eac4057263a9b2e"
         },
         {
           "path": "src/conventions.ts",
@@ -583,7 +583,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "2afb9f5878a3b1916343a37c667b610ba6be49d527769af19c6022a5cb9dd2a9"
+          "sha256": "d645cfd7563620c46be45ec10a444b2cd981c26a3b9976f1e86bd20ce6022a6d"
         },
         {
           "path": "src/licensing.ts",
@@ -641,7 +641,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "79ae8291188e0d993788003ba06f6575b990fe422213360a6146954de84545aa"
+          "sha256": "61a7eef6941a35224841255309bb208f63eaa5258b60246ac5fcfacc350f026b"
         },
         {
           "path": "dist/conventions.js",
@@ -665,7 +665,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "1130aa5df3c1d3974ebdc745a23c8b04311c145ff1808d90469d45d66c0a1f93"
+          "sha256": "003a143e6597640f21434d54cc067907ea43e42ff6221a0e97d94b661232dfe3"
         },
         {
           "path": "dist/licensing.js",
@@ -693,7 +693,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "14fee9dae4dd47e917ea571331efc0a680237c662d782c209342003abb8ea1ff"
+          "sha256": "a71d6ed8e3cd0e4e2907b74756d37c14a35427e41add2203f8cfc3c929f9de51"
         },
         {
           "path": "src/conventions.ts",
@@ -717,7 +717,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "28dc1dfa0e64f1274c2b549db9b450a57afc285ae9f1839975020d1fef510b4d"
+          "sha256": "72ebaef7e70d283711a58db06eb76a37451b4077c42077406cac6d8d4d40787a"
         },
         {
           "path": "src/licensing.ts",

@@ -6,7 +6,7 @@
 // it has to sit under `src/vs/`: the tsconfig, layering, test and nls globs of
 // the distribution are anchored there (##OWN-UNDER-SRC-VS).
 
-import { oneOwnedDirectory } from '@codkit/type-api';
+import { multiRepoLayoutFields, oneOwnedDirectory } from '@codkit/type-api';
 import type { LayoutArea, OwnedDirectory, Refusal } from '@codkit/type-api';
 
 /** The bounds of `typeConfig.ownRoot` for this family, with a trailing slash. */
@@ -68,10 +68,17 @@ export function ownRoots(config: { readonly ownRoot: string }): readonly OwnedDi
 	return oneOwnedDirectory(config.ownRoot);
 }
 
-export const layout: LayoutArea = {
-	ownRootProblem,
-	ownRoots,
-	ownExtensionPath,
-	cleanupWhitelist: CLEANUP_WHITELIST,
-	forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
-};
+export function makeLayout(
+	multiRepo: { readonly patchedRepos?: readonly string[] | undefined; readonly protectNestedGitRepos?: boolean | undefined } = {}
+): LayoutArea {
+	return {
+		ownRootProblem,
+		ownRoots,
+		ownExtensionPath,
+		cleanupWhitelist: CLEANUP_WHITELIST,
+		...multiRepoLayoutFields(multiRepo),
+		forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
+	};
+}
+
+export const layout: LayoutArea = makeLayout();

@@ -8,6 +8,7 @@
 // manifest, or `lerna run`, the generated tsconfig references and the
 // localization extraction never see it (##THEIA-OWN-ROOT).
 
+import { multiRepoLayoutFields } from '@codkit/type-api';
 import type { LayoutArea, OwnedDirectory, Refusal } from '@codkit/type-api';
 
 /**
@@ -139,7 +140,10 @@ export const APPLICATION_BUILD_OUTPUTS: readonly string[] = [
  * its bundler entry and its resources are the product's, not upstream's - so
  * the delta owns it and materializes it exactly as it materializes own code.
  */
-export function makeLayout(applicationRoot: string): LayoutArea {
+export function makeLayout(
+	applicationRoot: string,
+	multiRepo: { readonly patchedRepos?: readonly string[] | undefined; readonly protectNestedGitRepos?: boolean | undefined } = {}
+): LayoutArea {
 	return {
 		ownRootProblem,
 		ownRoots: (config): readonly OwnedDirectory[] => [
@@ -151,6 +155,7 @@ export function makeLayout(applicationRoot: string): LayoutArea {
 		// (##THEIA-EXTENSIONS-ARE-OWN-CODE).
 		ownExtensionPath: () => null,
 		cleanupWhitelist: CLEANUP_WHITELIST,
+		...multiRepoLayoutFields(multiRepo),
 		forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
 	};
 }

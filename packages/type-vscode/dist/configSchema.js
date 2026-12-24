@@ -7,6 +7,7 @@
 // is the only schema (##VSCODE-OWN-ROOT-CONSTRAINT). The second one is optional
 // and is the product's own word about the packaging it wants
 // (##VSCODE-QUALITY-IS-A-PRODUCT-ANSWER).
+import { isSafeRepoPrefix } from '@codkit/type-api';
 import { z } from 'zod';
 import { ownRootProblem } from './layout.js';
 /**
@@ -118,7 +119,9 @@ export const configSchema = z
     })
         .optional(),
     packaging: packagingSchema.optional(),
-    containerRunEnvironment: containerRunEnvironmentSchema.optional()
+    containerRunEnvironment: containerRunEnvironmentSchema.optional(),
+    patchedRepos: z.array(z.string().refine(isSafeRepoPrefix, { message: 'must be "//" or "//<safe-posix-path>"' })).optional(),
+    protectNestedGitRepos: z.boolean().optional()
 })
     .strict();
 /** What the type answers for a section that never passed the schema. */

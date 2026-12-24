@@ -11669,7 +11669,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:cf5072e563bec88cb19c6eaa6a89af1ddc7bfb35a1f8ba633cf56a96452521da",
+      "content_hash": "sha256:4a7a52b985f1a8d89c9f4e9e250e53b040677fb887c05cdbcd0f9a1513d0992b",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "codkit PROP-016: Project types",
@@ -11723,7 +11723,7 @@
     },
     {
       "anchor": "contract",
-      "content_hash": "sha256:28f1d6b890cd79aeec23e23f2ad550eb3dce62efc0bcc875f732ec47c6bd3d69",
+      "content_hash": "sha256:52d6dac8e3489274f2d1a5eaeace16611d24f4ad1fa8f899dfd8cc6ac1195e69",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "2. The contract: eleven questions a type answers",
@@ -11750,10 +11750,10 @@
     },
     {
       "anchor": "TYPE-AREA-LAYOUT",
-      "content_hash": "sha256:42323d61e605d5e677f669bfe54f35b422e6194a1b1427f99140b14e871b6265",
+      "content_hash": "sha256:752a631b6ca628e2c598ad216f78c3c790362682a968090eaa524ec444aa1e5a",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
-      "heading": "**Tree layout.** The own root (`typeConfig.ownRoot`, a path from the tree root: `src/vs/<name>` for VS Code, a workspace package for Theia), whether own extensions exist and where they materialize, the cleanup whitelist of build outputs the fresh pass may remove, the forbidden patch targets, type-specific marker comment forms if any. **Amended 2026-09-09 after the second real type:** a type may name **several owned directories** (`ownRoots`: the own root plus, for a family whose application is a directory of the product, the application root), each mirrored by content, excluded from the drift guard and named in the inventory like the own root; and it names the **build outputs inside an owned directory** (`ownBuildOutputs`, globs relative to the owned root, e.g. `lib/**`, `*.tsbuildinfo`) that the mirror never copies to the delta, `status` never counts as changed own code, and the fresh pass may remove - because a family that compiles a package in place writes its output next to its sources. **Amended 2026-12-24 for Chromium-family multi-repository checkouts:** `LayoutArea` optionally declares `protectNestedGitRepos?: boolean` (keeps `cleanUntracked` out of nested `.git` directories/worktrees and skips `160000` gitlinks during worktree checkout/removal) and `patchedRepos?: readonly string[]` (canonical GN-style `\"//<rel>\"` paths of patched nested DEPS child repositories, up to 3 levels deep, enabling per-child `codkit/applied/<pin>` branches and progressive dormant child indexing while leaving single-repository types byte-identical). @status:spec/done",
+      "heading": "**Tree layout.** The own root (`typeConfig.ownRoot`, a path from the tree root: `src/vs/<name>` for VS Code, a workspace package for Theia), whether own extensions exist and where they materialize, the cleanup whitelist of build outputs the fresh pass may remove, the forbidden patch targets, type-specific marker comment forms if any. **Amended 2026-09-09 after the second real type:** a type may name **several owned directories** (`ownRoots`: the own root plus, for a family whose application is a directory of the product, the application root), each mirrored by content, excluded from the drift guard and named in the inventory like the own root; and it names the **build outputs inside an owned directory** (`ownBuildOutputs`, globs relative to the owned root, e.g. `lib/**`, `*.tsbuildinfo`) that the mirror never copies to the delta, `status` never counts as changed own code, and the fresh pass may remove - because a family that compiles a package in place writes its output next to its sources. **Amended 2026-12-24 for multi-repository checkouts across all project types:** `LayoutArea` optionally declares `protectNestedGitRepos?: boolean` (keeps `cleanUntracked` out of nested `.git` directories/worktrees and skips `160000` gitlinks during worktree checkout/removal) and `patchedRepos?: readonly string[]` (canonical GN-style `\"//<rel>\"` paths of patched nested child repositories / Git submodules, up to 3 levels deep, enabling per-child `codkit/applied/<pin>` branches and progressive dormant child indexing while leaving single-repository patch sets byte-identical). Every official project type (`vscode`, `generic`, `theia`, `vscode-extension`, `npm-package`, `chromium`, `brave`) accepts optional `typeConfig.patchedRepos` and `typeConfig.protectNestedGitRepos` (auto-enabling `protectNestedGitRepos: true` when `patchedRepos` lists any child repo). @status:spec/done",
       "line": 17,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-AREA-LAYOUT"
     },

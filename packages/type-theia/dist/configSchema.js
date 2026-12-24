@@ -19,6 +19,7 @@
 //
 // The engine validates the universal fields of `codkit.json` and hands this the
 // rest; a refusal becomes `CK-E-CONFIG` naming the field.
+import { isSafeRepoPrefix } from '@codkit/type-api';
 import { z } from 'zod';
 import { ownRootProblem } from './layout.js';
 /** A repository-relative POSIX directory: no escape, no leading or trailing slash. */
@@ -83,7 +84,9 @@ export const configSchema = z
      * the product gives it; absent, and the package build ends at the built
      * application, which is where upstream's own contract with a packager ends.
      */
-    packageScript: z.string().min(1).optional()
+    packageScript: z.string().min(1).optional(),
+    patchedRepos: z.array(z.string().refine(isSafeRepoPrefix, { message: 'must be "//" or "//<safe-posix-path>"' })).optional(),
+    protectNestedGitRepos: z.boolean().optional()
 })
     .strict();
 /** The configuration of a patch set that declared nothing yet; see `projectType`. */

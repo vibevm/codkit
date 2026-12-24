@@ -15,7 +15,7 @@ import { conventions } from './conventions.ts';
 import { generators } from './generators.ts';
 import { identity } from './identity.ts';
 import { layers } from './layers.ts';
-import { layout } from './layout.ts';
+import { makeLayout } from './layout.ts';
 import { licensing } from './licensing.ts';
 import { runtime } from './runtime.ts';
 import { standards } from './standards.ts';
@@ -50,7 +50,7 @@ export function projectTypeFor(config: VscodeTypeConfig): ProjectType {
 		capabilities: new Set(CAPABILITIES),
 		configSchema,
 		identity,
-		layout,
+		layout: makeLayout(config),
 		layers,
 		build: makeBuild(config),
 		advisory,
@@ -111,7 +111,7 @@ export {
 	ownExtensions,
 	serviceOverride
 } from './layers.ts';
-export { layout, OWN_ROOT_PREFIX } from './layout.ts';
+export { layout, makeLayout, OWN_ROOT_PREFIX } from './layout.ts';
 export {
 	COMPONENT_LICENCE_DIRECTORY,
 	LICENCE_FIELDS,

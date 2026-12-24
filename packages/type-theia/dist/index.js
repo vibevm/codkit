@@ -49,7 +49,7 @@ export function projectTypeFor(config) {
         capabilities: new Set(CAPABILITIES),
         configSchema,
         identity,
-        layout: makeLayout(config.applicationRoot),
+        layout: makeLayout(config.applicationRoot, config),
         layers: makeLayers(config.applicationRoot),
         build: makeBuild(config),
         advisory: makeAdvisory(config.applicationRoot),
