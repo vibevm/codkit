@@ -20,10 +20,13 @@ export function findCause(options, git = runGit) {
         return findLifecycleCause(options, revisionRange, git);
     }
     const pathspec = literalPathspec(options.target);
-    const fileLog = run(git, {
+    const fileLog = runOrPromisorFallback(git, {
         args: ['log', '--format=%H', '--follow', revisionRange, '--', pathspec],
         cwd: options.cwd
     }, options.target, 'list commits that touched the target');
+    if (fileLog === null) {
+        return { sha: options.newPin, approx: true };
+    }
     const fileCommits = uniqueShas(fileLog.stdout);
     if (fileCommits.length === 0) {
         throw ckError('ARTIFACT-BROKEN', `cannot find a cause for ${options.target}: no commits touched it in ${revisionRange}`, 'check the old and new pins and make sure the artifact target is the upstream path at the old pin', options.target);
@@ -35,7 +38,7 @@ export function findCause(options, git = runGit) {
         return { sha: requiredAt(fileCommits, fileCommits.length - 1), approx: true };
     }
     for (const sha of [...fileCommits].reverse()) {
-        const diff = run(git, {
+        const diff = runOrPromisorFallback(git, {
             args: [
                 'diff',
                 '--unified=0',
@@ -52,6 +55,9 @@ export function findCause(options, git = runGit) {
             ],
             cwd: options.cwd
         }, options.target, `compare old-pin ranges with commit ${sha}`);
+        if (diff === null) {
+            return { sha: options.newPin, approx: true };
+        }
         if (diffTouchesRanges(diff.stdout, options.ranges)) {
             return { sha, approx: false };
         }
@@ -88,10 +94,13 @@ function findLifecycleCause(options, revisionRange, git) {
     }
     const target = lifecycle.outcome === 'target-renamed' ? lifecycle.newTarget : options.target;
     const filter = lifecycle.outcome === 'target-renamed' ? 'R' : 'D';
-    const lifecycleLog = run(git, {
+    const lifecycleLog = runOrPromisorFallback(git, {
         args: ['log', '--format=%H', `--diff-filter=${filter}`, '--follow', revisionRange, '--', literalPathspec(target)],
         cwd: options.cwd
     }, target, `find the ${lifecycle.outcome === 'target-renamed' ? 'rename' : 'deletion'} commit`);
+    if (lifecycleLog === null) {
+        return { sha: options.newPin, approx: true };
+    }
     const cause = uniqueShas(lifecycleLog.stdout)[0];
     if (cause === undefined) {
         throw ckError('ARTIFACT-BROKEN', `cannot find the ${lifecycle.outcome === 'target-renamed' ? 'rename' : 'deletion'} commit for ${target} in ${revisionRange}`, 'check that the lifecycle outcome and both pins describe the same upstream history', target);
@@ -101,13 +110,24 @@ function findLifecycleCause(options, revisionRange, git) {
 function literalPathspec(path) {
     return `:(top,literal)${path}`;
 }
-function run(git, options, target, action) {
+const PROMISOR_OFFLINE_FAILURE = /(?:promisor|transport .* not allowed|protocol .* is not allowed|not allowed by protocol|remote did not send all necessary objects)/i;
+function runOrPromisorFallback(git, options, target, action) {
     const result = git(options);
     if (result.status === 0) {
         return result;
     }
+    if (PROMISOR_OFFLINE_FAILURE.test(result.stderr) && hasPromisorRemote(options.cwd, git)) {
+        return null;
+    }
     const detail = firstLine(result.stderr) ?? firstLine(result.stdout) ?? `git exited with status ${result.status}`;
     throw ckError('INTERNAL', `cannot ${action} while finding a cause for ${target}: ${detail}`, 'check that both pins exist locally and that the upstream repository is readable', target);
+}
+function hasPromisorRemote(cwd, git) {
+    const configured = git({
+        args: ['config', '--get-regexp', '^(?:remote\\..*\\.promisor|extensions\\.partialclone)$'],
+        cwd
+    });
+    return configured.status === 0 && configured.stdout.trim() !== '';
 }
 function validateOptions(options) {
     if (options.lifecycle?.outcome === 'target-renamed' && options.lifecycle.newTarget.trim() === '') {

@@ -22,7 +22,7 @@ import { pinKey } from './pinIdentity.ts';
 // patchset and the mark inside .git are hints that let the next run skip the work.
 
 import { declaredDiscipline } from './discipline.ts';
-import { mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 import type { ProjectType } from '@codkit/type-api';
 import { applyUnified } from './applyUnified.ts';
@@ -961,7 +961,7 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		// --fresh cleanup used to delete user untracked files and only then learn
 		// that a sibling held the generated branch.
 		if (options.fresh) {
-			cleaned = cleanUntracked(tree, roots, conventions, config.workspace?.record);
+			cleaned = cleanUntracked(tree, roots, conventions, config.workspace?.record, options.type.layout.protectNestedGitRepos === true);
 			out.info(`fresh: removed ${cleaned} untracked path(s), kept everything the cleanup whitelist protects`);
 		}
 		updateRef(tree, branch, built.top);
@@ -1770,21 +1770,31 @@ export function cleanUntracked(
 	treeDir: string,
 	roots: readonly OwnedRoot[],
 	conventions: Conventions,
-	workspace?: WorkspaceRecord
+	workspace?: WorkspaceRecord,
+	protectNestedGitRepos = false
 ): number {
 	// File by file, never `--directory`: a collapsed directory entry would hide
 	// whitelisted content nested inside an untracked one (a build output under an
 	// untracked materialization root, for instance) and take it down with it.
+	const ignoredExcludes = safeExcludeDirectoryPathspecs(treeDir, roots, conventions.cleanupWhitelist);
+	const ignoredArgs =
+		ignoredExcludes.length > 0
+			? ['--others', '--ignored', '--exclude-standard', '-z', '--', '.', ...ignoredExcludes]
+			: ['--others', '--ignored', '--exclude-standard', '-z'];
 	const listed = new Set<string>([
 		...listUntracked(treeDir, ['--others', '--exclude-standard', '-z']),
-		...listUntracked(treeDir, ['--others', '--ignored', '--exclude-standard', '-z'])
+		...listUntracked(treeDir, ignoredArgs)
 	]);
 	const receipts = workspaceForkReceipt(treeDir, workspace);
 	const emptied = new Set<string>();
+	const nestedGitCache = new Map<string, boolean>();
 	let removed = 0;
 
 	for (const path of [...listed].sort()) {
 		if (path === '' || path.startsWith('.git/') || receipts.includes(path)) {
+			continue;
+		}
+		if (protectNestedGitRepos && isInsideNestedGitRepo(treeDir, path, nestedGitCache)) {
 			continue;
 		}
 		// Own code is not litter: it is the materialization of the delta. What a
@@ -1811,6 +1821,71 @@ export function cleanUntracked(
 	}
 	pruneEmptyDirectories(treeDir, emptied);
 	return removed;
+}
+
+function safeExcludeDirectoryPathspecs(treeDir: string, roots: readonly OwnedRoot[], whitelist: readonly string[]): readonly string[] {
+	const specs: string[] = [];
+	const seen = new Set<string>();
+	for (const pattern of whitelist) {
+		if (!pattern.startsWith('/') || !pattern.endsWith('/')) {
+			continue;
+		}
+		const dir = pattern.slice(1, -1);
+		if (dir === '' || /[*?[\]\\]/.test(dir)) {
+			continue;
+		}
+		const segments = dir.split('/');
+		if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+			continue;
+		}
+		if (seen.has(dir)) {
+			continue;
+		}
+		if (roots.some((root) => root.buildOutputs.length > 0 && (root.path === dir || root.path.startsWith(`${dir}/`)))) {
+			continue;
+		}
+		try {
+			if (!lstatSync(join(treeDir, ...segments)).isDirectory()) {
+				continue;
+			}
+		} catch {
+			continue;
+		}
+		seen.add(dir);
+		specs.push(`:(top,literal,exclude)${dir}`);
+	}
+	return specs;
+}
+
+function isInsideNestedGitRepo(treeDir: string, relPath: string, cache: Map<string, boolean>): boolean {
+	const isDirEntry = relPath.endsWith('/');
+	const clean = isDirEntry ? relPath.slice(0, -1) : relPath;
+	if (clean === '') {
+		return false;
+	}
+	const segments = clean.split('/');
+	const limit = isDirEntry ? segments.length : segments.length - 1;
+	for (let count = 1; count <= limit; count += 1) {
+		const dir = segments.slice(0, count).join('/');
+		let hasGit = cache.get(dir);
+		if (hasGit === undefined) {
+			hasGit = hasNestedGitMarker(treeDir, segments.slice(0, count));
+			cache.set(dir, hasGit);
+		}
+		if (hasGit) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function hasNestedGitMarker(treeDir: string, dirSegments: readonly string[]): boolean {
+	try {
+		const stats = lstatSync(join(treeDir, ...dirSegments, '.git'));
+		return stats.isDirectory() || stats.isFile();
+	} catch {
+		return false;
+	}
 }
 
 function listUntracked(treeDir: string, args: readonly string[]): readonly string[] {

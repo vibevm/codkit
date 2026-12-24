@@ -94,7 +94,7 @@ const DIFF_COMMANDS = new Set(['diff', 'show', 'log', 'whatchanged', 'format-pat
 const NETWORK_SUBCOMMANDS = ['fetch', 'clone', 'pull', 'push', 'ls-remote'];
 /** `git lfs <op>` operations that reach the network. */
 const NETWORK_LFS_OPERATIONS = ['pull', 'fetch'];
-const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
+const DEFAULT_MAX_BUFFER = 256 * 1024 * 1024;
 /**
  * GIT_CONFIG_GLOBAL for every isolated call that does not name one itself.
  * null means /dev/null, which is what every command uses. Only `ci` replaces it,

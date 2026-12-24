@@ -796,9 +796,6 @@ function planFile(
 	const { patchesDir, config } = options;
 	const tree = options.resolution.path;
 	const target = entry.path;
-	const artifactName = encodePatchName(target);
-	const artifact = `${PATCHES_DIR}/${artifactName}`;
-	const artifactAbsolute = join(patchesDir, ...PATCHES_DIR.split('/'), artifactName);
 
 	if (isDeletion(entry.status)) {
 		if (matchesMaterializedRemoval(loadRemoved(patchesDir).entries, target)) {
@@ -811,6 +808,19 @@ function planFile(
 			target
 		);
 	}
+
+	if (target.endsWith('/')) {
+		throw ckError(
+			'NEW-FILE-IN-UPSTREAM-ZONE',
+			'is a new directory in the upstream zone: the pin does not carry it',
+			`new files belong to own code (delta/own/, materialized as ${config.typeConfig.ownRoot}/); remove the untracked directory or run codkit load --fresh`,
+			target
+		);
+	}
+
+	const artifactName = encodePatchName(target);
+	const artifact = `${PATCHES_DIR}/${artifactName}`;
+	const artifactAbsolute = join(patchesDir, ...PATCHES_DIR.split('/'), artifactName);
 
 	if (matchesPatternList(target, conventions.forbiddenPatchTargets)) {
 		if (state.kind === 'worktree' && isKnownOverlayMaterialization(target)) {

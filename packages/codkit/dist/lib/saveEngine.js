@@ -570,15 +570,18 @@ function planFile(entry, state, store, options, conventions, resources, allowNew
     const { patchesDir, config } = options;
     const tree = options.resolution.path;
     const target = entry.path;
-    const artifactName = encodePatchName(target);
-    const artifact = `${PATCHES_DIR}/${artifactName}`;
-    const artifactAbsolute = join(patchesDir, ...PATCHES_DIR.split('/'), artifactName);
     if (isDeletion(entry.status)) {
         if (matchesMaterializedRemoval(loadRemoved(patchesDir).entries, target)) {
             return null;
         }
         throw ckError('DELETES-UPSTREAM-FILE', 'was deleted from the fork tree; a patch never removes an upstream file', 'restore the file and hide it from the product instead (PROP-005 sec. 8), then record the removal in delta/removed.json', target);
     }
+    if (target.endsWith('/')) {
+        throw ckError('NEW-FILE-IN-UPSTREAM-ZONE', 'is a new directory in the upstream zone: the pin does not carry it', `new files belong to own code (delta/own/, materialized as ${config.typeConfig.ownRoot}/); remove the untracked directory or run codkit load --fresh`, target);
+    }
+    const artifactName = encodePatchName(target);
+    const artifact = `${PATCHES_DIR}/${artifactName}`;
+    const artifactAbsolute = join(patchesDir, ...PATCHES_DIR.split('/'), artifactName);
     if (matchesPatternList(target, conventions.forbiddenPatchTargets)) {
         if (state.kind === 'worktree' && isKnownOverlayMaterialization(target)) {
             return null;

@@ -255,15 +255,18 @@ export function recognizeBump(patchesDir: string, ref: string, targetPin: PinCon
 		return null;
 	}
 	const object = git({ args: ['cat-file', 'commit', commit], cwd: patchesDir });
-	if (
-		object.status !== 0 ||
-		commitMessageBody(object.stdout) !== `${bumpSubject(pinKey(targetPin))}\n\n${bumpTrailer(pinKey(targetPin))}\n`
-	) {
+	if (object.status !== 0) {
 		return null;
 	}
-	const parentResult = git({ args: ['rev-parse', '--verify', `${commit}^`], cwd: patchesDir });
-	const parent = parentResult.stdout.trim();
-	if (parentResult.status !== 0 || !FULL_SHA.test(parent)) {
+	const parsed = parseCommitObject(object.stdout);
+	if (parsed === null || parsed.parents.length !== 1) {
+		return null;
+	}
+	const parent = parsed.parents[0];
+	if (parent === undefined || !FULL_SHA.test(parent)) {
+		return null;
+	}
+	if (!hasTerminalCycleTrailer(parsed.body, pinKey(targetPin))) {
 		return null;
 	}
 	const names = git({ args: ['diff-tree', '--no-commit-id', '--name-only', '-r', commit], cwd: patchesDir });
@@ -347,9 +350,17 @@ export function samePin(left: PinConfig, right: PinConfig): boolean {
 function resolveCommit(forkDir: string, ref: string, git: CycleGitRunner): string {
 	const result = git({ args: ['rev-parse', '--verify', `${ref}^{commit}`], cwd: forkDir });
 	const sha = result.stdout.trim();
+	const label = ref.replace(/^refs\/tags\//, '');
 	if (result.status !== 0 || !FULL_SHA.test(sha)) {
-		const label = ref.replace(/^refs\/tags\//, '');
 		throw ckError('PIN-UNREACHABLE', `cycle pin ${label} is not present as a commit in ${forkDir}`, fetchHint(forkDir, label));
+	}
+	const treeResult = git({ args: ['cat-file', '-e', `${sha}^{tree}`], cwd: forkDir });
+	if (treeResult.status !== 0) {
+		throw ckError(
+			'PIN-UNREACHABLE',
+			`cycle pin ${label} (${sha}) has no materialized local tree object in ${forkDir}`,
+			`fetch the pin tree outside codkit, e.g.: git -C ${forkDir} fetch --depth=1 origin ${label}`
+		);
 	}
 	return sha;
 }
@@ -401,9 +412,25 @@ function mustSha(cwd: string, ref: string, git: CycleGitRunner, message: string)
 	return sha;
 }
 
-function commitMessageBody(commitObject: string): string | null {
+function parseCommitObject(commitObject: string): { readonly parents: readonly string[]; readonly body: string } | null {
 	const separator = commitObject.indexOf('\n\n');
-	return separator === -1 ? null : commitObject.slice(separator + 2);
+	if (separator === -1) {
+		return null;
+	}
+	const headers = commitObject.slice(0, separator).split('\n');
+	const parents = headers.filter((line) => line.startsWith('parent ')).map((line) => line.slice('parent '.length));
+	return { parents, body: commitObject.slice(separator + 2) };
+}
+
+function hasTerminalCycleTrailer(body: string, tag: string): boolean {
+	const lines = body.endsWith('\n') ? body.slice(0, -1).split('\n') : body.split('\n');
+	const expected = bumpTrailer(tag);
+	const cycles = lines.map((line, index) => ({ line, index })).filter(({ line }) => /(?:^|\s)codkit-cycle\s*:/i.test(line));
+	if (cycles.length !== 1 || cycles[0]?.line !== expected || cycles[0]?.index !== lines.length - 1) {
+		return false;
+	}
+	const blockStart = lines.length - 1;
+	return blockStart >= 2 && lines[blockStart - 1] === '';
 }
 
 function fetchHint(forkDir: string, target: string): string {

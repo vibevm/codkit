@@ -14,7 +14,7 @@
 			"devDependencies": {
 				"@types/node": "^26.4.0",
 				"prettier": "^3.9.6",
-				"typescript": "^7.0.2",
+				"typescript": "7.0.2",
 				"vitest": "^4.1.11"
 			},
 			"engines": {
@@ -23,6 +23,10 @@
 		},
 		"node_modules/@codkit/type-api": {
 			"resolved": "packages/type-api",
+			"link": true
+		},
+		"node_modules/@codkit/type-chromium": {
+			"resolved": "packages/type-chromium",
 			"link": true
 		},
 		"node_modules/@codkit/type-generic": {
@@ -1921,6 +1925,7 @@
 			"license": "UPL-1.0",
 			"dependencies": {
 				"@codkit/type-api": "1.3.0",
+				"@codkit/type-chromium": "1.3.0",
 				"@codkit/type-generic": "1.3.0",
 				"@codkit/type-npm-package": "1.3.0",
 				"@codkit/type-theia": "1.3.0",
@@ -1930,7 +1935,7 @@
 				"fflate": "^0.8.3",
 				"jsonc-parser": "3.3.1",
 				"smol-toml": "1.8.0",
-				"typescript": "^7.0.2",
+				"typescript": "7.0.2",
 				"yaml": "2.9.1",
 				"zod": "^4.5.4"
 			},
@@ -1950,6 +1955,18 @@
 			},
 			"bin": {
 				"codkit-type-conform": "bin/conform.mjs"
+			},
+			"engines": {
+				"node": ">=22.6.0"
+			}
+		},
+		"packages/type-chromium": {
+			"name": "@codkit/type-chromium",
+			"version": "1.3.0",
+			"license": "UPL-1.0",
+			"dependencies": {
+				"@codkit/type-api": "1.3.0",
+				"zod": "^4.5.4"
 			},
 			"engines": {
 				"node": ">=22.6.0"
@@ -1997,7 +2014,7 @@
 			"license": "UPL-1.0",
 			"dependencies": {
 				"@codkit/type-api": "1.3.0",
-				"typescript": "^7.0.2",
+				"typescript": "7.0.2",
 				"yaml": "2.9.1",
 				"zod": "^4.5.4"
 			},

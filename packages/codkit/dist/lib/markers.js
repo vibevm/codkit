@@ -21,13 +21,17 @@ export const END_TOKEN = 'codkit:end';
 /** Documentation keys of `markerComment`; never matched against an extension. */
 const DOC_KEY_PREFIX = '_';
 /**
- * The marker form for a file extension, or null when the extension has none.
- * A file without a form cannot carry a marker at all (##MR-BLIND-ZONES): its
- * interventions belong to the overlay or resource-file layer.
+ * The marker form for a marker key (dotted extension, dotfile name, or
+ * extensionless filename such as `DEPS` or `BUILD`), or null when none is
+ * defined. A file without a form cannot carry a marker at all (##MR-BLIND-ZONES):
+ * its interventions belong to the overlay or resource-file layer.
  */
 export function markerFormFor(ext, conventions) {
-    const key = normalizeExtension(ext);
-    if (key.startsWith(`.${DOC_KEY_PREFIX}`)) {
+    if (ext === '' || ext.startsWith(DOC_KEY_PREFIX) || ext.startsWith(`.${DOC_KEY_PREFIX}`)) {
+        return null;
+    }
+    const key = ext.startsWith('.') ? ext.toLowerCase() : ext;
+    if (!Object.hasOwn(conventions.markerComment, key)) {
         return null;
     }
     const raw = conventions.markerComment[key];
@@ -52,12 +56,13 @@ export function parseMarkersOfNewFile(bytes, ext, conventions, file) {
     return markerFormFor(ext, conventions) === null ? { blocks: [], errors: [] } : parseMarkers(bytes, ext, conventions, file);
 }
 export function parseMarkers(bytes, ext, conventions, file) {
+    const displayKey = ext.startsWith('.') ? ext.toLowerCase() : ext;
     const form = markerFormFor(ext, conventions);
     if (form === null) {
         return {
             blocks: [],
             errors: [
-                ckError('FORBIDDEN-TARGET', `no marker form is defined for "${normalizeExtension(ext)}" files, so this file cannot carry a codkit marker`, 'a target without a comment syntax belongs to the config-overlay or resource-file layer, not to a patch', file)
+                ckError('FORBIDDEN-TARGET', `no marker form is defined for "${displayKey}" files, so this file cannot carry a codkit marker`, 'a target without a comment syntax belongs to the config-overlay or resource-file layer, not to a patch', file)
             ]
         };
     }
@@ -87,7 +92,7 @@ export function parseMarkers(bytes, ext, conventions, file) {
         const match = pattern.exec(line);
         if (match === null) {
             if (line.includes(BEGIN_TOKEN) || line.includes(END_TOKEN)) {
-                errors.push(ckError('MARKER-MALFORMED', `line mentions a codkit marker but does not have the marker form for "${normalizeExtension(ext)}"`, `write it as: ${form.open}begin <id>${form.close}`, file, lineNumber));
+                errors.push(ckError('MARKER-MALFORMED', `line mentions a codkit marker but does not have the marker form for "${displayKey}"`, `write it as: ${form.open}begin <id>${form.close}`, file, lineNumber));
             }
             continue;
         }
@@ -144,21 +149,23 @@ export function normalizeExtension(ext) {
     return lowered.startsWith('.') ? lowered : `.${lowered}`;
 }
 /**
- * ##MR-FORM-KEY: the key of a path in `markerComment` - its extension, or the
- * whole name of a file that begins with a dot and carries no extension
- * (`.vscodeignore`, `.gitignore`), which `extname` reads as nameless. Every
- * reader and writer of markers keys a path through this one function, so a
- * file without a key has no form everywhere alike.
+ * ##MR-FORM-KEY: the key of a path in `markerComment` - its extension (`.ts`),
+ * the whole name of a dotfile without an extension (`.vscodeignore`, `.gitignore`),
+ * or the exact basename of an extensionless file (`DEPS`, `OWNERS`, `METADATA`,
+ * `BUILD`). Every reader and writer of markers keys a path through this one
+ * function, so lookup is consistent everywhere.
  */
 export function markerKeyOf(path) {
     const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+    if (name === '')
+        return '';
     const dot = name.lastIndexOf('.');
     if (dot > 0)
         return name.slice(dot);
-    return dot === 0 ? name : '';
+    return name;
 }
 /**
- * `^\s*<open>(begin|end)\s+(CK-[a-z][a-z0-9-]*-[0-9]{3})\s*<close>\s*$` with
+ * `^\s*<open>(begin|end)\s+(CK-[a-z][a-z0-9-]*-[0-9]{3,4})\s*<close>\s*$` with
  * the form quoted (PROP-004 sec. 3). The id shape here is deliberately looser
  * than `idPattern`: a well-formed marker with an unknown subsystem must be
  * reported as a bad id, not as a malformed line. The subsystem has the shape
@@ -166,7 +173,7 @@ export function markerKeyOf(path) {
  * `i18n` of a family can mark a block.
  */
 function markerPattern(form) {
-    return new RegExp(`^\\s*${escapeRegExp(form.open)}(begin|end)\\s+(CK-[a-z][a-z0-9-]*-[0-9]{3})\\s*${escapeRegExp(form.close)}\\s*$`);
+    return new RegExp(`^\\s*${escapeRegExp(form.open)}(begin|end)\\s+(CK-[a-z][a-z0-9-]*-[0-9]{3,4})\\s*${escapeRegExp(form.close)}\\s*$`);
 }
 function readForm(raw, key) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {

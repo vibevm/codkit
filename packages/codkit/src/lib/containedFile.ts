@@ -417,14 +417,25 @@ export function renameContainedFile(root: string, from: string, to: string, opti
  * raced in after the check is replaced by the rename itself, so the link
  * target is never modified.
  */
+function patchBasenameProblem(name: string): string | null {
+	if (!name.endsWith(PATCH_FILE_SUFFIX) || name.length <= PATCH_FILE_SUFFIX.length) {
+		return 'must be a non-empty .ckpatch basename';
+	}
+	const windowsDevice = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+	if (!/^[A-Za-z0-9._~-]+$/.test(name) || windowsDevice.test(name) || name === '.' || name === '..') {
+		return 'must be a portable .ckpatch basename';
+	}
+	return null;
+}
+
 export function writeRegularFileAtomic(absolutePath: string, options: AtomicWriteOptions): void {
 	const parent = dirname(absolutePath);
 	const name = absolutePath.split(sep).pop() ?? '';
-	// PROP-004 ##PATCH-NAME-ENCODING: the patch of a dotfile (`.gitignore.ckpatch`)
-	// is the one administrative name the engine writes that begins with a dot;
-	// the rest of its shape is held to the portable rule like every other name.
-	const shape = name.startsWith('.') && name.endsWith(PATCH_FILE_SUFFIX) ? name.slice(1) : name;
-	if (name === '' || safeBasenameProblem(shape) !== null) {
+	// PROP-004 ##PATCH-NAME-ENCODING: `.ckpatch` files may begin with `.`, `_` or
+	// `~` and carry `~t`/`~u`/`~s` escapes for dotfiles and `__` paths; all other
+	// administrative files stay held to the strict portable basename rule.
+	const basenameProblem = name.endsWith(PATCH_FILE_SUFFIX) ? patchBasenameProblem(name) : safeBasenameProblem(name);
+	if (name === '' || basenameProblem !== null) {
 		refuse(
 			options,
 			`unsafe administrative file name ${JSON.stringify(name)}`,

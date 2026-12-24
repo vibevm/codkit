@@ -97,13 +97,48 @@ describe('patch file names', () => {
 		expect(decodePatchName(encodePatchName(path))).toBe(path);
 	});
 
-	it('refuses a path that already contains __', () => {
-		expect(codeOf(() => encodePatchName('source/some__module/file.ts'))).toBe('INTERNAL');
-		expect(() => encodePatchName('source/some__module/file.ts')).toThrow(/cannot encode patch name/);
+	it('bijectively encodes and decodes paths with __, ~, and trailing-underscore directory segments', () => {
+		const paths = [
+			'source/some__module/file.ts',
+			'third_party/pkg/__init__.py',
+			'__init__.py',
+			'a_/b',
+			'a/_b',
+			'a_/_b',
+			'a___/b',
+			'a____/b',
+			'___',
+			'dir~1/file~t~u~s.cc',
+			'_leading/file.cc'
+		];
+		const encoded = new Set<string>();
+		for (const path of paths) {
+			const fileName = encodePatchName(path);
+			expect(encoded.has(fileName), `collision for ${path} -> ${fileName}`).toBe(false);
+			encoded.add(fileName);
+			expect(decodePatchName(fileName), path).toBe(path);
+			expect(encodePatchName(decodePatchName(fileName)), fileName).toBe(fileName);
+		}
+		expect(encodePatchName('third_party/pkg/__init__.py')).toBe('third_party__pkg__~uinit~u.py.ckpatch');
+		expect(encodePatchName('a_/b')).toBe('a~s__b.ckpatch');
+		expect(encodePatchName('a/_b')).toBe('a___b.ckpatch');
+		expect(encodePatchName('a_/_b')).toBe('a~s___b.ckpatch');
+		expect(encodePatchName('___')).toBe('~u_.ckpatch');
 	});
 
-	it('refuses a file name that is not a .ckpatch', () => {
+	it('refuses malformed escapes, empty segments, and non-.ckpatch names', () => {
+		expect(codeOf(() => encodePatchName(''))).toBe('INTERNAL');
+		expect(codeOf(() => encodePatchName('/a'))).toBe('INTERNAL');
+		expect(codeOf(() => encodePatchName('a/'))).toBe('INTERNAL');
+		expect(codeOf(() => encodePatchName('a//b'))).toBe('INTERNAL');
 		expect(codeOf(() => decodePatchName('source__a.ts.patch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('a____b.ckpatch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('__a.ckpatch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('a__.ckpatch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('a~x.ckpatch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('a~.ckpatch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('a~s.ckpatch'))).toBe('ARTIFACT-BROKEN');
+		expect(codeOf(() => decodePatchName('a~sb__c.ckpatch'))).toBe('ARTIFACT-BROKEN');
 	});
 });
 

@@ -198,6 +198,13 @@ function assertCommit(treeDir: string, ref: string, label: string): void {
 	if (!/^[0-9a-f]{40}$/.test(ref)) throw unreachable(`${label} must be one exact immutable 40-hex commit sha`);
 	const resolved = runGit({ args: ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd: treeDir });
 	if (resolved.status !== 0 || resolved.stdout.trim() !== ref) throw unreachable(`${label} ${ref} is not one reachable commit`);
+	if (runGit({ args: ['cat-file', '-e', `${ref}^{tree}`], cwd: treeDir }).status !== 0) {
+		throw ckError(
+			'PIN-UNREACHABLE',
+			`cannot analyze upgrade: ${label} ${ref} has no materialized local tree object`,
+			`fetch the commit tree outside codkit, e.g.: git -C ${treeDir} fetch --depth=1 origin ${ref}`
+		);
+	}
 }
 
 function assertPinDate(treeDir: string, pin: PinConfig): void {

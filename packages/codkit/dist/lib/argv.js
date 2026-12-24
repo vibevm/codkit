@@ -77,6 +77,8 @@ const COMMAND_FLAG_KINDS = new Map([
     // inventory (PROP-007 sec. 10)
     ['--diff', 'value'],
     ['--md', 'boolean'],
+    // explain
+    ['--no-blame', 'boolean'],
     // verify (PROP-007 sec. 11); --staged-fast is codkit's own, see hiddenFlags
     ['--staged-fast', 'boolean'],
     // build up|down|status|errors (PROP-007 sec. 13); ci reuses --timeout for the

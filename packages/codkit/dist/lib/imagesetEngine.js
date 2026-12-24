@@ -48,7 +48,7 @@ export function runImageset(options) {
     const masters = masterReader(brandingDir, new Map(seeded.map((seed) => [seed.file, seed.bytes])));
     const map = loadResourceMap(patchesDir);
     const ownerOf = ownerResolver(patchesDir);
-    const declaredTests = ownTestIds(patchesDir);
+    const declaredTests = ownTestIds(patchesDir, options.type);
     const renders = [];
     const skipReport = [];
     for (const target of targets) {

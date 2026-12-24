@@ -48,7 +48,8 @@ describe('publish scrub: marker lines', () => {
 				'last',
 				''
 			].join('\n');
-			const scrubbed = scrub(`file${ext}`, text, known);
+			const samplePath = ext.startsWith('.') ? `file${ext}` : ext;
+			const scrubbed = scrub(samplePath, text, known);
 			expect(scrubbed.text, ext).toBe('first\n\tbody\nlast\n');
 			expect(scrubbed.markers, ext).toBe(2);
 		}

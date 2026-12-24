@@ -128,6 +128,9 @@ export type DependencyReceipt =
 	 */
 	| { readonly kind: 'populated'; readonly path: string };
 
+/** Lazy UTF-8 file reader passed to `BuildArea.extractGuardTestIds`. */
+export type GuardTestReader = (relativePath: string) => string | null;
+
 export type BuildArea = {
 	/** Installing the tree's dependencies. */
 	readonly install: readonly BuildCommand[];
@@ -176,6 +179,13 @@ export type BuildArea = {
 	 * active package manager.
 	 */
 	ownTests(ownRoot: string, treeDir?: string): BuildCommand | null;
+	/**
+	 * Optional family-specific guard-test ID extractor over `delta/own` files.
+	 * Receives relative paths inside `delta/own` and a lazy UTF-8 reader so
+	 * non-source or binary assets are never read. Absent: the engine uses its
+	 * built-in TypeScript/JavaScript AST scanner.
+	 */
+	readonly extractGuardTestIds?: (relativePaths: readonly string[], read: GuardTestReader) => readonly string[];
 	/** Building the distributable package, after the compile channels are clean. */
 	readonly packageBuild: readonly BuildCommand[];
 	/** Closed target catalog; absent keeps the legacy single packageBuild answer. */

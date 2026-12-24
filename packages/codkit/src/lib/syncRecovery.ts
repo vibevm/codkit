@@ -523,7 +523,9 @@ function extendRecordSnapshots(input: TwoWayInput, record: SyncTransaction, tree
 	const { patchesDir, resolution, config } = input;
 	const owned = ownedRootsOf(input.type, config.typeConfig, { treeDir: resolution.path, pinSha: localPinShaOf(resolution.path, config) });
 	const changes = changesSince(resolution.path, treeState.base, { kind: 'worktree' }, owned);
-	const artifacts = changes.map((change) => `${PATCHES_DIR}/${encodePatchName(change.path)}`);
+	const artifacts = changes
+		.filter((change) => !change.path.endsWith('/'))
+		.map((change) => `${PATCHES_DIR}/${encodePatchName(change.path)}`);
 	const fresh = artifacts.filter((artifact) => recordedRewriteOf(record, 'patchset', artifact) === null);
 	if (fresh.length === 0) {
 		return record;

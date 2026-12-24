@@ -114,12 +114,21 @@ export function assertApplies(
 	}
 }
 
-/** `src/a/b.ts` -> `src__a__b.ts` (PROP-004 sec. 4, patch file name encoding). */
+/** `src/a/b.ts` -> `src__a__b.ts` (PROP-004 sec. 4, patch file name encoding without `.ckpatch` suffix). */
 export function encodePatchName(path: string): string {
-	if (path.includes('__')) {
+	const segments = path.split('/');
+	if (path === '' || segments.some((segment) => segment === '')) {
 		throw ckError('INTERNAL', `fixture: path ${path} cannot be encoded as a patch name`);
 	}
-	return path.split('/').join('__');
+	return segments
+		.map((segment, index) => {
+			let out = segment.replaceAll('~', '~t').replaceAll('__', '~u');
+			if (index < segments.length - 1 && out.endsWith('_')) {
+				out = `${out.slice(0, -1)}~s`;
+			}
+			return out;
+		})
+		.join('__');
 }
 
 export function writeJson(absolutePath: string, value: unknown): void {

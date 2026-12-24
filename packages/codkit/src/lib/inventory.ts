@@ -236,7 +236,7 @@ export function buildInventory(patchesDir: string, type: ProjectType, options: B
 	];
 	entries.sort((left, right) => compareBytes(left.id, right.id));
 
-	const testIds = ownTestIds(patchesDir);
+	const testIds = ownTestIds(patchesDir, type);
 	return {
 		codkitInventory: INVENTORY_SCHEMA_VERSION,
 		...(discipline === undefined ? {} : { discipline }),
@@ -267,11 +267,23 @@ export function isCovered(contractTests: readonly string[], testIds: ReadonlySet
  * executable syntax from comments and string/template text; property calls such
  * as `test.skip` are deliberately not declarations of enabled coverage.
  */
-export function ownTestIds(patchesDir: string): ReadonlySet<string> {
+export function ownTestIds(patchesDir: string, type?: ProjectType): ReadonlySet<string> {
 	const root = ownSourceRoot(patchesDir);
+	const relativePaths = listOwnFiles(root, { refuseSymlinks: true });
+	const customExtractor = type?.build.extractGuardTestIds;
+	if (customExtractor !== undefined) {
+		const lazyRead = (relativePath: string): string | null => {
+			try {
+				return readFileSync(join(root, ...relativePath.split('/')), 'utf8');
+			} catch {
+				return null;
+			}
+		};
+		return new Set(customExtractor(relativePaths, lazyRead));
+	}
 	const ids = new Set<string>();
 	const sources: TestSource[] = [];
-	for (const relative of listOwnFiles(root, { refuseSymlinks: true })) {
+	for (const relative of relativePaths) {
 		if (!relative.endsWith('.ts') && !relative.endsWith('.js') && !relative.endsWith('.mjs') && !relative.endsWith('.cjs')) {
 			continue;
 		}

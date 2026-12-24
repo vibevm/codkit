@@ -72,6 +72,7 @@ import {
 	parseOwnManifest,
 	serializeOwnManifest
 } from './layers/ownManifest.ts';
+import { collectTouchedUpstreamFiles } from './touchedUpstream.ts';
 import type { OwnManifest } from './layers/ownManifest.ts';
 import {
 	REMOVED_PATH,
@@ -204,7 +205,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 
 	const findings: Finding[] = [];
 	const warnings: string[] = [];
-	const testIds = ownTestIds(patchesDir);
+	const testIds = ownTestIds(patchesDir, options.type);
 
 	// (a) The cycle consumes canonical metadata bytes. Verify uses the same
 	// serializers here, so a semantic no-op reformat cannot pass the PR gate and
@@ -298,6 +299,46 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 	// (h3) The graft budget: a patch of type `hook` creates a seam and nothing
 	// more (PROP-005 ##PATCH-HOOK-BUDGET).
 	checkHookBudget(config, patches, findings);
+
+	// (h3b) Distinct touched upstream file budget, when declared by the project type.
+	const maxTouched = options.type.layout.maxTouchedUpstreamFiles;
+	if (maxTouched !== undefined) {
+		const touched = collectTouchedUpstreamFiles({
+			patchTargets: patches.map((entry) => entry.patch.targetPath),
+			ruleTargets: rules.map((rule) => rule.target),
+			overlayTargets: overlays.map((overlay) => overlay.target),
+			resourceTargets: resources.map((entry) => entry.target),
+			removedPaths: removed.entries.filter((entry) => entry.kind === 'file' || entry.kind === 'directory').map((entry) => entry.target)
+		});
+		if (touched.length > maxTouched) {
+			findings.push(
+				finding(
+					'PATCH-BUDGET',
+					`touched upstream files ${touched.length}/${maxTouched} exceeds the configured budget`,
+					'move logic into delta/own or raise maxTouchedUpstreamFiles in typeConfig'
+				)
+			);
+		}
+	}
+
+	// (h3c) Family-specific own-code verification (e.g. Chromium shadowRoot checks).
+	if (options.type.layers.verifyOwn !== undefined) {
+		const ownRootDir = ownSourceRoot(patchesDir);
+		const ownFiles = existsSync(ownRootDir) ? listOwnFiles(ownRootDir, { refuseSymlinks: true }) : [];
+		const patchedTargets = new Set(patches.map((entry) => entry.patch.targetPath));
+		const upstreamCache = new Map<string, boolean>();
+		const upstreamExists = (path: string): boolean => {
+			let present = upstreamCache.get(path);
+			if (present === undefined) {
+				present = runGit({ args: ['cat-file', '-e', `${localPinSha}:${path}`], cwd: tree }).status === 0;
+				upstreamCache.set(path, present);
+			}
+			return present;
+		};
+		for (const problem of options.type.layers.verifyOwn({ ownFiles, upstreamExists, patchedTargets })) {
+			findings.push(finding('ARTIFACT-BROKEN', problem.detail, problem.hint, problem.path));
+		}
+	}
 
 	// (i) "No intervention outside the inventory", against the generated branch.
 	checkCompleteness(options.type, patchesDir, tree, config, patches, overlays, resources, removed.entries, findings, warnings);

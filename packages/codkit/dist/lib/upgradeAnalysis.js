@@ -126,6 +126,9 @@ function assertCommit(treeDir, ref, label) {
     const resolved = runGit({ args: ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd: treeDir });
     if (resolved.status !== 0 || resolved.stdout.trim() !== ref)
         throw unreachable(`${label} ${ref} is not one reachable commit`);
+    if (runGit({ args: ['cat-file', '-e', `${ref}^{tree}`], cwd: treeDir }).status !== 0) {
+        throw ckError('PIN-UNREACHABLE', `cannot analyze upgrade: ${label} ${ref} has no materialized local tree object`, `fetch the commit tree outside codkit, e.g.: git -C ${treeDir} fetch --depth=1 origin ${ref}`);
+    }
 }
 function assertPinDate(treeDir, pin) {
     const date = runGit({ args: ['show', '-s', '--format=%cs', pin.sha], cwd: treeDir });

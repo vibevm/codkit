@@ -178,7 +178,7 @@ function smokeTestTarball(tarballPath, expectedVersion) {
 			throw new Error(`unexpected codkit types response: ${typesOut.stdout}`);
 		}
 		const types = parsed.data?.types ?? [];
-		if (types.length < 5 || types.some((entry) => entry.installed !== true || entry.problem !== null)) {
+		if (types.length < 6 || types.some((entry) => entry.installed !== true || entry.problem !== null)) {
 			throw new Error(`not all project types installed cleanly: ${JSON.stringify(types)}`);
 		}
 		const resvgCheck = run(
@@ -190,7 +190,7 @@ function smokeTestTarball(tarballPath, expectedVersion) {
 			],
 			{ cwd: smokeDir }
 		);
-		process.stdout.write(`smoke test ok: @vibevm/codkit@${expectedVersion}, ${types.length}/5 types verified, ${resvgCheck.stdout.trim()}\n`);
+		process.stdout.write(`smoke test ok: @vibevm/codkit@${expectedVersion}, ${types.length}/6 types verified, ${resvgCheck.stdout.trim()}\n`);
 	} finally {
 		rmSync(smokeDir, { recursive: true, force: true });
 	}

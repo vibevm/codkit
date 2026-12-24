@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig, serializeBaseConfig } from '../../src/lib/configFile.ts';
 import type { CodkitConfig, PinConfig } from '../../src/lib/configFile.ts';
 import { cycleStatus, restartCycle, resolveTargetPin, startCycle } from '../../src/lib/cycleControl.ts';
+import { bumpSubject, bumpTrailer, recognizeBump } from '../../src/lib/cycleControlGit.ts';
 import type { CycleControlCheckpoint, CycleControlDependencies } from '../../src/lib/cycleControl.ts';
 import { nodeCycleStateFileSystem, readCycleState, writeCycleState } from '../../src/lib/cycleState.ts';
 import type { CycleState } from '../../src/lib/cycleState.ts';
@@ -614,6 +615,56 @@ describe('cycle control', () => {
 		expect(events[1]).toMatch(/^acquire:(?!cycle-global$).+/);
 		expect(events[2]).toBe('release:cycle-global');
 		expect(mutableFacts(current.patchesDir)).toEqual(before);
+	});
+
+	it('recognizes a reworded single-parent bump by terminal trailer while refusing merge commits', () => {
+		const current = fixture('cycle-bump-subject-agnostic');
+		const started = start(current);
+		expect(started.targetPin.tag).toBe('t2');
+		const headSha = fixtureGit(current.patchesDir, ['rev-parse', 'HEAD']).stdout.trim();
+		const body = fixtureGit(current.patchesDir, ['show', '-s', '--format=%B', headSha]).stdout;
+		expect(body).toBe(`${bumpSubject('t2')}\n\n${bumpTrailer('t2')}\n\n`);
+
+		fixtureGit(current.patchesDir, ['commit', '--amend', '-m', 'custom reworded subject\n\nCodkit-Cycle: t2']);
+		const reworded = fixtureGit(current.patchesDir, ['rev-parse', 'HEAD']).stdout.trim();
+		const recognized = recognizeBump(current.patchesDir, reworded, started.targetPin, runGit);
+		expect(recognized).not.toBeNull();
+		expect(recognized?.commit).toBe(reworded);
+		expect(recognized?.parent).toBe(current.sourceHead);
+
+		// A merge commit with the same trailer and tree must not be recognized as a bump.
+		const parentTree = fixtureGit(current.patchesDir, ['rev-parse', `${reworded}^{tree}`]).stdout.trim();
+		fixtureGit(current.patchesDir, ['checkout', '--quiet', '-b', 'side', current.sourceHead]);
+		writeFileSync(join(current.patchesDir, 'side.txt'), 'side\n', 'utf8');
+		const sideSha = fixtureCommit(current.patchesDir, 'fixture: side branch', '2026-02-02T00:00:00Z');
+		const mergeCommit = fixtureGit(current.patchesDir, [
+			'commit-tree',
+			parentTree,
+			'-p',
+			current.sourceHead,
+			'-p',
+			sideSha,
+			'-m',
+			'merge bump\n\nCodkit-Cycle: t2'
+		]).stdout.trim();
+		expect(recognizeBump(current.patchesDir, mergeCommit, started.targetPin, runGit)).toBeNull();
+	});
+
+	it('refuses a target pin whose commit exists without a materialized local tree object', () => {
+		const current = fixture('cycle-unmaterialized-tree');
+		const targetSha = current.upstream.t2.sha;
+		const fakeGit: NonNullable<CycleControlDependencies['git']> = (options) => {
+			if (options.args[0] === 'cat-file' && options.args[1] === '-e' && options.args[2] === `${targetSha}^{tree}`) {
+				return { status: 1, stdout: '', stderr: 'fatal: Not a valid object name' };
+			}
+			return runGit(options);
+		};
+		const error = errorOf(() =>
+			resolveTargetPin(current.upstream.dir, config(current.patchesDir).upstreamAnchorCommit, current.upstream.t2.tag, fakeGit)
+		);
+		expect(error.code).toBe('PIN-UNREACHABLE');
+		expect(error.message).toContain('no materialized local tree object');
+		expect(error.hint).toContain('--depth=1');
 	});
 });
 

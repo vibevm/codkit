@@ -37,13 +37,31 @@ function fileWithBlock(ext: string, id: string): string {
 }
 
 describe('the marker key of a path (PROP-004 ##MR-FORM-KEY)', () => {
-	it('is the extension, or the whole name of a dotfile without one, and nothing for a bare name', () => {
+	it('is the extension, the whole name of a dotfile without one, or the exact basename for extensionless files', () => {
 		expect(markerKeyOf('src/vs/nls.ts')).toBe('.ts');
 		expect(markerKeyOf('packages/sample/.vscodeignore')).toBe('.vscodeignore');
 		expect(markerKeyOf('.gitignore')).toBe('.gitignore');
 		expect(markerKeyOf('build/.config.json')).toBe('.json');
-		expect(markerKeyOf('Makefile')).toBe('');
+		expect(markerKeyOf('Makefile')).toBe('Makefile');
+		expect(markerKeyOf('chrome/DEPS')).toBe('DEPS');
+		expect(markerKeyOf('chrome/OWNERS')).toBe('OWNERS');
+		expect(markerKeyOf('third_party/lib/METADATA')).toBe('METADATA');
+		expect(markerKeyOf('BUILD')).toBe('BUILD');
 		expect(markerKeyOf('C:\\tree\\packages\\.npmignore')).toBe('.npmignore');
+	});
+
+	it('gives extensionless Chromium files the hash form and never confuses bare names with extensions or prototype keys', () => {
+		for (const name of ['DEPS', 'chrome/OWNERS', 'third_party/foo/METADATA', 'BUILD']) {
+			expect(markerFormFor(markerKeyOf(name), conventions()), name).toEqual({ open: '# codkit:', close: '' });
+		}
+		expect(markerFormFor(markerKeyOf('dir/c'), conventions())).toBeNull();
+		expect(markerFormFor(markerKeyOf('dir/ts'), conventions())).toBeNull();
+		expect(markerFormFor(markerKeyOf('constructor'), conventions())).toBeNull();
+		expect(markerFormFor(markerKeyOf('toString'), conventions())).toBeNull();
+		const text = ['deps = {}', '# codkit:begin CK-build-1000', 'vars = {}', '# codkit:end CK-build-1000', ''].join('\n');
+		const result = parseMarkers(encodeUtf8(text), markerKeyOf('DEPS'), conventions(), 'DEPS');
+		expect(codes(result)).toEqual([]);
+		expect(result.blocks).toEqual([{ id: 'CK-build-1000', beginLine: 2, endLine: 4 }]);
 	});
 
 	it('gives the ignore files of the shipped conventions the hash form, and parses a block in one', () => {
@@ -85,10 +103,27 @@ describe('marker forms', () => {
 		expect(result.blocks).toEqual([]);
 	});
 
-	it('normalizes the extension it is given', () => {
-		expect(markerFormFor('ts', conventions())).toEqual({ open: '// codkit:', close: '' });
+	it('normalizes dotted extensions case-insensitively without prepending dots to bare names', () => {
+		expect(markerFormFor('ts', conventions())).toBeNull();
 		expect(markerFormFor('.TS', conventions())).toEqual({ open: '// codkit:', close: '' });
 		expect(markerFormFor('.css', conventions())).toEqual({ open: '/* codkit:', close: ' */' });
+		expect(markerFormFor('.CC', conventions())).toEqual({ open: '// codkit:', close: '' });
+		expect(markerFormFor('.GN', conventions())).toEqual({ open: '# codkit:', close: '' });
+		expect(markerFormFor('.GRD', conventions())).toEqual({ open: '<!-- codkit:', close: ' -->' });
+		expect(markerFormFor('DEPS', conventions())).toEqual({ open: '# codkit:', close: '' });
+		const missing = parseMarkers(encodeUtf8('all:\n\techo ok\n'), markerKeyOf('Makefile'), conventions(), 'Makefile');
+		expect(codes(missing)).toEqual(['FORBIDDEN-TARGET']);
+		expect(missing.errors[0]?.message).toContain('"Makefile"');
+		expect(missing.errors[0]?.message).not.toContain('".makefile"');
+	});
+
+	it('accepts both 3-digit and 4-digit intervention ids', () => {
+		const idRe = new RegExp(idPatternOf(['shell', 'build']));
+		expect(idRe.test('CK-shell-001')).toBe(true);
+		expect(idRe.test('CK-shell-1000')).toBe(true);
+		expect(idRe.test('CK-shell-9999')).toBe(true);
+		expect(idRe.test('CK-shell-10000')).toBe(false);
+		expect(idRe.test('CK-shell-01')).toBe(false);
 	});
 
 	it('ignores the documentation keys of markerComment', () => {

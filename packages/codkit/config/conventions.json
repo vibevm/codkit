@@ -22,7 +22,7 @@
     "patch"
   ],
   "markerComment": {
-    "_doc": "Marker forms by file extension (PROP-004 section 1). Every key except this one is a file extension, or the whole name of a file that begins with a dot and has no extension (PROP-004 MR-FORM-KEY); the value is {open, close}: the marker line is <indent><open>begin <ID><close> and <indent><open>end <ID><close>. For line-comment languages close is the empty string. Keys starting with an underscore are documentation and are never matched against an extension.",
+    "_doc": "Marker forms by file extension or extensionless filename (PROP-004 section 1). Every key except this one is a dotted file extension, a dotfile without an extension (PROP-004 MR-FORM-KEY), or an exact extensionless filename (DEPS, OWNERS, METADATA, BUILD); the value is {open, close}: the marker line is <indent><open>begin <ID><close> and <indent><open>end <ID><close>. For line-comment languages close is the empty string. Keys starting with an underscore are documentation and are never matched.",
     ".ts": {
       "open": "// codkit:",
       "close": ""
@@ -43,6 +43,58 @@
       "open": "// codkit:",
       "close": ""
     },
+    ".c": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".cc": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".cpp": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".cxx": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".h": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".hh": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".hpp": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".m": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".mm": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".rs": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".mojom": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".idl": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".webidl": {
+      "open": "// codkit:",
+      "close": ""
+    },
     ".css": {
       "open": "/* codkit:",
       "close": " */"
@@ -56,6 +108,22 @@
       "close": " -->"
     },
     ".svg": {
+      "open": "<!-- codkit:",
+      "close": " -->"
+    },
+    ".xml": {
+      "open": "<!-- codkit:",
+      "close": " -->"
+    },
+    ".grd": {
+      "open": "<!-- codkit:",
+      "close": " -->"
+    },
+    ".grdp": {
+      "open": "<!-- codkit:",
+      "close": " -->"
+    },
+    ".xhtml": {
       "open": "<!-- codkit:",
       "close": " -->"
     },
@@ -75,6 +143,26 @@
       "open": "# codkit:",
       "close": ""
     },
+    ".gn": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    ".gni": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    ".py": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    ".star": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    ".bzl": {
+      "open": "# codkit:",
+      "close": ""
+    },
     ".vscodeignore": {
       "open": "# codkit:",
       "close": ""
@@ -84,6 +172,22 @@
       "close": ""
     },
     ".npmignore": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    "DEPS": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    "OWNERS": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    "METADATA": {
+      "open": "# codkit:",
+      "close": ""
+    },
+    "BUILD": {
       "open": "# codkit:",
       "close": ""
     }

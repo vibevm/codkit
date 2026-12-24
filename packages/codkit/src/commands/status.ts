@@ -55,6 +55,7 @@ import { overlayMaterializationClassifier, overlayVarContext, pinCommitDate, pat
 import { readSyncTransaction } from '../lib/syncTransaction.ts';
 import { classifyTargets, loadedFrom, loadedFromLabel, movedArtifactsOf } from '../lib/syncMerge.ts';
 import { foreignCommits } from '../lib/treeCommits.ts';
+import { touchedUpstreamFilesOf } from '../lib/touchedUpstream.ts';
 import { fastPathConditions, readTreeCache, readTreeMark, revParse } from '../lib/treeCache.ts';
 import { checkTree } from '../lib/treeIdentity.ts';
 
@@ -248,6 +249,13 @@ async function run(ctx: CommandContext): Promise<number> {
 		ctx.out.info(`pending patch header(s): ${pending.length} (from codkit marker new)`);
 	}
 
+	const maxTouchedUpstreamFiles = requireProjectType(ctx).layout.maxTouchedUpstreamFiles;
+	const touchedUpstreamFiles =
+		maxTouchedUpstreamFiles === undefined ? undefined : touchedUpstreamFilesOf(ctx.patchesDir, requireProjectType(ctx)).length;
+	if (maxTouchedUpstreamFiles !== undefined && touchedUpstreamFiles !== undefined) {
+		ctx.out.info(`touched upstream files: ${touchedUpstreamFiles}/${maxTouchedUpstreamFiles}`);
+	}
+
 	// 3a. Of the changed upstream files, the ones that are not somebody's edit at
 	// all but the packaging state codkit itself writes (PROP-005
 	// ##OVERLAY-KNOWN-MATERIALIZATION). `save` has nothing to do with such a
@@ -298,6 +306,9 @@ async function run(ctx: CommandContext): Promise<number> {
 		},
 		patchset: { uncommittedDelta: [...uncommitted] },
 		pendingHeaders: pending.map((entry) => entry.header.id),
+		...(maxTouchedUpstreamFiles === undefined || touchedUpstreamFiles === undefined
+			? {}
+			: { touchedUpstreamFiles, maxTouchedUpstreamFiles }),
 		inputs: inputs.data,
 		bundles
 	});

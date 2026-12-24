@@ -182,6 +182,35 @@ export type BundleLayer = {
 	archiveTarget(manifestText: string): string | null;
 };
 
+/** One family-specific layer contribution reported by `codkit explain`. */
+export type ExplainedLayer = {
+	readonly layer: string;
+	readonly artifact: string;
+	readonly id?: string;
+	readonly detail: string;
+};
+
+/** Context passed to `LayersArea.explainPath` for family-specific layers. */
+export type ExplainPathContext = {
+	readonly path: string;
+	readonly ownFiles: readonly string[];
+	readonly ownRoot: string;
+};
+
+/** Context passed to `LayersArea.verifyOwn` for family-specific own-code checks. */
+export type OwnVerifyContext = {
+	readonly ownFiles: readonly string[];
+	readonly upstreamExists: (path: string) => boolean;
+	readonly patchedTargets: ReadonlySet<string>;
+};
+
+/** One family-specific finding reported by `LayersArea.verifyOwn`. */
+export type OwnVerifyProblem = {
+	readonly path: string;
+	readonly detail: string;
+	readonly hint: string;
+};
+
 export type LayersArea = {
 	/** The overlay targets of this family, in a stable order. */
 	readonly overlayTargets: readonly OverlayTarget[];
@@ -193,4 +222,14 @@ export type LayersArea = {
 	readonly entryModule: EntryModuleLocator | null;
 	/** The bundles layer, or null when the family ships no unit another repository built. */
 	readonly bundles: BundleLayer | null;
+	/**
+	 * Optional family-specific layer explanation for `codkit explain <path>`
+	 * (for example Chromium `shadowRoot` files overriding an upstream header/source).
+	 */
+	readonly explainPath?: (context: ExplainPathContext) => readonly ExplainedLayer[];
+	/**
+	 * Optional family-specific verification over `delta/own` files during
+	 * `codkit verify` (for example checking shadow overrides against upstream).
+	 */
+	readonly verifyOwn?: (context: OwnVerifyContext) => readonly OwnVerifyProblem[];
 };

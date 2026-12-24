@@ -137,7 +137,11 @@ export const ERROR_CODES = [
     // person's own profile: an isolation directory lies outside the state
     // directory of the mode, or is not a whole argument of the launch; the run
     // refuses before anything is spawned (PROP-007 ##CMD-PREVIEW-ISOLATION).
-    'PREVIEW-ISOLATION'
+    'PREVIEW-ISOLATION',
+    // The patch set touches more distinct upstream files across patches, rules,
+    // overlays, resources and removed entries than the type's configured budget
+    // (`maxTouchedUpstreamFiles`).
+    'PATCH-BUDGET'
 ];
 export const publicErrorCodeSchema = z.templateLiteral(['CK-E-', z.enum(ERROR_CODES)]);
 export const WARNING_CODES = ['MARK-RO', 'PATCHSET-SIDE-EDIT', 'EMPTY-BLOCK'];

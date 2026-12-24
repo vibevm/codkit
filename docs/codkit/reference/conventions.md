@@ -10,7 +10,7 @@ The marker forms, the intervention types, the categories and the order of the la
 
 | Field | Current values |
 | --- | --- |
-| ID pattern | `^CK-(?:workbench\|editor\|platform\|extensions\|build\|product\|base\|server\|test)-[0-9]{3}$` |
+| ID pattern | `^CK-(?:workbench\|editor\|platform\|extensions\|build\|product\|base\|server\|test)-[0-9]{3,4}$` |
 | Subsystems | `workbench`, `editor`, `platform`, `extensions`, `build`, `product`, `base`, `server`, `test` |
 | Intervention types | `extend`, `modify`, `disable`, `hook` |
 | Categories | `own`, `follow`, `hide` |
@@ -29,17 +29,43 @@ Marker lines use the file's existing indentation. Content belongs between a matc
 | `.mjs` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.cjs` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.jsonc` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.c` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.cc` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.cpp` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.cxx` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.h` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.hh` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.hpp` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.m` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.mm` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.rs` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.mojom` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.idl` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.webidl` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.css` | `/* codkit:begin <ID> */` | `/* codkit:end <ID> */` |
 | `.html` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
 | `.md` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
 | `.svg` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
+| `.xml` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
+| `.grd` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
+| `.grdp` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
+| `.xhtml` | `<!-- codkit:begin <ID> -->` | `<!-- codkit:end <ID> -->` |
 | `.sh` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 | `.ps1` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 | `.yml` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 | `.yaml` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `.gn` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `.gni` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `.py` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `.star` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `.bzl` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 | `.vscodeignore` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 | `.gitignore` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 | `.npmignore` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `DEPS` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `OWNERS` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `METADATA` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
+| `BUILD` | `# codkit:begin <ID>` | `# codkit:end <ID>` |
 
 Use `codkit marker new <tree-file> ...` to scaffold markers and the pending header. Use `codkit save` to generate/update the patch artifact; do not synthesize patch files by hand.
 

@@ -9,9 +9,13 @@ export { oneOwnedDirectory } from './layout.ts';
 export type { LayoutArea, LayoutConfig, OwnedDirectory, OwnedRole, Refusal } from './layout.ts';
 export type {
 	EntryModuleLocator,
+	ExplainedLayer,
+	ExplainPathContext,
 	ExtensionMaterializer,
 	LayersArea,
 	OverlayTarget,
+	OwnVerifyContext,
+	OwnVerifyProblem,
 	ServiceOverrideContext,
 	ServiceOverrideProblem,
 	ServiceOverrideVerifier
@@ -23,6 +27,7 @@ export type {
 	BuildStamp,
 	DependencyProof,
 	DependencyReceipt,
+	GuardTestReader,
 	PackageContainer,
 	PackageHost,
 	PackagePlatform,

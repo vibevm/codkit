@@ -140,6 +140,8 @@ export function classifyTargets(input) {
     // final state against the same base, target paths keyed by their artifact.
     const targetByArtifact = new Map();
     for (const change of changesSince(input.treeDir, input.base, { kind: 'worktree' }, input.roots)) {
+        if (change.path.endsWith('/'))
+            continue;
         targetByArtifact.set(`${PATCHES_DIR}/${encodePatchName(change.path)}`, change.path);
     }
     const treeOnly = [];

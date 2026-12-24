@@ -38,8 +38,10 @@ test('npm distribution builds a self-contained @vibevm/codkit tarball with bundl
 		assert.deepEqual(pkgJson.bin, { codkit: 'bin/codkit.mjs' });
 		assert.deepEqual(pkgJson.publishConfig, { access: 'public' });
 		assert.equal(pkgJson.scripts, undefined);
+		assert.equal(pkgJson.dependencies.typescript, '7.0.2', 'typescript must stay pinned to 7.0.2 for typescript/unstable/ast');
 		assert.deepEqual(pkgJson.bundleDependencies, [
 			'@codkit/type-api',
+			'@codkit/type-chromium',
 			'@codkit/type-generic',
 			'@codkit/type-npm-package',
 			'@codkit/type-theia',

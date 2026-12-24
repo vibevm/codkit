@@ -82,11 +82,26 @@ export type LayoutArea = {
 	 */
 	ownExtensionPath(name: string): string | null;
 	/**
-	 * Untracked build outputs a fresh pass may remove without asking. The pattern
+	 * Untracked paths a fresh pass keeps without removing (typically large
+	 * build output directories or tool caches outside the delta). The pattern
 	 * semantics and the discipline "what is not in the list is deleted" are the
-	 * engine's; which paths a build of this family leaves behind is the answer.
+	 * engine's; which paths a build of this family keeps across refreshes is the
+	 * answer.
 	 */
 	readonly cleanupWhitelist: readonly string[];
+	/**
+	 * When true, `cleanUntracked` never removes files inside nested Git
+	 * repositories (sub-checkouts containing a `.git` directory or pointer file,
+	 * such as Chromium DEPS sub-repos).
+	 */
+	readonly protectNestedGitRepos?: boolean;
+	/**
+	 * Optional budget for distinct upstream target files touched across patches,
+	 * rules, overlays, resources and removed files (excluding own code). When
+	 * set, `status` reports usage against the budget and `verify` refuses once
+	 * exceeded (`CK-E-PATCH-BUDGET`).
+	 */
+	readonly maxTouchedUpstreamFiles?: number;
 	/** Paths a patch may never target, over and above the overlay targets. */
 	readonly forbiddenPatchTargets: readonly string[];
 };

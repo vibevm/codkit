@@ -454,6 +454,14 @@ function checkPin(tree: string, config: CodkitConfig, checks: TreeCheck[]): CkEr
 			`codkit never fetches by itself; run: git -C ${tree} fetch origin tag ${tag}`
 		);
 	}
+	if (!objectExists(tree, `${sha}^{tree}`)) {
+		checks.push(makeCheck('pin', false));
+		return ckError(
+			'PIN-UNREACHABLE',
+			`pin ${tag}@${sha} is present as a commit in ${tree} but its tree object is not materialized locally`,
+			`fetch the pin tree outside codkit, e.g.: git -C ${tree} fetch --depth=1 origin ${tag ?? sha}`
+		);
+	}
 	const descends = runGit({
 		args: ['merge-base', '--is-ancestor', config.upstreamAnchorCommit, sha],
 		cwd: tree

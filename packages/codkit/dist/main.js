@@ -14,6 +14,7 @@ import { ciCommand } from './commands/ci.js';
 import { cloneCommand } from './commands/clone.js';
 import { configCommand, configMigrateCommand, configPinDigestCommand } from './commands/config.js';
 import { cycleCommand } from './commands/cycle.js';
+import { explainCommand } from './commands/explain.js';
 import { forecastCommand } from './commands/forecast.js';
 import { gcCommand } from './commands/gc.js';
 import { genBrandCommand, genCommand, genFeatureCommand, genLicensingCommand } from './commands/gen.js';
@@ -89,6 +90,7 @@ const COMMANDS = new Map([
     markerReasonCommand,
     reresolveCommand,
     inventoryCommand,
+    explainCommand,
     verifyCommand,
     overlayNewCommand,
     overlayApplyCommand,

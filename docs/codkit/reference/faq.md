@@ -28,7 +28,7 @@ Use `--json` and branch on `exitCode` plus `errors[].code`. Exit 1 is a red chec
 | `CK-E-MARKER-UNBALANCED` | Begin/end marker IDs do not pair. | Make the closing ID match its opening block. |
 | `CK-E-MARKER-UNCLOSED` | A marker block has no closing line. | Add the configured end marker for the same ID. |
 | `CK-E-MARKER-DUP-ID` | An intervention ID is reused. | Assign a fresh ID matching `idPattern`; IDs are unique across layers/artifacts. |
-| `CK-E-MARKER-BAD-ID` | A marker ID violates the configured pattern. | Choose a configured subsystem and three-digit suffix shown in the conventions reference. |
+| `CK-E-MARKER-BAD-ID` | A marker ID violates the configured pattern. | Choose a configured subsystem and three- or four-digit suffix shown in the conventions reference. |
 | `CK-E-HUNK-OUTSIDE-MARKER` | A patch hunk changes content outside its marker block. | Move the intended edit into the block or choose another layer; do not widen the patch silently. |
 | `CK-E-DELETES-UPSTREAM-LINE` | A patch removes an upstream line. | Preserve/comment the upstream line and express the behavior inside a marker or higher layer. |
 | `CK-E-DELETES-UPSTREAM-FILE` | A patch removes an upstream file. | Use the hide/removed mechanism with its guard instead of a deletion patch. |
@@ -75,6 +75,7 @@ Use `--json` and branch on `exitCode` plus `errors[].code`. Exit 1 is a red chec
 | `CK-E-PACKAGE-FAILED` | A command of the package build the project type names exited non-zero, or could not be started at all - on the container route also docker itself, the image build or the container; the message carries the exit code and the tail of what the command printed. | Run the command named in the hint inside the fork tree and read its own output. The fork tree was already put back: `codkit package` restores the overlay targets it materialized whatever the verdict. |
 | `CK-E-PREVIEW-HOST` | `codkit preview` found no host executable: the value of `--host`, of `CODKIT_PREVIEW_HOST` or of the configuration does not exist, the default host of the project type is not on `PATH`, or the resolved host could not be spawned; the message names what was tried, in the order it was tried. | Pass `--host <executable>` - a path, or a name on `PATH` - or export `CODKIT_PREVIEW_HOST`. Nothing was launched, and the overlay targets the run had materialized were put back. |
 | `CK-E-PREVIEW-ISOLATION` | The preview recipe of the project type would let the host touch the person's own profile: one of its two isolation directories lies outside `<patchesDir>/.codkit/preview/<mode>/`, or is not passed to the host as a whole launch argument. | Nothing was spawned, and the tree was put back. This is a defect of the type package, not of the patch set: report it with the recipe the message names; the engine refuses every such recipe before the launch. |
+| `CK-E-PATCH-BUDGET` | The patch set touches more distinct upstream files across patches, rewrite rules, config overlays, resource replacements, and removed files than the project type budget (`maxTouchedUpstreamFiles`) allows. | Move patch-set logic into `delta/own` to stay within the upstream surface budget, or raise `maxTouchedUpstreamFiles` in `codkit.json`. |
 
 ## Warning codes
 

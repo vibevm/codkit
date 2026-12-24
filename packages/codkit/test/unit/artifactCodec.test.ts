@@ -84,7 +84,7 @@ it('keeps explicit add-file existence and legacy ambiguous path refusal', () => 
 	expect(add).toMatchObject({ ok: true, value: { operation: 'add' } });
 	if (add.ok) expect(c.apply(add.value, absent)).toEqual({ ok: true, value: encodeUtf8('created\n') });
 	expect(c.plan(decoded.value, { ...absent, exists: true })).toMatchObject({ ok: false });
-	expect(() => encodePatchName('source/path__part.ts')).toThrow(/cannot encode/);
+	expect(encodePatchName('source/path__part.ts')).toBe('source__path~upart.ts.ckpatch');
 	expect(c.operations).toEqual(['add', 'modify']);
 });
 it('keeps the contract representation-neutral without registering another codec', () => {

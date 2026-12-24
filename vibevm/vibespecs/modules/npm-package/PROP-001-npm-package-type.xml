@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">npm-package PROP-001: The `npm-package` project type</title>
+  <status stage="impl" state="done" comment="official project type @codkit/type-npm-package for npm packages and workspace monorepos"/>
+  <overview title="1. Purpose and capabilities">
+    <p><NPM-TYPE-ROLE fact="true" status="impl/done">`npm-package` (`@codkit/type-npm-package`) models an arbitrary npm package or workspace monorepo upstream with declarative package-manifest overlays, multi-package-manager dependency proofs (`npm`, `pnpm`, `yarn`, `bun`), build/test/packaging commands, upgrade advisory, and both replacement and upstream-preserving additive-copyright licensing (`spec://codkit/modules/codkit/PROP-019#UPSTREAM-PRESERVING-LICENSING`).</NPM-TYPE-ROLE></p>
+    <p><NPM-CAPABILITIES fact="true" status="impl/done">Base capabilities: `config-overlay`, `licensing`, `upgrade-advisory`. Configurable capability: `build-channels` (enabled when `typeConfig.commands.compile` is non-empty). Absences: `brand-images`, `gen-brand`, `runtime-library`, `own-extensions`, `service-override`, `entry-module`, `dev-channel`, `preview`, `bundles`.</NPM-CAPABILITIES></p>
+  </overview>
+  <contract-answers title="2. Contract answers">
+    <facts ordered="false">
+      <NPM-IDENTITY fact="true" status="impl/done">**Identity:** configurable `tagPattern` (default semver `v?&lt;major&gt;.&lt;minor&gt;.&lt;patch&gt;`) and fingerprints checking root `package.json` and configured `packageRoot/package.json`.</NPM-IDENTITY>
+      <NPM-LAYOUT fact="true" status="impl/done">**Layout:** single owned directory at `typeConfig.ownRoot`, cleanup whitelist preserving `node_modules/`, `.pnpm-store/`, and configured build output directories, and lockfiles in `forbiddenPatchTargets`.</NPM-LAYOUT>
+      <NPM-LAYERS fact="true" status="impl/done">**Layers:** `package.json` overlay target (with `allowedKeys`, `allowedScalarKeys: ["license"]`, `allowedRemovals`, `allowedDependencyUpdates`, `allowedDependencyAdditions`), optional workspace/lockfile overlay targets (`pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package-lock.json`), and additional configured JSON overlay targets.</NPM-LAYERS>
+      <NPM-BUILD fact="true" status="impl/done">**Build &amp; test:** `packageManager` (`npm` | `pnpm` | `yarn` | `bun`) selects dependency proof receipts (`.package-lock.json`, `.modules.yaml`, `.yarn-state.yml`, or populated `node_modules`), install/hygiene/test/package commands, and optional watch channel profiles from `typeConfig.commands`.</NPM-BUILD>
+      <NPM-ADVISORY fact="true" status="impl/done">**Upgrade advisory:** 5 readers — `package-version`, `package-license`, `package-manager`, `engines`, and `rust-toolchain`.</NPM-ADVISORY>
+      <NPM-LICENSING fact="true" status="impl/done">**Licensing:** `headerStyle: "line"`, subsystem `license`, `fields` pointing at `package.json#license`, `upstreamLicenceFiles` defaulting to `LICENSE`, guard `delta/own/test/licence.leftovers.test.ts`, and optional `upstreamPreserving` configuration for open-source forks preserving upstream terms alongside an additive fork-author copyright line.</NPM-LICENSING>
+    </facts>
+  </contract-answers>
+</spec>

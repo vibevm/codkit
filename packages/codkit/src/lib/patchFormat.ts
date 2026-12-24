@@ -154,28 +154,36 @@ const SHA40 = /^[0-9a-f]{40}$/;
 const PIN_VALUE = /^[^@\s]+@[0-9a-f]{40}$/;
 
 /**
- * `a/b/c.ts` -> `a__b__c.ts.ckpatch` (PROP-004 sec. 4, name encoding).
- *
- * A path that already contains `__` would decode back to something else; the
- * upstream tree at the pin has none, and the check is there for the day one
- * appears. The registry has no code for "the encoder cannot represent this", so
- * it is reported as an internal failure with the reason spelled out.
+ * Bijective path-to-filename encoding for `.ckpatch` files (PROP-004 sec. 4):
+ * per segment between `/`: `~` -> `~t`, `__` -> `~u`, and for every non-final
+ * segment ending with `_`, trailing `_` -> `~s` so it cannot merge with the
+ * `__` join delimiter; segments are then joined with `__` and suffixed with
+ * `.ckpatch`. Paths without `~`, `__`, or trailing-`_` directory segments are
+ * byte-identical to `path.split('/').join('__') + '.ckpatch'`.
  */
 export function encodePatchName(upstreamPath: string): string {
 	if (upstreamPath === '') {
 		throw ckError('INTERNAL', 'cannot encode a patch name for an empty upstream path');
 	}
-	if (upstreamPath.includes(NAME_SEPARATOR)) {
+	const segments = upstreamPath.split(PATH_SEPARATOR);
+	if (segments.some((segment) => segment === '')) {
 		throw ckError(
 			'INTERNAL',
-			`upstream path contains "${NAME_SEPARATOR}", cannot encode patch name: ${upstreamPath}`,
-			'the patch file name encodes "/" as "__"; a path that already contains "__" would not decode back'
+			`upstream path contains an empty segment, cannot encode patch name: ${upstreamPath}`,
+			'pass a canonical POSIX repository-relative path without leading, trailing or double slashes'
 		);
 	}
-	return `${upstreamPath.split(PATH_SEPARATOR).join(NAME_SEPARATOR)}${PATCH_FILE_SUFFIX}`;
+	const encoded = segments.map((segment, index) => {
+		let out = segment.replaceAll('~', '~t').replaceAll(NAME_SEPARATOR, '~u');
+		if (index < segments.length - 1 && out.endsWith('_')) {
+			out = `${out.slice(0, -1)}~s`;
+		}
+		return out;
+	});
+	return `${encoded.join(NAME_SEPARATOR)}${PATCH_FILE_SUFFIX}`;
 }
 
-/** Inverse of encodePatchName. */
+/** Strict bijective inverse of encodePatchName. */
 export function decodePatchName(fileName: string): string {
 	if (!fileName.endsWith(PATCH_FILE_SUFFIX)) {
 		throw ckError(
@@ -189,7 +197,61 @@ export function decodePatchName(fileName: string): string {
 	if (encoded === '') {
 		throw ckError('ARTIFACT-BROKEN', 'patch file name has no encoded path', 'the name is <encoded-path>.ckpatch', fileName);
 	}
-	return encoded.split(NAME_SEPARATOR).join(PATH_SEPARATOR);
+	const segments = encoded.split(NAME_SEPARATOR);
+	const decoded: string[] = [];
+	for (let index = 0; index < segments.length; index += 1) {
+		const segment = segments[index] ?? '';
+		if (segment === '') {
+			throw ckError(
+				'ARTIFACT-BROKEN',
+				`patch file name has an empty encoded segment: ${fileName}`,
+				'escape literal "__" inside a segment as "~u" rather than writing consecutive "__" delimiters',
+				fileName
+			);
+		}
+		let out = '';
+		for (let pos = 0; pos < segment.length; pos += 1) {
+			const ch = segment[pos];
+			if (ch !== '~') {
+				out += ch;
+				continue;
+			}
+			const next = segment[pos + 1];
+			if (next === undefined) {
+				throw ckError(
+					'ARTIFACT-BROKEN',
+					`patch file name has a trailing "~" escape: ${fileName}`,
+					'encode literal "~" as "~t", "__" as "~u", and a non-final trailing "_" as "~s"',
+					fileName
+				);
+			}
+			if (next === 't') {
+				out += '~';
+			} else if (next === 'u') {
+				out += NAME_SEPARATOR;
+			} else if (next === 's') {
+				if (index >= segments.length - 1 || pos + 2 !== segment.length) {
+					throw ckError(
+						'ARTIFACT-BROKEN',
+						`patch file name uses "~s" outside the end of a non-final segment: ${fileName}`,
+						'only escape a trailing "_" on a non-final path segment with "~s"',
+						fileName
+					);
+				}
+				out += '_';
+			} else {
+				throw ckError(
+					'ARTIFACT-BROKEN',
+					`patch file name has an unknown escape "~${next}": ${fileName}`,
+					'valid escapes in a .ckpatch filename are "~t", "~u", and "~s"',
+					fileName
+				);
+			}
+			pos += 1;
+		}
+		decoded.push(out);
+	}
+	return decoded.join(PATH_SEPARATOR);
 }
 
 /**

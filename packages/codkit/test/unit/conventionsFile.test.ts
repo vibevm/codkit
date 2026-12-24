@@ -76,10 +76,39 @@ describe('conventions format boundary', () => {
 	it('refuses a newer additive schema', async () => {
 		expect(await extension({ codkitConventionsExtension: 2 })).toThrow(/codkitConventionsExtension/);
 	});
-	it('refuses an extension that replaces a shipped marker', async () => {
+	it('allows an extension that repeats a shipped marker form verbatim while refusing any differing form', async () => {
+		const read = await extension({
+			codkitConventionsExtension: 1,
+			markerComment: { '.ts': { open: '// codkit:', close: '' } }
+		});
+		expect(read().markerComment['.ts']).toEqual({ open: '// codkit:', close: '' });
+	});
+	it('refuses an extension that replaces a shipped marker (including uppercase variants) or repeats case variants', async () => {
 		expect(await extension({ codkitConventionsExtension: 1, markerComment: { '.ts': { open: 'weaker', close: '' } } })).toThrow(
 			/cannot replace/
 		);
+		expect(await extension({ codkitConventionsExtension: 1, markerComment: { '.TS': { open: 'weaker', close: '' } } })).toThrow(
+			/cannot replace/
+		);
+		expect(
+			await extension({
+				codkitConventionsExtension: 1,
+				markerComment: { '.foo': { open: '# codkit:', close: '' }, '.FOO': { open: '// codkit:', close: '' } }
+			})
+		).toThrow(/duplicates/);
+	});
+	it('accepts extensionless filenames and stores uppercase dotted extensions normalized to lowercase', async () => {
+		const read = await extension({
+			codkitConventionsExtension: 1,
+			markerComment: {
+				Makefile: { open: '# codkit:', close: '' },
+				'.LUA': { open: '-- codkit:', close: '' }
+			}
+		});
+		const result = read();
+		expect(result.markerComment['Makefile']).toEqual({ open: '# codkit:', close: '' });
+		expect(result.markerComment['.lua']).toEqual({ open: '-- codkit:', close: '' });
+		expect(result.markerComment['.LUA']).toBeUndefined();
 	});
 	it('refuses an undeclared policy field', async () => {
 		expect(await extension({ codkitConventionsExtension: 1, allowUnsafeTargets: true })).toThrow(/Unrecognized|unrecognized/);

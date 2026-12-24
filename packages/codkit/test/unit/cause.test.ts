@@ -260,6 +260,34 @@ describe('findCause', () => {
 		expect(() => findCause({ ...OPTIONS, lifecycle: { outcome: 'target-deleted' } }, lifecycleFailure.git)).toThrow(/corrupt object/);
 	});
 
+	it('falls back to approx newPin strictly when a promisor repo fails an offline partial-clone fetch', () => {
+		const logPromisor = sequence([
+			result('', 128, "fatal: transport 'https' not allowed\nfatal: could not fetch abc from promisor remote"),
+			result('remote.origin.promisor true\n')
+		]);
+		expect(findCause(OPTIONS, logPromisor.git)).toEqual({ sha: NEW_PIN, approx: true });
+
+		const diffPromisor = sequence([
+			result(`${NEWEST}\n${MIDDLE}\n${EARLIEST}\n`),
+			result('', 128, 'fatal: could not fetch 0123456789 from promisor remote'),
+			result('remote.origin.promisor true\n')
+		]);
+		expect(findCause(OPTIONS, diffPromisor.git)).toEqual({ sha: NEW_PIN, approx: true });
+
+		const lifecyclePromisor = sequence([
+			result('', 128, "fatal: protocol 'https' is not allowed"),
+			result('extensions.partialclone origin\n')
+		]);
+		expect(findCause({ ...OPTIONS, lifecycle: { outcome: 'target-deleted' } }, lifecyclePromisor.git)).toEqual({
+			sha: NEW_PIN,
+			approx: true
+		});
+
+		// Without a promisor remote configured, the same error must not be hidden.
+		const nonPromisor = sequence([result('', 128, "fatal: transport 'https' not allowed"), result('', 1)]);
+		expect(() => findCause(OPTIONS, nonPromisor.git)).toThrow(/not allowed/);
+	});
+
 	it('finds real rename and deletion commits even when line history could continue', () => {
 		const cwd = makeTempRoot('cause-lifecycle');
 		fixtureGit(cwd, ['init', '--quiet', '--initial-branch=main', '.']);

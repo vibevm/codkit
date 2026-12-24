@@ -67,7 +67,7 @@ type ShippedConventions = z.infer<typeof conventionsSchema>;
 
 /** ##CONV-ID-PATTERN: the engine's shape over the subsystems the type names. */
 export function idPatternOf(subsystems: readonly string[]): string {
-	return `^CK-(?:${subsystems.map(escapeRegex).join('|')})-[0-9]{3}$`;
+	return `^CK-(?:${subsystems.map(escapeRegex).join('|')})-[0-9]{3,4}$`;
 }
 
 const extensionMarkerSchema = z.object({ open: z.string().min(1), close: z.string() }).strict();
@@ -77,7 +77,7 @@ const conventionsExtensionSchema = z
 		subsystems: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).default([]),
 		forbiddenPatchTargets: z.array(z.string().min(1)).default([]),
 		forbiddenServiceIds: z.array(z.string().min(1)).default([]),
-		markerComment: z.record(z.string().regex(/^\.[A-Za-z0-9]+$/), extensionMarkerSchema).default({})
+		markerComment: z.record(z.string().regex(/^(?:\.[A-Za-z0-9]+|[A-Za-z0-9][A-Za-z0-9_-]*)$/), extensionMarkerSchema).default({})
 	})
 	.strict();
 
@@ -138,15 +138,30 @@ export function loadConventions(type: ProjectType, patchesDir?: string): Convent
 			configured
 		);
 	}
-	for (const extension of Object.keys(parsed.data.markerComment)) {
-		if (Object.prototype.hasOwnProperty.call(shipped.markerComment, extension)) {
+	const normalizedExtensionMarkers: Record<string, { readonly open: string; readonly close: string }> = {};
+	for (const [rawExtension, form] of Object.entries(parsed.data.markerComment)) {
+		const extension = rawExtension.startsWith('.') ? rawExtension.toLowerCase() : rawExtension;
+		if (Object.hasOwn(shipped.markerComment, extension)) {
+			const existing = shipped.markerComment[extension] as { readonly open?: unknown; readonly close?: unknown } | undefined;
+			if (existing?.open === form.open && existing?.close === form.close) {
+				continue;
+			}
 			throw ckError(
 				'CONFIG',
-				`markerComment.${extension} cannot replace a shipped marker form`,
+				`markerComment.${rawExtension} cannot replace a shipped marker form`,
 				'remove the duplicate; extensions may add new file extensions only',
 				configured
 			);
 		}
+		if (Object.hasOwn(normalizedExtensionMarkers, extension)) {
+			throw ckError(
+				'CONFIG',
+				`markerComment.${rawExtension} duplicates "${extension}" in the same conventions extension`,
+				'declare each dotted extension once in lowercase',
+				configured
+			);
+		}
+		normalizedExtensionMarkers[extension] = form;
 	}
 	const subsystems = unique([...shipped.subsystems, ...parsed.data.subsystems]);
 	const merged: Conventions = {
@@ -155,7 +170,7 @@ export function loadConventions(type: ProjectType, patchesDir?: string): Convent
 		idPattern: idPatternOf(subsystems),
 		forbiddenPatchTargets: unique([...shipped.forbiddenPatchTargets, ...parsed.data.forbiddenPatchTargets]),
 		forbiddenServiceIds: unique([...shipped.forbiddenServiceIds, ...parsed.data.forbiddenServiceIds]),
-		markerComment: { ...shipped.markerComment, ...parsed.data.markerComment }
+		markerComment: { ...shipped.markerComment, ...normalizedExtensionMarkers }
 	};
 	extensionCache.set(`${type.id}\0${resolved.absolute}`, merged);
 	return merged;

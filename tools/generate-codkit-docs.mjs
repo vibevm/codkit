@@ -274,6 +274,11 @@ const commandGuidance = {
 		detail:
 			'Write `.codkit/out/inventory.json`; `--md` also writes Markdown and `--diff` compares with a local patchset ref. The inputs of the configuration are listed with their pinned commits.'
 	},
+	explain: {
+		positional: '<upstream-path>',
+		detail:
+			'List every delta layer touching `<upstream-path>` in application order (including family-specific layers such as Chromium shadow overrides) and attribute line ranges via offline `git blame --porcelain` over the loaded generated branch. Pass `--no-blame` to skip blame inspection.'
+	},
 	verify: {
 		positional: '',
 		detail: 'Read-only full delta integrity report. The hook-only `--staged-fast` flag is intentionally not public.'
@@ -675,7 +680,7 @@ const faqEntries = {
 	'MARKER-DUP-ID': ['An intervention ID is reused.', 'Assign a fresh ID matching `idPattern`; IDs are unique across layers/artifacts.'],
 	'MARKER-BAD-ID': [
 		'A marker ID violates the configured pattern.',
-		'Choose a configured subsystem and three-digit suffix shown in the conventions reference.'
+		'Choose a configured subsystem and three- or four-digit suffix shown in the conventions reference.'
 	],
 	'HUNK-OUTSIDE-MARKER': [
 		'A patch hunk changes content outside its marker block.',
@@ -860,6 +865,10 @@ const faqEntries = {
 	'PREVIEW-ISOLATION': [
 		"The preview recipe of the project type would let the host touch the person's own profile: one of its two isolation directories lies outside `<patchesDir>/.codkit/preview/<mode>/`, or is not passed to the host as a whole launch argument.",
 		'Nothing was spawned, and the tree was put back. This is a defect of the type package, not of the patch set: report it with the recipe the message names; the engine refuses every such recipe before the launch.'
+	],
+	'PATCH-BUDGET': [
+		'The patch set touches more distinct upstream files across patches, rewrite rules, config overlays, resource replacements, and removed files than the project type budget (`maxTouchedUpstreamFiles`) allows.',
+		'Move patch-set logic into `delta/own` to stay within the upstream surface budget, or raise `maxTouchedUpstreamFiles` in `codkit.json`.'
 	]
 };
 

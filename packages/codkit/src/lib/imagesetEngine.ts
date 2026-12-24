@@ -113,7 +113,7 @@ export function runImageset(options: ImagesetOptions): { exitCode: number; repor
 
 	const map = loadResourceMap(patchesDir);
 	const ownerOf = ownerResolver(patchesDir);
-	const declaredTests = ownTestIds(patchesDir);
+	const declaredTests = ownTestIds(patchesDir, options.type);
 
 	const renders: { target: ImagesetTarget; bytes: Uint8Array; frames: ImagesetFrame[] }[] = [];
 	const skipReport: { target: ImagesetTarget; reason: string }[] = [];

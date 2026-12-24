@@ -15,6 +15,7 @@ import { ciCommand } from './commands/ci.ts';
 import { cloneCommand } from './commands/clone.ts';
 import { configCommand, configMigrateCommand, configPinDigestCommand } from './commands/config.ts';
 import { cycleCommand } from './commands/cycle.ts';
+import { explainCommand } from './commands/explain.ts';
 import { forecastCommand } from './commands/forecast.ts';
 import { gcCommand } from './commands/gc.ts';
 import { genBrandCommand, genCommand, genFeatureCommand, genLicensingCommand } from './commands/gen.ts';
@@ -98,6 +99,7 @@ const COMMANDS: ReadonlyMap<string, CommandDefinition> = new Map(
 		markerReasonCommand,
 		reresolveCommand,
 		inventoryCommand,
+		explainCommand,
 		verifyCommand,
 		overlayNewCommand,
 		overlayApplyCommand,

@@ -45,7 +45,7 @@ describe('codkit types', () => {
 		const { status, rows } = typesOfARealRun(fixture);
 
 		expect(status).toBe(0);
-		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package']);
+		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package', 'chromium']);
 		expect(rows[0]?.package).toBe('@codkit/type-vscode');
 		expect(rows[0]?.installed).toBe(true);
 		expect(rows[0]?.capabilities).toContain('brand-images');
@@ -87,13 +87,21 @@ describe('the test seam of the registry (PROP-016 ##TYPE-TEST-SEAM)', () => {
 			'theia',
 			'vscode-extension',
 			'npm-package',
+			'chromium',
 			'stub'
 		]);
 
-		// The same installation without the build condition: five rows, and the
+		// The same installation without the build condition: six rows, and the
 		// variable alone changes nothing, exactly as S33 proves for the standards
 		// source.
-		expect(typesOfARealRun(fixture).rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package']);
+		expect(typesOfARealRun(fixture).rows.map((row) => row.id)).toEqual([
+			'vscode',
+			'generic',
+			'theia',
+			'vscode-extension',
+			'npm-package',
+			'chromium'
+		]);
 	});
 
 	it('ignores the variable outside the test build, and the patch set is then of an unknown type', () => {
@@ -120,7 +128,7 @@ describe('the test seam of the registry (PROP-016 ##TYPE-TEST-SEAM)', () => {
 			expect(
 				(envelope.data['types'] as readonly TypeRow[]).map((row) => row.id),
 				value
-			).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package']);
+			).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package', 'chromium']);
 		}
 	});
 });

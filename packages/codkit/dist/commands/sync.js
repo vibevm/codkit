@@ -326,7 +326,7 @@ function openRecord(input, treeState, mark, changes, ownClasses, patchsetOnly, c
         deltaDirtyBefore: deltaDirty(patchesDir),
         treeHead: treeState.head,
         markSnapshot: mark,
-        treeArtifacts: changes.map((change) => `${PATCHES_DIR}/${encodePatchName(change.path)}`),
+        treeArtifacts: changes.filter((change) => !change.path.endsWith('/')).map((change) => `${PATCHES_DIR}/${encodePatchName(change.path)}`),
         patchsetTargets: patchsetOnly.map(artifactTarget),
         ownPaths: ownClasses.map((entry) => ({
             artifact: `${entry.owned.deltaDir}/${entry.relative}`,

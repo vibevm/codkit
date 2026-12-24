@@ -180,7 +180,7 @@ const NETWORK_SUBCOMMANDS: readonly string[] = ['fetch', 'clone', 'pull', 'push'
 /** `git lfs <op>` operations that reach the network. */
 const NETWORK_LFS_OPERATIONS: readonly string[] = ['pull', 'fetch'];
 
-const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
+const DEFAULT_MAX_BUFFER = 256 * 1024 * 1024;
 
 /**
  * GIT_CONFIG_GLOBAL for every isolated call that does not name one itself.

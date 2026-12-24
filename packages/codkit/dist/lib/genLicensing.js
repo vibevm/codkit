@@ -144,12 +144,12 @@ function takenIds(patchesDir, type, config, overlays) {
     const inventory = buildInventory(patchesDir, type, { config });
     return new Set([...inventory.entries.map((entry) => entry.id), ...overlays.map((overlay) => overlay.id)]);
 }
-/** ##GEN-LICENSING: the next free three-digit number of the type's subsystem, from 001 upward, in the order the artifacts are planned. */
+/** ##GEN-LICENSING: the next free number of the type's subsystem (001..9999), in the order the artifacts are planned. */
 function idAllocator(subsystem, taken) {
     const used = new Set(taken);
     let next = 1;
     return () => {
-        for (; next <= 999; next += 1) {
+        for (; next <= 9999; next += 1) {
             const id = `CK-${subsystem}-${String(next).padStart(3, '0')}`;
             if (used.has(id))
                 continue;
@@ -157,7 +157,7 @@ function idAllocator(subsystem, taken) {
             next += 1;
             return id;
         }
-        throw ckError('CONFIG', `the subsystem ${subsystem} has no free three-digit id left for a licensing intervention`, 'retire an intervention of the subsystem, or name another subsystem in the licensing area of the type');
+        throw ckError('CONFIG', `the subsystem ${subsystem} has no free id left for a licensing intervention (limit 9999)`, 'retire an intervention of the subsystem, or name another subsystem in the licensing area of the type');
     };
 }
 /**

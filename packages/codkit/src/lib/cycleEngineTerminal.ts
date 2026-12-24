@@ -94,7 +94,6 @@ function assertRecord(record: CycleTerminalRecord): void {
 	if (JSON.stringify(record.plan.authority.state) !== JSON.stringify(record.state))
 		throw broken('plan authority state differs from receipt');
 	if (!record.plan.deletions.some((item) => item.path === CYCLE_STATE_PATH)) throw broken('plan does not delete cycle state');
-	if (record.subject.includes(pinKey(record.state.targetPin)) === false) throw broken('subject does not name target tag');
 	if (JSON.stringify(record.plan.checklist) !== JSON.stringify(CYCLE_FINALIZATION_CHECKLIST)) throw broken('terminal checklist differs');
 }
 
