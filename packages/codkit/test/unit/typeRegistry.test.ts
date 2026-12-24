@@ -59,10 +59,10 @@ describe('the registry', () => {
 		expect(rows[4]?.capabilities).toEqual(['config-overlay', 'licensing', 'upgrade-advisory']);
 		expect(rows[4]?.configurableCapabilities).toEqual(['build-channels']);
 		expect(rows[5]?.package).toBe('@codkit/type-chromium');
-		expect(rows[5]?.capabilities).toEqual(['licensing', 'upgrade-advisory']);
+		expect(rows[5]?.capabilities).toEqual(['brand-images', 'gen-brand', 'licensing', 'upgrade-advisory']);
 		expect(rows[5]?.configurableCapabilities).toEqual(['build-channels']);
 		expect(rows[6]?.package).toBe('@codkit/type-brave');
-		expect(rows[6]?.capabilities).toEqual(['licensing', 'upgrade-advisory']);
+		expect(rows[6]?.capabilities).toEqual(['brand-images', 'gen-brand', 'licensing', 'upgrade-advisory']);
 		expect(rows[6]?.configurableCapabilities).toEqual(['build-channels']);
 	});
 

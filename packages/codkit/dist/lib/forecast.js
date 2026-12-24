@@ -42,6 +42,7 @@ export function forecastUpgrade(options) {
         report: {
             sourcePin: { ...analysis.sourcePin },
             ref: { input, sha, usedDefault: options.ref === null || options.ref === undefined },
+            ...(options.targetLayerRef !== undefined && options.targetLayerRef !== null ? { targetLayerRef: options.targetLayerRef } : {}),
             counts: analysis.counts,
             owners
         }

@@ -3,6 +3,8 @@
 // deterministic secondary upstream layer (applied on top of the raw pin without
 // invoking external toolchains in the load path) and excluded nested repos.
 
+import type { ProjectType } from './projectType.ts';
+
 /** One unified patch applied by the upstream base layer to a single file. */
 export type UpstreamBasePatchSpec = {
 	/** Stable identifier recorded in `Codkit-Upstream-Layer:` trailer. */
@@ -100,6 +102,16 @@ export type UpstreamBaseDeltaProblem = {
 	readonly hint: string;
 };
 
+/** Context passed to `UpstreamBaseArea.withLayerRef` for two-layer upgrade forecasts. */
+export type UpstreamBaseLayerRefContext = {
+	/** Fork tree root directory. */
+	readonly treeDir: string;
+	/** Local Git ref (commit, tag, or branch) for the secondary upstream repository. */
+	readonly ref: string;
+	/** Resolve a local Git ref inside a repository directory to a 40-hex commit SHA, or null if absent. */
+	readonly resolveGitCommit: (repoDir: string, ref: string) => string | null;
+};
+
 /** Optional contract area for fork-over-fork upstream-base layers. */
 export type UpstreamBaseArea = {
 	/** Compute the deterministic upstream-base plan from read-only Git lookups. */
@@ -108,4 +120,6 @@ export type UpstreamBaseArea = {
 	verifyTree?(ctx: UpstreamBaseContext): readonly UpstreamBaseCheck[];
 	/** Optional upstream-layer collision checks run during `verify`. */
 	verifyDelta?(ctx: UpstreamBaseDeltaContext): readonly UpstreamBaseDeltaProblem[];
+	/** Optional specialization to a local future ref of the secondary upstream layer (for `forecast --target-layer-ref`). */
+	withLayerRef?(ctx: UpstreamBaseLayerRefContext): ProjectType;
 };

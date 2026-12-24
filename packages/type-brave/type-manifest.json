@@ -9,6 +9,8 @@
     "maxExclusive": "2.0.0"
   },
   "capabilities": [
+    "brand-images",
+    "gen-brand",
     "licensing",
     "upgrade-advisory"
   ],

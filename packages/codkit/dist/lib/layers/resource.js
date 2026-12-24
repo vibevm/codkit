@@ -19,6 +19,8 @@ import { z } from 'zod';
 import { runGit } from '../gitx.js';
 import { ckError } from '../messages.js';
 import { repoRelativePathProblem, resolveContainedPath } from '../pathSafety.js';
+import { routeTargetPath } from '../subrepoMap.js';
+import { tryResolveChildPinSha } from '../subrepoPin.js';
 export const RESOURCE_MAP_SCHEMA_VERSION = 2;
 /** The map file, relative to the patchset root. */
 export const RESOURCE_MAP_PATH = 'delta/resources/map.json';
@@ -121,8 +123,16 @@ export function resourceSourcePath(patchesDir, entry) {
  * The target must exist at the pin: the layer replaces content, it does not add
  * files. Checked against git objects, so it works on a dirty tree too.
  */
-export function assertTargetAtPin(treeDir, pinSha, entry) {
-    const result = runGit({ args: ['cat-file', '-e', `${pinSha}:${entry.target}`], cwd: treeDir });
+export function assertTargetAtPin(treeDir, pinSha, entry, options) {
+    const routed = routeTargetPath(treeDir, entry.target, options?.childRepos);
+    const result = routed.isChild
+        ? (() => {
+            const childPinSha = tryResolveChildPinSha(treeDir, pinSha, routed.repoRelPath, options?.childPins);
+            return childPinSha === null
+                ? { status: 1 }
+                : runGit({ args: ['cat-file', '-e', `${childPinSha}:${routed.innerPath}`], cwd: routed.repoDir });
+        })()
+        : runGit({ args: ['cat-file', '-e', `${pinSha}:${entry.target}`], cwd: treeDir });
     if (result.status !== 0) {
         throw ckError('ARTIFACT-BROKEN', `${entry.id}: the target ${entry.target} does not exist at the pin, and the resource-file layer replaces content, it does not add files`, 'move the file into own code, or add it with an add-file patch if it must live in the upstream zone', RESOURCE_MAP_PATH);
     }

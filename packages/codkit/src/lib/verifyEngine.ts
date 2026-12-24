@@ -1696,7 +1696,7 @@ function checkCompleteness(
 			const rel = repoRelPath(repo);
 			const childDir = join(treeDir, ...rel.split('/'));
 			if (resolveGitDir(childDir) === null) continue;
-			const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel);
+			const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel, pinCtx.effectiveChildPins);
 			const childTip = revParse(childDir, `refs/heads/${branch}`);
 			if (childTip !== null) {
 				for (const inner of listedFilesAtRef(childDir, childTip)) branchFiles.push(`${rel}/${inner}`);

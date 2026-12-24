@@ -142,6 +142,7 @@ const valueLabels = {
 	'--replace-lines': 'count',
 	'--patch': 'contained-old-patch',
 	'--ref': 'ref',
+	'--target-layer-ref': 'ref',
 	'--release': 'semver',
 	'--branch': 'name',
 	'--author': 'name-and-email',

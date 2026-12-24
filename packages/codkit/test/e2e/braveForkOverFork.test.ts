@@ -15,6 +15,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { projectTypeFor as braveTypeFor } from '@codkit/type-brave';
 import type { BraveTypeConfig } from '@codkit/type-brave';
 import { projectTypeFor as chromiumTypeFor } from '@codkit/type-chromium';
+import { encodePng, rgba } from '@codkit/type-api';
 import { parseBaseConfig, serializeBaseConfig } from '../../src/lib/configFile.ts';
 import { explainUpstreamPath } from '../../src/lib/explainEngine.ts';
 import { treeId } from '../../src/lib/fingerprint.ts';
@@ -357,9 +358,108 @@ describe('Phase 3 fork-over-fork (@codkit/type-brave)', () => {
 		expect(aboutFlagsAnalysis?.outcome).toBe('shifted');
 		expect(aboutFlagsAnalysis?.cause?.approx).toBe(true);
 		expect(elapsedMs).toBeGreaterThanOrEqual(0);
+
+		// 8. CLI forecast --ref <chromium> --target-layer-ref <brave> (engine-blind two-layer forecast)
+		gitIn(fx.brave, ['tag', 'v1.90.10', braveSha3]);
+		const forecastCli = cli(fx.patchset, [
+			'--json',
+			'forecast',
+			'--ref',
+			'161.0.8250.10',
+			'--target-layer-ref',
+			'v1.90.10',
+			'--patches-dir',
+			fx.patchset,
+			'--fork-dir',
+			fx.src
+		]);
+		expect(forecastCli.exitCode, forecastCli.stderr).toBe(1);
+		const forecastJson = JSON.parse(forecastCli.stdout) as {
+			data: { targetLayerRef?: string; counts: { total: number; byOutcome: Record<string, number> } };
+		};
+		expect(forecastJson.data.targetLayerRef).toBe('v1.90.10');
+		expect(forecastJson.data.counts.total).toBe(3);
+		expect(forecastJson.data.counts.byOutcome['shifted']).toBeGreaterThanOrEqual(1);
 	});
 
-	it('keeps single-layer @codkit/type-chromium mark, cache, and generated branch SHA untouched', () => {
+	it('supports gen brand and multi-repo imageset index/gen/load/verify across Chromium and Brave themes', () => {
+		const fx = createBraveFixture(temps);
+		// Add one Chromium icon and one Brave Origin icon to the pinned trees.
+		const samplePng = encodePng(rgba(16, 16, [0x20, 0x60, 0xc0, 0xff]));
+		mkdirSync(join(fx.src, 'chrome', 'app', 'theme', 'chromium'), { recursive: true });
+		writeFileSync(join(fx.src, 'chrome', 'app', 'theme', 'chromium', 'product_logo_16.png'), samplePng);
+		gitIn(fx.src, ['add', 'chrome/app/theme/chromium/product_logo_16.png']);
+		gitIn(fx.src, ['commit', '-m', 'add chromium icon']);
+		const nextSrcPin = gitIn(fx.src, ['rev-parse', 'HEAD']);
+
+		mkdirSync(join(fx.brave, 'app', 'theme', 'brave_origin'), { recursive: true });
+		writeFileSync(join(fx.brave, 'app', 'theme', 'brave_origin', 'product_logo_16.png'), samplePng);
+		gitIn(fx.brave, ['add', 'app/theme/brave_origin/product_logo_16.png']);
+		gitIn(fx.brave, ['commit', '-m', 'add brave origin icon']);
+		const nextBravePin = gitIn(fx.brave, ['rev-parse', 'HEAD']);
+
+		const cfg = parseBaseConfig(JSON.parse(readFileSync(join(fx.patchset, 'codkit.json'), 'utf8')), 'codkit.json');
+		const updatedCfg = parseBaseConfig(
+			{
+				...cfg,
+				pin: { ...cfg.pin, sha: nextSrcPin },
+				typeConfig: { ...(cfg.typeConfig as BraveTypeConfig), brave: { ...(cfg.typeConfig as BraveTypeConfig).brave, sha: nextBravePin } }
+			},
+			'codkit.json'
+		);
+		writeFileSync(join(fx.patchset, 'codkit.json'), serializeBaseConfig(updatedCfg));
+		const existingOwners = JSON.parse(readFileSync(join(fx.patchset, 'delta', 'owners.json'), 'utf8')) as {
+			codkitOwners: number;
+			owners: Record<string, { paths: string[] }>;
+		};
+		existingOwners.owners['browser-core'] = { paths: ['**'] };
+		writeFileSync(join(fx.patchset, 'delta', 'owners.json'), `${JSON.stringify(existingOwners, null, 2)}\n`);
+
+		// 1. codkit gen brand writes C++ brand_config.h + guard test declaring guard.brand.*
+		const genBrand = cli(fx.patchset, ['--json', 'gen', 'brand', '--patches-dir', fx.patchset]);
+		expect(genBrand.exitCode, genBrand.stderr).toBe(0);
+		expect(readFileSync(join(fx.patchset, 'delta', 'own', 'brand', 'brand_config.h'), 'utf8')).toContain('BrandThemePalette');
+		const ownManifest = JSON.parse(readFileSync(join(fx.patchset, 'delta', 'own', 'patchset.delta.json'), 'utf8')) as {
+			codkitOwnManifest: number;
+			units: Record<string, unknown>[];
+			extensions: unknown[];
+		};
+		ownManifest.units.push({
+			...ownManifest.units[0],
+			id: 'CK-brand-001',
+			owner: 'browser-core',
+			reason: 'Brand strings, built-in themes and icon guards',
+			roots: ['brand/'],
+			contractTests: ['guard.brand.icon']
+		});
+		ownManifest.units.sort((left, right) => String(left['id']).localeCompare(String(right['id'])));
+		writeFileSync(join(fx.patchset, 'delta', 'own', 'patchset.delta.json'), `${JSON.stringify(ownManifest, null, 2)}\n`);
+
+		// 2. Place a custom master icon and run codkit imageset index + gen across both Chromium and Brave themes.
+		mkdirSync(join(fx.patchset, 'branding'), { recursive: true });
+		writeFileSync(join(fx.patchset, 'branding', 'icon.png'), encodePng(rgba(32, 32, [0xe8, 0x7e, 0x24, 0xff])));
+
+		const idx = cli(fx.patchset, ['--json', 'imageset', 'index', '--patches-dir', fx.patchset, '--fork-dir', fx.src]);
+		expect(idx.exitCode, idx.stderr).toBe(0);
+		const idxTargets = (JSON.parse(idx.stdout) as { data: { targets: { target: string }[] } }).data.targets.map((t) => t.target);
+		expect(idxTargets).toContain('chrome/app/theme/chromium/product_logo_16.png');
+		expect(idxTargets).toContain('brave/app/theme/brave_origin/product_logo_16.png');
+
+		const genImg = cli(fx.patchset, ['--json', 'imageset', 'gen', '--patches-dir', fx.patchset, '--fork-dir', fx.src]);
+		expect(genImg.exitCode, genImg.stderr).toBe(0);
+
+		const loadRes = cli(fx.patchset, ['--offline', 'load', '--fresh', '--patches-dir', fx.patchset, '--fork-dir', fx.src]);
+		expect(loadRes.exitCode, loadRes.stderr).toBe(0);
+
+		const verifyRes = cli(fx.patchset, ['--json', '--offline', 'verify', '--patches-dir', fx.patchset, '--fork-dir', fx.src]);
+		expect(verifyRes.exitCode, verifyRes.stderr).toBe(0);
+		const verifyData = JSON.parse(verifyRes.stdout) as { ok: boolean; data: { checked: number; findings: unknown[] } };
+		expect(verifyData.ok).toBe(true);
+		expect(verifyData.data.checked).toBe(4);
+		expect(verifyData.data.findings).toEqual([]);
+	});
+
+	it('keeps single-layer @codkit/type-chromium mark, cache, and generated branch SHA untouched and refuses --target-layer-ref', () => {
 		const fx = createBraveFixture(temps);
 		// Build a plain chromium patchset against fx.src (no upstreamBase).
 		const plainConfig = parseBaseConfig(
@@ -409,5 +509,19 @@ describe('Phase 3 fork-over-fork (@codkit/type-brave)', () => {
 			out
 		});
 		expect(gitIn(fx.src, ['rev-parse', 'HEAD'])).toBe(firstTip);
+
+		const badForecast = cli(fx.patchset, [
+			'forecast',
+			'--ref',
+			fx.srcPinSha,
+			'--target-layer-ref',
+			'v1.90.10',
+			'--patches-dir',
+			fx.patchset,
+			'--fork-dir',
+			fx.src
+		]);
+		expect(badForecast.exitCode).toBe(2);
+		expect(badForecast.stderr).toContain('--target-layer-ref');
 	});
 });

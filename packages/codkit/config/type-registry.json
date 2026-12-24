@@ -69,31 +69,31 @@
         },
         {
           "path": "dist/imageset/bmp.js",
-          "sha256": "294f5916b21d066f975d5125e7acf570faa5152cedf68e5023dd33860c8d8b4c"
+          "sha256": "264786b38cb1bc0147e104a284249c8bc2b32aeb86e977e73074f0719be3e0de"
         },
         {
           "path": "dist/imageset/codecs.js",
-          "sha256": "3a7aa087679479959db3ae79fdc9eabba68b8ddfbae5f77865653e0044bc6f08"
+          "sha256": "1f2f66d75cae23f61ef945a8f72b1599774f1100d19b88ab0862fde7b55ed753"
         },
         {
           "path": "dist/imageset/icns.js",
-          "sha256": "6d29b88271f3dd1eace71df3bbfc8c0640c72f99b009d5db8ab0c232fd010559"
+          "sha256": "8fca8fb35e0dcbd1bca03dcf6950ab711fb7d44edb1233c0da104087222f5654"
         },
         {
           "path": "dist/imageset/ico.js",
-          "sha256": "d1889582989bcd5ccfe33086c8c50e72330395fdeb93779ac4eb8cc5120bd15e"
+          "sha256": "499d7f2c8e6f9c4de333f9971582635d17231f491537e8d1e786e93cd84676f9"
         },
         {
           "path": "dist/imageset/palette.js",
-          "sha256": "9ddced1b440fb3aa33aa8ec54836b23f490fa5ecacc11c70db355e1528aa29ed"
+          "sha256": "962031e6028208ec77c85fe195196cf065d73968bdfd98fca31813d51dea96e1"
         },
         {
           "path": "dist/imageset/svg.js",
-          "sha256": "4ded1a9d3fd6071761930134c2c603e0dba74cce5c825c810f8efe916af48599"
+          "sha256": "4c7b137c24205090405185df292b720935822ec7df1afa78c4f0441b34013171"
         },
         {
           "path": "dist/imageset/xpm.js",
-          "sha256": "60a76d6697adea7c7d2c62d6111d292b2057565eb098a5fbb82b7ddbde80c5db"
+          "sha256": "7a7dbe838f38e3cd7539d4250e175c5b7733b770502df58f66ebde70dadfda66"
         },
         {
           "path": "dist/index.js",
@@ -161,31 +161,31 @@
         },
         {
           "path": "src/imageset/bmp.ts",
-          "sha256": "5296310bc055972e6195b63bfb8cc4d030b5044752292624130f2734a446c175"
+          "sha256": "40f74f4634e9f11204a3c501361268ae4271abad13b62f0100ed19885b47faab"
         },
         {
           "path": "src/imageset/codecs.ts",
-          "sha256": "7af01d4ec00b7d28ded8b2065c70945822a7a210923ee3569109696b174409fa"
+          "sha256": "9831382799a4be615c0602f41e1275125d5a2e3f0ee0c42b245b05f50bf2e8ed"
         },
         {
           "path": "src/imageset/icns.ts",
-          "sha256": "e6208caded8d528d00ea61b952c09d07d5a1234396b3429b33cd4241fd620b32"
+          "sha256": "55ec03ec28e9c255508bb4aa72601507edf79ce1dbfc6cd9b95892a538f3b69f"
         },
         {
           "path": "src/imageset/ico.ts",
-          "sha256": "fd0e386911c94f3b2a5b56d404bb7d2a38cb00ff448ea3e1216d970f1d604d79"
+          "sha256": "c54fbe490b65736380f95f2bdc2c265946fd6d620b5fb9039dff9aed2f49c98b"
         },
         {
           "path": "src/imageset/palette.ts",
-          "sha256": "6e6f5fd0370f283fb42954b5376bf35f38eeff7ae8d4958d787d750523104884"
+          "sha256": "04d7decca19428b90aed8af479129d6a7f9614fa238c25bf5deee96ead8cde42"
         },
         {
           "path": "src/imageset/svg.ts",
-          "sha256": "ff3f5cd595cd1019617c7a2ea40eb4c2d3a904beeb015cb11cc1e5bf4f84537c"
+          "sha256": "f80db290f7ac1f6bfc5f50edd9dd9fa5351eb4ac6d572058f7f34e34c8aacc3a"
         },
         {
           "path": "src/imageset/xpm.ts",
-          "sha256": "0fc9b70de05e5cca21bc0c40f3f5f629417f711b9ed8e5038a002d5e3260a155"
+          "sha256": "4b632b160db3553ff735456c2526145c90c77d48da9f40298d0392c32692dd42"
         },
         {
           "path": "src/index.ts",
@@ -738,7 +738,7 @@
       "package": "@codkit/type-chromium",
       "version": "1.3.0",
       "contractVersion": 1,
-      "manifestSha256": "1ff7201efe4b18dca8f58dcc2bd62c05f6e5789abf806577f56055a43c1bd24a",
+      "manifestSha256": "a58d11086a561ec1d0f9c6a27270ea4558e7cb35d13d3e58f654057085eefd3b",
       "integrityRoots": [
         "LICENSE.md",
         "README.md",
@@ -771,8 +771,12 @@
           "sha256": "ffe74bd40b516055b1ef589b69d81120ed8556beec9705edf6c21ef1065049e6"
         },
         {
+          "path": "dist/brandImages.js",
+          "sha256": "05756fa56bf2eccdadfdb6adaa425a6ed3325f4bebc570e01614dfb358715251"
+        },
+        {
           "path": "dist/build.js",
-          "sha256": "fa88a467c4b48e6d079d6c8244f869f7c5ac7c69eecc4c7963573669719bbea6"
+          "sha256": "52e085ac1b18c791c2bfce1ca5556d5935bb98db1dcf7f69e64486fab9ba51cb"
         },
         {
           "path": "dist/configSchema.js",
@@ -784,7 +788,7 @@
         },
         {
           "path": "dist/generators.js",
-          "sha256": "5b656b0e91567882e819ec4db97a3b365aec08c285cc4fb927858bd03503f31a"
+          "sha256": "edbaf9dd9c9ad3077b4dd040992103f68500840922bdd7a8a468ab52ebff53f0"
         },
         {
           "path": "dist/identity.js",
@@ -792,7 +796,7 @@
         },
         {
           "path": "dist/index.js",
-          "sha256": "b45fada8bf9fc34fe2e935e3773f1d87ec81375b89d4545906d239a166987d34"
+          "sha256": "37e82294a9fc6abd91605ae13f25ea224f4d53854fcb2e91be41beb46b725807"
         },
         {
           "path": "dist/layers.js",
@@ -823,8 +827,12 @@
           "sha256": "d4d8f7b17a4ae6a2ea7f8e46b3295ebf0ad42c8dd4564d29f457d2d19e52c618"
         },
         {
+          "path": "src/brandImages.ts",
+          "sha256": "17ca32bf0cf2285ad33a0d76328b0911c8d385d4b2d80ddbc363b54e120d099c"
+        },
+        {
           "path": "src/build.ts",
-          "sha256": "145e825af6730175eaf401281254a4415d2092768045e5e19a6ffa66e83772c1"
+          "sha256": "5ee859306b77f3d401e9d8c046b8b9e7c8216151f68021cd05b46f85ca24d2d0"
         },
         {
           "path": "src/configSchema.ts",
@@ -836,7 +844,7 @@
         },
         {
           "path": "src/generators.ts",
-          "sha256": "0f06b9d9abd4fe5f7cf3e0d31240be4a8d7c78702c972dfdda6574199cb2ddd0"
+          "sha256": "22e45bc6c0c8e6cafa9f05adcd6d81ed117ffa07223e0683804e86223f1f253f"
         },
         {
           "path": "src/identity.ts",
@@ -844,7 +852,7 @@
         },
         {
           "path": "src/index.ts",
-          "sha256": "c52944fdaacbfe0c65a8d32dfce7b1b90d21c101e080408b161971c7a25c26eb"
+          "sha256": "d825ae2bbc2068bea92ff80612368a7f6ca30ae30efb4a2c9fddcc4f190e7799"
         },
         {
           "path": "src/layers.ts",
@@ -864,7 +872,7 @@
         },
         {
           "path": "type-manifest.json",
-          "sha256": "1ff7201efe4b18dca8f58dcc2bd62c05f6e5789abf806577f56055a43c1bd24a"
+          "sha256": "a58d11086a561ec1d0f9c6a27270ea4558e7cb35d13d3e58f654057085eefd3b"
         }
       ]
     },
@@ -873,7 +881,7 @@
       "package": "@codkit/type-brave",
       "version": "1.3.0",
       "contractVersion": 1,
-      "manifestSha256": "296da95e6b1c8161dc7d3057045dcaf514b259179e11c9afae65658681e8b5f5",
+      "manifestSha256": "3dbb831a51dd80df5f42f9771a90b56cc23dbfd22b8d2d3c35590b59b9a67998",
       "integrityRoots": [
         "LICENSE.md",
         "README.md",
@@ -906,12 +914,16 @@
           "sha256": "d58598ff58c093cca1bad2ce9ab7744de388e33020545226c9488fe2c9d1fcd0"
         },
         {
+          "path": "dist/brandImages.js",
+          "sha256": "55c96faa784a10e297dbac89abd9d4a9c0232647ee4f0f0efbd6ed475014fb8d"
+        },
+        {
           "path": "dist/bravePatches.js",
           "sha256": "d0613f5a86e64507cefb058f82d3f6ea009e647da28c2581b5e654d404acdb13"
         },
         {
           "path": "dist/build.js",
-          "sha256": "9097d6e84f068d02d177e60901aa266eaa0d51f6aa8c9f61e7c97b4f5b99aa9f"
+          "sha256": "528e70212100ad4697fdaf811a43b839eb2afbf36a3fe221d2b21ee745ffb88a"
         },
         {
           "path": "dist/configSchema.js",
@@ -923,7 +935,7 @@
         },
         {
           "path": "dist/generators.js",
-          "sha256": "4586a11c9690edbb613a60bc1e064c4fa87ac8027942526089e692583da8a52d"
+          "sha256": "0c1bbe21c748c1e6abc86dc01241e4bc4b408d2f5973609ebefbaf5d2dd3b254"
         },
         {
           "path": "dist/identity.js",
@@ -931,7 +943,7 @@
         },
         {
           "path": "dist/index.js",
-          "sha256": "95c7bc181b18393cf31403a09f3b014dbfa3dd1506b37fd37c557424272bacde"
+          "sha256": "15580024c52786e876ddd1dadf25cefb7af103288ea0a04d7d25a8bf4ee015b7"
         },
         {
           "path": "dist/layers.js",
@@ -951,7 +963,7 @@
         },
         {
           "path": "dist/upstreamBase.js",
-          "sha256": "305a1abd57edac6f6a202753b98242e8b1103cb7a08d7de25cf9d6ba0ec886de"
+          "sha256": "bd3975df036cd03a660f18d9287bd1e5eef9c4927abc493b5c981ca650a07c56"
         },
         {
           "path": "npm-shrinkwrap.json",
@@ -966,12 +978,16 @@
           "sha256": "879d97723551bcb1db9676f1d74348aa127d27bc0a18f6ca3796a91c2af139b2"
         },
         {
+          "path": "src/brandImages.ts",
+          "sha256": "69befe2c676a163097089a77aca25474b6abf3fcedb670019acd243db27f67b3"
+        },
+        {
           "path": "src/bravePatches.ts",
           "sha256": "dd302253a1ef207e644bc96067ee3f566f6bc6db48d594f4ec656ee9bd0e1cbd"
         },
         {
           "path": "src/build.ts",
-          "sha256": "d11d5552862dff9bfdbf3d9a110c0777588fa2c13357ebf513f7f2be61550337"
+          "sha256": "c56e268404dedddf5139dba9f42452de5f9f5ddd7402364a46dc0ff74b03762f"
         },
         {
           "path": "src/configSchema.ts",
@@ -983,7 +999,7 @@
         },
         {
           "path": "src/generators.ts",
-          "sha256": "475b3066c0339d4f0e0dc30c075f4f08d20df3f4fb8b2bfb58d5b85ddf22bc5e"
+          "sha256": "7778ba47e030e3be5544affb1c307fc912120ee866d66c446a03c07e44c93ccb"
         },
         {
           "path": "src/identity.ts",
@@ -991,7 +1007,7 @@
         },
         {
           "path": "src/index.ts",
-          "sha256": "f24d2743ee35f833166dfe5e305cf40e3df6b65a58bebc0c4edfcf3348b5740b"
+          "sha256": "b01672a4bafe7e6520b1b4c9135ff71dece9754d3b0e5503cb9ccdfb4c42687e"
         },
         {
           "path": "src/layers.ts",
@@ -1011,11 +1027,11 @@
         },
         {
           "path": "src/upstreamBase.ts",
-          "sha256": "4416cc52be13a44dd46a186d48faab1c02f4f63cc00766314630ac9cbf204ebf"
+          "sha256": "3be0aa3314326eee4f84811d221b92982aa82823f9e443d9f2299b2ac0ee632b"
         },
         {
           "path": "type-manifest.json",
-          "sha256": "296da95e6b1c8161dc7d3057045dcaf514b259179e11c9afae65658681e8b5f5"
+          "sha256": "3dbb831a51dd80df5f42f9771a90b56cc23dbfd22b8d2d3c35590b59b9a67998"
         }
       ]
     }

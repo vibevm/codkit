@@ -17,9 +17,11 @@ const JS_EXTENSIONS = new Set(['.ts', '.js', '.mjs', '.cjs']);
 const GTEST_MACRO =
 	/\b(?:TEST|TEST_F|TEST_P|TYPED_TEST|TYPED_TEST_P|IN_PROC_BROWSER_TEST_F|IN_PROC_BROWSER_TEST_P)\s*\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)/gu;
 const CK_UNDERSCORE_ID = /^CK_([a-z][a-z0-9_]*)_([0-9]{3,4})$/u;
-const CK_HYPHEN_ID = /\bCK-[a-z][a-z0-9-]*-[0-9]{3,4}\b/gu;
-const PY_TEST_DEF = /\bdef\s+test_(CK_[a-z][a-z0-9_]*_[0-9]{3,4})\s*\(/gu;
-const JS_TEST_CALL = /\b(?:suite|describe|test|it)\s*\(\s*['"`](CK-[a-z][a-z0-9-]*-[0-9]{3,4})['"`]/gu;
+const GUARD_UNDERSCORE_ID = /^guard_([a-z][a-z0-9]*)_([a-z][a-z0-9_]*)$/u;
+const GUARD_LINE_ID = /\b(?:CK-[a-z][a-z0-9-]*-[0-9]{3,4}|guard\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*)\b/gu;
+const PY_TEST_DEF = /\bdef\s+test_((?:CK_[a-z][a-z0-9_]*_[0-9]{3,4})|(?:guard_[a-z][a-z0-9]*_[a-z][a-z0-9_]*))\s*\(/gu;
+const JS_TEST_CALL =
+	/\b(?:suite|describe|test|it)\s*\(\s*['"`]((?:CK-[a-z][a-z0-9-]*-[0-9]{3,4})|(?:guard\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*))['"`]/gu;
 
 function extensionOf(relativePath: string): string {
 	const name = relativePath.slice(relativePath.lastIndexOf('/') + 1);
@@ -28,11 +30,15 @@ function extensionOf(relativePath: string): string {
 }
 
 function normalizeUnderscoreId(raw: string): string | null {
-	const match = CK_UNDERSCORE_ID.exec(raw);
-	if (match === null || match[1] === undefined || match[2] === undefined) {
-		return null;
+	const ckMatch = CK_UNDERSCORE_ID.exec(raw);
+	if (ckMatch !== null && ckMatch[1] !== undefined && ckMatch[2] !== undefined) {
+		return `CK-${ckMatch[1].replaceAll('_', '-')}-${ckMatch[2]}`;
 	}
-	return `CK-${match[1].replaceAll('_', '-')}-${match[2]}`;
+	const guardMatch = GUARD_UNDERSCORE_ID.exec(raw);
+	if (guardMatch !== null && guardMatch[1] !== undefined && guardMatch[2] !== undefined) {
+		return `guard.${guardMatch[1]}.${guardMatch[2].replaceAll('_', '-')}`;
+	}
+	return null;
 }
 
 /** Extract guard-test IDs across C++ GoogleTest, Python unittest, and TS/JS files without reading binaries. */
@@ -59,7 +65,7 @@ export function extractChromiumGuardTestIds(relativePaths: readonly string[], re
 			}
 			for (const line of text.split('\n')) {
 				if (/codkit-guard\s*:/u.test(line)) {
-					for (const found of line.matchAll(CK_HYPHEN_ID)) {
+					for (const found of line.matchAll(GUARD_LINE_ID)) {
 						ids.add(found[0]);
 					}
 				}
@@ -71,7 +77,7 @@ export function extractChromiumGuardTestIds(relativePaths: readonly string[], re
 			}
 			for (const line of text.split('\n')) {
 				if (/codkit-guard\s*:/u.test(line)) {
-					for (const found of line.matchAll(CK_HYPHEN_ID)) {
+					for (const found of line.matchAll(GUARD_LINE_ID)) {
 						ids.add(found[0]);
 					}
 				}

@@ -65,6 +65,14 @@ describe('ICO', () => {
 		]);
 	});
 
+	it('accepts a PNG payload wider than 256 px when the 1-byte directory entry uses the 0 overflow sentinel', () => {
+		const bytes = encodeIco([{ width: 257, height: 256, png: encodePng(rgba(257, 256, [10, 20, 30, 255])) }]);
+		expect(bytes[6]).toBe(0);
+		expect(bytes[7]).toBe(0);
+		expect(parseIco(bytes).frames).toEqual([{ width: 257, height: 256 }]);
+		expect(icoFramePayloads(bytes).map((f) => ({ width: f.width, height: f.height }))).toEqual([{ width: 257, height: 256 }]);
+	});
+
 	it('refuses a truncated directory', () => {
 		expect(refusal(() => parseIco(shipped('code.ico').subarray(0, 20))).message).toMatch(/^ICO: /);
 	});

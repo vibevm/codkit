@@ -6,6 +6,7 @@
 
 import type { Capability, ProjectType } from '@codkit/type-api';
 import { makeAdvisory } from './advisory.ts';
+import { makeBrandImages } from './brandImages.ts';
 import { makeBuild } from './build.ts';
 import { configSchema, PLACEHOLDER_CONFIG } from './configSchema.ts';
 import type { BraveTypeConfig } from './configSchema.ts';
@@ -20,7 +21,7 @@ import { makeUpstreamBase } from './upstreamBase.ts';
 
 export const TYPE_ID = 'brave';
 
-export const BASE_CAPABILITIES: readonly Capability[] = ['licensing', 'upgrade-advisory'];
+export const BASE_CAPABILITIES: readonly Capability[] = ['brand-images', 'gen-brand', 'licensing', 'upgrade-advisory'];
 
 export const CONFIGURABLE_CAPABILITIES: readonly Capability[] = ['build-channels'];
 
@@ -36,11 +37,12 @@ export function projectTypeFor(config: BraveTypeConfig): ProjectType {
 		layers: makeLayers(config),
 		build: makeBuild(config),
 		advisory: makeAdvisory(config),
+		brandImages: makeBrandImages(config),
 		licensing: makeLicensing(config),
 		standards,
 		conventions,
 		generators,
-		upstreamBase: makeUpstreamBase(config),
+		upstreamBase: makeUpstreamBase(config, projectTypeFor),
 		configure
 	};
 }
@@ -55,6 +57,7 @@ export const projectType: ProjectType = projectTypeFor(PLACEHOLDER_CONFIG);
 export default projectType;
 
 export { BRAVE_ADVISORY_READERS, makeAdvisory, makeBraveAdvisoryReaders } from './advisory.ts';
+export { codecs, familyNotes, makeBrandImages } from './brandImages.ts';
 export {
 	braveGclientSyncCommand,
 	dependencyProofOf,
@@ -84,7 +87,7 @@ export {
 } from './configSchema.ts';
 export type { BraveLayerConfig, BraveTypeConfig } from './configSchema.ts';
 export { conventions, SUBSYSTEMS } from './conventions.ts';
-export { featureIdentifier, featureSkeleton, generators } from './generators.ts';
+export { brandGraft, featureIdentifier, featureSkeleton, generators } from './generators.ts';
 export { BRAVE_CHROMIUM_FINGERPRINTS, CHROMIUM_TAG_PATTERN, CHROMIUM_TAG_SHAPE, identity, parseChromeVersion } from './identity.ts';
 export { explainBravePath, makeLayers, shadowUpstreamPath, verifyShadowOverrides } from './layers.ts';
 export { DEFAULT_CLEANUP_WHITELIST, FORBIDDEN_PATCH_TARGETS, makeLayout, ownRootProblem, RESERVED_UPSTREAM_TOP_LEVEL } from './layout.ts';

@@ -189,4 +189,43 @@ describe('Origin GN preset, build scripts, guard tests, and advisory readers', (
 			'brave-network-endpoints'
 		]);
 	});
+
+	it('exposes brand-images, gen-brand, guard.brand.* extraction, and upstreamBase.withLayerRef', () => {
+		const configured = projectTypeFor(configSchema.parse({ ownRoot: 'vibevm', brave: { tag: 'v1.89.132', sha: SHA_A } }));
+		expect(configured.capabilities.has('brand-images')).toBe(true);
+		expect(configured.capabilities.has('gen-brand')).toBe(true);
+		expect(configured.brandImages?.targets.some((t) => t.path.startsWith('brave/app/theme/brave_origin/'))).toBe(true);
+		expect(configured.brandImages?.targets.some((t) => t.path === 'chrome/app/theme/chromium/win/chromium.ico')).toBe(true);
+
+		const graft = configured.generators.brandGraft?.('vibevm');
+		expect(graft?.module.path).toBe('delta/own/brand/brand_config.h');
+		expect(graft?.module.text).toContain('BrandThemePalette');
+		expect(graft?.guard?.path).toBe('delta/own/brand/brand_leftovers_unittest.cc');
+
+		const brandIds = extractBraveGuardTestIds(['brand_leftovers_unittest.cc'], () => graft?.guard?.text ?? '');
+		expect(brandIds).toEqual(['guard.brand.filetype', 'guard.brand.icon', 'guard.brand.icon-mono', 'guard.brand.wordmark']);
+
+		const shifted = configured.upstreamBase?.withLayerRef?.({
+			treeDir: '/tmp/fake-src',
+			ref: 'v1.90.10',
+			resolveGitCommit: (repoDir, ref) => (repoDir.endsWith('/brave') && ref === 'v1.90.10' ? SHA_B : null)
+		});
+		expect(shifted).toBeDefined();
+		expect(shifted?.id).toBe('brave');
+		expect(
+			shifted?.upstreamBase?.verifyTree?.({
+				treeDir: '/tmp/fake-src',
+				rawPinSha: SHA_A,
+				readGitFile: (_dir, ref, path) =>
+					ref === SHA_B && path === 'package.json'
+						? Buffer.from(JSON.stringify({ version: '1.90.10', config: { projects: { chrome: { tag: '160.0.8195.60' } } } }))
+						: ref === SHA_A && path === 'chrome/VERSION'
+							? Buffer.from('MAJOR=160\nMINOR=0\nBUILD=8195\nPATCH=60\n')
+							: ref === SHA_B && path === 'patches/.repositories.cfg'
+								? Buffer.from('//\n')
+								: null,
+				listGitTree: () => []
+			})
+		).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'brave-core commit', ok: true })]));
+	});
 });

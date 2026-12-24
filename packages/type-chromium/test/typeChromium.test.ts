@@ -120,6 +120,28 @@ describe('multi-language guard-test extraction and advisory readers', () => {
 		expect(readLog).not.toContain('assets/icon.png');
 	});
 
+	it('extracts guard.brand.* IDs and exposes brand-images and gen-brand capabilities', () => {
+		expect(projectType.capabilities.has('brand-images')).toBe(true);
+		expect(projectType.capabilities.has('gen-brand')).toBe(true);
+		expect(projectType.brandImages?.targets.some((t) => t.path === 'chrome/app/theme/chromium/win/chromium.ico')).toBe(true);
+		expect(projectType.brandImages?.targets.some((t) => t.path === 'chrome/app/theme/chromium/product_logo.svg')).toBe(true);
+		expect(projectType.brandImages?.familyNotes.some((note) => note.includes('Assets.car'))).toBe(true);
+
+		const graft = projectType.generators.brandGraft?.('vibevm');
+		expect(graft?.module.path).toBe('delta/own/brand/brand_config.h');
+		expect(graft?.module.text).toContain('BrandThemePalette');
+		expect(graft?.module.text).toContain('ThemeScheme::kDark');
+		expect(graft?.module.text).toContain('ThemeScheme::kLight');
+		expect(graft?.guard?.path).toBe('delta/own/brand/brand_leftovers_unittest.cc');
+
+		const brandIds = extractChromiumGuardTestIds(['brand_leftovers_unittest.cc', 'check_brand.py', 'brand.test.ts'], (rel) => {
+			if (rel === 'brand_leftovers_unittest.cc') return graft?.guard?.text ?? '';
+			if (rel === 'check_brand.py') return 'def test_guard_brand_wordmark():\n    pass\n';
+			return "suite('guard.brand.filetype', () => {});\n";
+		});
+		expect(brandIds).toEqual(['guard.brand.filetype', 'guard.brand.icon', 'guard.brand.icon-mono', 'guard.brand.wordmark']);
+	});
+
 	it('reads chrome-version, v8-revision, clang-revision and rust-revision advisories', () => {
 		const map = new Map<string, string | null>([
 			['chrome/VERSION', 'MAJOR=160\nMINOR=0\nBUILD=8195\nPATCH=60\n'],

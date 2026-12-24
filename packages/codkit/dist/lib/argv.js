@@ -133,6 +133,7 @@ const COMMAND_FLAG_KINDS = new Map([
     ['--patch', 'value'],
     // forecast (PROP-007 sec. 15)
     ['--ref', 'value'],
+    ['--target-layer-ref', 'value'],
     // publish (PROP-007 sec. 18); --squash above is shared with save and sync
     ['--release', 'value'],
     ['--branch', 'value'],

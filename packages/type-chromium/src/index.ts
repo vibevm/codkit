@@ -6,6 +6,7 @@
 
 import type { Capability, ProjectType } from '@codkit/type-api';
 import { advisory } from './advisory.ts';
+import { brandImages } from './brandImages.ts';
 import { makeBuild } from './build.ts';
 import { configSchema, PLACEHOLDER_CONFIG } from './configSchema.ts';
 import type { ChromiumTypeConfig } from './configSchema.ts';
@@ -19,7 +20,7 @@ import { standards } from './standards.ts';
 
 export const TYPE_ID = 'chromium';
 
-export const BASE_CAPABILITIES: readonly Capability[] = ['licensing', 'upgrade-advisory'];
+export const BASE_CAPABILITIES: readonly Capability[] = ['brand-images', 'gen-brand', 'licensing', 'upgrade-advisory'];
 
 export const CONFIGURABLE_CAPABILITIES: readonly Capability[] = ['build-channels'];
 
@@ -35,6 +36,7 @@ export function projectTypeFor(config: ChromiumTypeConfig): ProjectType {
 		layers: makeLayers(config),
 		build: makeBuild(config),
 		advisory,
+		brandImages,
 		licensing: makeLicensing(config),
 		standards,
 		conventions,
@@ -53,11 +55,12 @@ export const projectType: ProjectType = projectTypeFor(PLACEHOLDER_CONFIG);
 export default projectType;
 
 export { advisory, CHROMIUM_ADVISORY_READERS } from './advisory.ts';
+export { brandImages, codecs, familyNotes, targets } from './brandImages.ts';
 export { dependencyProofOf, extractChromiumGuardTestIds, gclientSyncCommand, makeBuild, writeArgsGnCommand } from './build.ts';
 export { configSchema, isSafeTreePath, PLACEHOLDER_CONFIG } from './configSchema.ts';
 export type { ChromiumTypeConfig } from './configSchema.ts';
 export { conventions, SUBSYSTEMS } from './conventions.ts';
-export { featureIdentifier, featureSkeleton, generators } from './generators.ts';
+export { brandGraft, featureIdentifier, featureSkeleton, generators } from './generators.ts';
 export { CHROMIUM_FINGERPRINTS, CHROMIUM_TAG_PATTERN, CHROMIUM_TAG_SHAPE, identity, parseChromeVersion } from './identity.ts';
 export { explainShadowOverride, makeLayers, shadowUpstreamPath, verifyShadowOverrides } from './layers.ts';
 export { DEFAULT_CLEANUP_WHITELIST, FORBIDDEN_PATCH_TARGETS, makeLayout, ownRootProblem, RESERVED_UPSTREAM_TOP_LEVEL } from './layout.ts';

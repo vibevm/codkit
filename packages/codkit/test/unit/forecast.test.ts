@@ -233,7 +233,7 @@ describe('forecast surface', () => {
 		const fixture = makeFixture('forecast-ci');
 		const run = await runCommand(fixture, { ci: true });
 
-		expect(forecastCommand.commandFlags).toEqual(['--ref']);
+		expect(forecastCommand.commandFlags).toEqual(['--ref', '--target-layer-ref']);
 		expect(run.exitCode).toBe(2);
 		expect(run.envelope.errors[0]).toMatchObject({ code: 'CK-E-CONFIG', message: expect.stringContaining('requires an explicit --ref') });
 	});

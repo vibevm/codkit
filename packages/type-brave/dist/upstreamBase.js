@@ -270,10 +270,29 @@ export function verifyBraveDelta(config, ctx) {
     }
     return problems;
 }
-export function makeUpstreamBase(config) {
+export function makeUpstreamBase(config, reconfigure) {
     return {
         plan: (ctx) => planBraveUpstreamBase(config, ctx),
         verifyTree: (ctx) => verifyBraveTree(config, ctx),
-        verifyDelta: (ctx) => verifyBraveDelta(config, ctx)
+        verifyDelta: (ctx) => verifyBraveDelta(config, ctx),
+        ...(reconfigure === undefined
+            ? {}
+            : {
+                withLayerRef: (ctx) => {
+                    const braveDir = braveRepoDir(ctx.treeDir, config.brave.dir);
+                    const sha = ctx.resolveGitCommit(braveDir, ctx.ref);
+                    if (sha === null) {
+                        throw new Error(`secondary upstream ref ${ctx.ref} does not resolve to a local commit in ${config.brave.dir}`);
+                    }
+                    return reconfigure({
+                        ...config,
+                        brave: {
+                            ...config.brave,
+                            sha,
+                            tag: ctx.ref
+                        }
+                    });
+                }
+            })
     };
 }

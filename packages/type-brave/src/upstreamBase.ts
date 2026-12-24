@@ -6,12 +6,14 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type {
+	ProjectType,
 	UpstreamBaseArea,
 	UpstreamBaseCheck,
 	UpstreamBaseContext,
 	UpstreamBaseDeltaContext,
 	UpstreamBaseDeltaProblem,
 	UpstreamBaseFileRewrite,
+	UpstreamBaseLayerRefContext,
 	UpstreamBasePatchSpec,
 	UpstreamBasePlan,
 	UpstreamBaseRepoSpec
@@ -309,10 +311,29 @@ export function verifyBraveDelta(config: BraveTypeConfig, ctx: UpstreamBaseDelta
 	return problems;
 }
 
-export function makeUpstreamBase(config: BraveTypeConfig): UpstreamBaseArea {
+export function makeUpstreamBase(config: BraveTypeConfig, reconfigure?: (next: BraveTypeConfig) => ProjectType): UpstreamBaseArea {
 	return {
 		plan: (ctx) => planBraveUpstreamBase(config, ctx),
 		verifyTree: (ctx) => verifyBraveTree(config, ctx),
-		verifyDelta: (ctx) => verifyBraveDelta(config, ctx)
+		verifyDelta: (ctx) => verifyBraveDelta(config, ctx),
+		...(reconfigure === undefined
+			? {}
+			: {
+					withLayerRef: (ctx: UpstreamBaseLayerRefContext): ProjectType => {
+						const braveDir = braveRepoDir(ctx.treeDir, config.brave.dir);
+						const sha = ctx.resolveGitCommit(braveDir, ctx.ref);
+						if (sha === null) {
+							throw new Error(`secondary upstream ref ${ctx.ref} does not resolve to a local commit in ${config.brave.dir}`);
+						}
+						return reconfigure({
+							...config,
+							brave: {
+								...config.brave,
+								sha,
+								tag: ctx.ref
+							}
+						});
+					}
+				})
 	};
 }

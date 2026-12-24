@@ -37,6 +37,28 @@ export type {
 } from './build.ts';
 export type { AdvisoryArea, AdvisoryFiles, AdvisoryReader, AdvisoryValue } from './advisory.ts';
 export type { BrandImagesArea, ImageCodec, ImageFrame, ImagePayload, ImageTargetPattern } from './brandImages.ts';
+export {
+	bmpCodec,
+	codecs as STANDARD_IMAGE_CODECS,
+	icnsCodec,
+	ICNS_PNG_TYPES,
+	icoCodec,
+	pngCodec,
+	svgCodec,
+	xpmCodec
+} from './imageset/codecs.ts';
+export { decodeBmp, encodeBmp24, parseBmp } from './imageset/bmp.ts';
+export type { BmpStructure } from './imageset/bmp.ts';
+export { encodeIcns, icnsElementPayloads, parseIcns, pngDimensions } from './imageset/icns.ts';
+export type { IcnsElement, IcnsElementPayload, IcnsStructure } from './imageset/icns.ts';
+export { encodeIco, icoFramePayloads, icoFrameSetProblem, parseIco } from './imageset/ico.ts';
+export type { IcoFrame, IcoFramePayload, IcoStructure } from './imageset/ico.ts';
+export { nearestPaletteIndex, quantisePalette } from './imageset/palette.ts';
+export type { PaletteColor } from './imageset/palette.ts';
+export { isSvg, parseSvg } from './imageset/svg.ts';
+export type { SvgSize } from './imageset/svg.ts';
+export { encodeXpm, parseXpm } from './imageset/xpm.ts';
+export type { XpmStructure } from './imageset/xpm.ts';
 export { brokenArtifact, isBrokenArtifact } from './refusal.ts';
 export type { BrokenArtifact } from './refusal.ts';
 export { decodePng, encodePng, isPng, pngHeader, pngSize, rgba } from './png.ts';
@@ -76,6 +98,7 @@ export type {
 	UpstreamBaseDeltaProblem,
 	UpstreamBaseExternalRepo,
 	UpstreamBaseFileRewrite,
+	UpstreamBaseLayerRefContext,
 	UpstreamBasePatchSpec,
 	UpstreamBasePlan,
 	UpstreamBaseRepoSpec

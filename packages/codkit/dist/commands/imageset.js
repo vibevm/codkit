@@ -9,9 +9,11 @@ import { verificationExitCode, verifyImageset } from '../lib/imagesetVerify.js';
 import { renderImagesetVerification, verificationData } from '../lib/imagesetVerifyReport.js';
 import { ckError } from '../lib/messages.js';
 import { formatForkTreeLine } from '../lib/paths.js';
+import { activeChildRepos } from '../lib/subrepoMap.js';
 import { withLock } from '../lib/lock.js';
 import { treeId } from '../lib/fingerprint.js';
 import { localPinShaOf } from '../lib/treeIdentity.js';
+import { resolveEffectivePinContext } from '../lib/upstreamBase.js';
 const DRY_RUN = '--dry-run';
 const BRANDING_DIR = '--branding-dir';
 const HELP = '--help';
@@ -115,13 +117,19 @@ async function runGen(ctx) {
     const brandingDir = brandingDirOf(ctx);
     const dryRun = commandFlagGiven(ctx.commandFlags, DRY_RUN);
     return withLock(ctx.patchesDir, treeId(resolution.path), 'imageset gen', () => {
+        const type = requireProjectType(ctx);
+        const rawLocalPinSha = localPinShaOf(resolution.path, config);
+        const pinCtx = resolveEffectivePinContext(resolution.path, rawLocalPinSha, type);
+        const childRepos = activeChildRepos(type, pinCtx.extraChildRepos);
         const { exitCode, report } = runImageset({
             patchesDir: ctx.patchesDir,
-            type: requireProjectType(ctx),
+            type,
             treeDir: resolution.path,
             brandingDir,
             pin: { tag: pinKey(config.pin), sha: config.pin.sha },
-            localPinSha: localPinShaOf(resolution.path, config),
+            localPinSha: pinCtx.effectiveRootPin,
+            childRepos,
+            childPins: pinCtx.effectiveChildPins,
             dryRun,
             onInfo: (text) => ctx.out.info(text),
             onWarn: (text) => ctx.out.warn(text)

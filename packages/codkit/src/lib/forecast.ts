@@ -20,6 +20,7 @@ export type ForecastOptions = {
 	/** The project type of the patch set; the engines below are handed it. */
 	readonly type: ProjectType;
 	readonly ref?: string | null;
+	readonly targetLayerRef?: string | null;
 	readonly targetType?: ProjectType;
 	readonly similarity?: number;
 	readonly layerRuntime?: CycleLayerReadRuntime;
@@ -43,6 +44,7 @@ export type ForecastOwnerGroup = {
 export type ForecastReport = {
 	readonly sourcePin: PinConfig;
 	readonly ref: { readonly input: string; readonly sha: string; readonly usedDefault: boolean };
+	readonly targetLayerRef?: string;
 	readonly counts: UpgradeAnalysisCounts;
 	readonly owners: readonly ForecastOwnerGroup[];
 };
@@ -87,6 +89,7 @@ export function forecastUpgrade(options: ForecastOptions): ForecastResult {
 		report: {
 			sourcePin: { ...analysis.sourcePin },
 			ref: { input, sha, usedDefault: options.ref === null || options.ref === undefined },
+			...(options.targetLayerRef !== undefined && options.targetLayerRef !== null ? { targetLayerRef: options.targetLayerRef } : {}),
 			counts: analysis.counts,
 			owners
 		}

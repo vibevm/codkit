@@ -20,6 +20,8 @@ import { z } from 'zod';
 import { runGit } from '../gitx.ts';
 import { ckError } from '../messages.ts';
 import { repoRelativePathProblem, resolveContainedPath } from '../pathSafety.ts';
+import { routeTargetPath } from '../subrepoMap.ts';
+import { tryResolveChildPinSha } from '../subrepoPin.ts';
 
 export const RESOURCE_MAP_SCHEMA_VERSION = 2;
 
@@ -161,12 +163,25 @@ export function resourceSourcePath(patchesDir: string, entry: ResourceEntry): st
 	return resolved.absolute;
 }
 
+export type TargetPinOptions = {
+	readonly childRepos?: readonly string[];
+	readonly childPins?: ReadonlyMap<string, string>;
+};
+
 /**
  * The target must exist at the pin: the layer replaces content, it does not add
  * files. Checked against git objects, so it works on a dirty tree too.
  */
-export function assertTargetAtPin(treeDir: string, pinSha: string, entry: ResourceEntry): void {
-	const result = runGit({ args: ['cat-file', '-e', `${pinSha}:${entry.target}`], cwd: treeDir });
+export function assertTargetAtPin(treeDir: string, pinSha: string, entry: ResourceEntry, options?: TargetPinOptions): void {
+	const routed = routeTargetPath(treeDir, entry.target, options?.childRepos);
+	const result = routed.isChild
+		? (() => {
+				const childPinSha = tryResolveChildPinSha(treeDir, pinSha, routed.repoRelPath, options?.childPins);
+				return childPinSha === null
+					? { status: 1 }
+					: runGit({ args: ['cat-file', '-e', `${childPinSha}:${routed.innerPath}`], cwd: routed.repoDir });
+			})()
+		: runGit({ args: ['cat-file', '-e', `${pinSha}:${entry.target}`], cwd: treeDir });
 	if (result.status !== 0) {
 		throw ckError(
 			'ARTIFACT-BROKEN',
