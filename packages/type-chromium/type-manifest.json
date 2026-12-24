@@ -3,7 +3,7 @@
   "contractVersion": 1,
   "id": "chromium",
   "package": "@codkit/type-chromium",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "engineRange": {
     "min": "1.0.0",
     "maxExclusive": "2.0.0"

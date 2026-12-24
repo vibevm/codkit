@@ -481,7 +481,7 @@ describe('Phase 3 fork-over-fork (@codkit/type-brave)', () => {
 		);
 		writeFileSync(join(fx.patchset, 'codkit.json'), serializeBaseConfig(plainConfig));
 		const type = chromiumTypeFor({ ownRoot: 'vibevm' });
-		const out = new Output({ command: 'load', version: '1.3.0', jsonMode: false });
+		const out = new Output({ command: 'load', version: '1.4.0', jsonMode: false });
 		const resolution = { path: fx.src, source: 'flag' as const, exists: true, warning: null };
 		runSync({
 			patchesDir: fx.patchset,

@@ -53,7 +53,7 @@ describe('the registry', () => {
 		const rows = await registeredTypes();
 		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package', 'chromium', 'brave']);
 		expect(rows.every((row) => row.installed)).toBe(true);
-		expect(rows.every((row) => row.version === '1.3.0')).toBe(true);
+		expect(rows.every((row) => row.version === '1.4.0')).toBe(true);
 		expect(rows[0]?.capabilities).toContain('brand-images');
 		expect(rows[4]?.package).toBe('@codkit/type-npm-package');
 		expect(rows[4]?.capabilities).toEqual(['config-overlay', 'licensing', 'upgrade-advisory']);

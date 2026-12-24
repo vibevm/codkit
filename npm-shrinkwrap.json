@@ -1,12 +1,12 @@
 {
 	"name": "codkit-workspace",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"lockfileVersion": 3,
 	"requires": true,
 	"packages": {
 		"": {
 			"name": "codkit-workspace",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"workspaces": [
 				"packages/*"
@@ -1925,17 +1925,17 @@
 			}
 		},
 		"packages/codkit": {
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
-				"@codkit/type-brave": "1.3.0",
-				"@codkit/type-chromium": "1.3.0",
-				"@codkit/type-generic": "1.3.0",
-				"@codkit/type-npm-package": "1.3.0",
-				"@codkit/type-theia": "1.3.0",
-				"@codkit/type-vscode": "1.3.0",
-				"@codkit/type-vscode-extension": "1.3.0",
+				"@codkit/type-api": "1.4.0",
+				"@codkit/type-brave": "1.4.0",
+				"@codkit/type-chromium": "1.4.0",
+				"@codkit/type-generic": "1.4.0",
+				"@codkit/type-npm-package": "1.4.0",
+				"@codkit/type-theia": "1.4.0",
+				"@codkit/type-vscode": "1.4.0",
+				"@codkit/type-vscode-extension": "1.4.0",
 				"@resvg/resvg-js": "2.6.2",
 				"fflate": "^0.8.3",
 				"jsonc-parser": "3.3.1",
@@ -1953,7 +1953,7 @@
 		},
 		"packages/type-api": {
 			"name": "@codkit/type-api",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
 				"zod": "^4.5.4"
@@ -1967,10 +1967,10 @@
 		},
 		"packages/type-brave": {
 			"name": "@codkit/type-brave",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -1979,10 +1979,10 @@
 		},
 		"packages/type-chromium": {
 			"name": "@codkit/type-chromium",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -1991,10 +1991,10 @@
 		},
 		"packages/type-generic": {
 			"name": "@codkit/type-generic",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -2003,10 +2003,10 @@
 		},
 		"packages/type-npm-package": {
 			"name": "@codkit/type-npm-package",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -2015,10 +2015,10 @@
 		},
 		"packages/type-theia": {
 			"name": "@codkit/type-theia",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
@@ -2027,10 +2027,10 @@
 		},
 		"packages/type-vscode": {
 			"name": "@codkit/type-vscode",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"typescript": "7.0.2",
 				"yaml": "2.9.1",
 				"zod": "^4.5.4"
@@ -2041,10 +2041,10 @@
 		},
 		"packages/type-vscode-extension": {
 			"name": "@codkit/type-vscode-extension",
-			"version": "1.3.0",
+			"version": "1.4.0",
 			"license": "UPL-1.0",
 			"dependencies": {
-				"@codkit/type-api": "1.3.0",
+				"@codkit/type-api": "1.4.0",
 				"zod": "^4.5.4"
 			},
 			"engines": {
