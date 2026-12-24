@@ -63,6 +63,8 @@ const KNOWN_GLOBAL_FLAGS: readonly string[] = [
 const COMMAND_FLAG_KINDS: ReadonlyMap<string, 'boolean' | 'value' | 'repeatable'> = new Map([
 	['--session', 'value'],
 	['--write', 'boolean'],
+	// status (PROP-007 sec. 6)
+	['--deep', 'boolean'],
 	// check-tree (PROP-007 sec. 3)
 	['--require-clean', 'boolean'],
 	// clone (PROP-007 sec. 4)

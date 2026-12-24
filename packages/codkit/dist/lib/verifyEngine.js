@@ -27,7 +27,9 @@ import { bytesEqual, decodeUtf8Strict, encodeUtf8 } from './bytes.js';
 import { CONFIG_FILE_NAME, loadBaseConfig, serializeBaseConfig } from './configFile.js';
 import { loadConventions } from './conventionsFile.js';
 import { runGit } from './gitx.js';
-import { bytesAtPin } from './pinBytes.js';
+import { activeChildRepos, declaredChildRepos, repoRelPath, routeTargetPath } from './subrepoMap.js';
+import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.js';
+import { collectSubrepoBranchChanges, multiRepoBytesAtPin, multiRepoUpstreamExists } from './subrepoSave.js';
 import { readTreeEntries } from './gitHistory.js';
 import { checkHunksInsideMarkers, newFileMarkerErrors } from './hunksInMarkers.js';
 import { buildInventory, loadPatches, ownTestIds, requiresGuard } from './inventory.js';
@@ -113,11 +115,11 @@ export function runVerify(options) {
     checkUniqueIds(inventory.entries, removed.entries, findings);
     checkOwners(patchesDir, inventory.entries, removed.entries, findings);
     // (d) Markers, against the pin.
-    checkPatchMarkers(tree, config, conventions, patches, licensingDocumentPaths(patchesDir, options.type), preservingLicenceDocumentPaths(options.type), findings);
+    checkPatchMarkers(options.type, tree, config, conventions, patches, licensingDocumentPaths(patchesDir, options.type), preservingLicenceDocumentPaths(options.type), findings);
     // (e) and (k): the records that are invisible to compiler and marker alike.
     checkGuards(inventory.entries, removed.entries, testIds, findings);
     // (f) Rules: the counter still agrees with the file at the pin.
-    checkRules(tree, config, rules, findings);
+    checkRules(options.type, tree, config, rules, findings);
     // (g) Overlays: the pin side, and the rule for the non-product targets.
     checkOverlays(options.type, tree, config, overlays, findings);
     // (h) Own code: declared, not overlapping, and not overriding a bootstrap
@@ -195,7 +197,7 @@ export function runVerify(options) {
         const upstreamExists = (path) => {
             let present = upstreamCache.get(path);
             if (present === undefined) {
-                present = runGit({ args: ['cat-file', '-e', `${localPinSha}:${path}`], cwd: tree }).status === 0;
+                present = multiRepoUpstreamExists(tree, localPinSha, path, options.type.layout.patchedRepos);
                 upstreamCache.set(path, present);
             }
             return present;
@@ -260,7 +262,7 @@ export function runStagedFast(options) {
         if (!treeUsable || options.resolution === null || !path.endsWith(PATCH_FILE_SUFFIX)) {
             continue;
         }
-        checkStagedPatch(options.resolution.path, config, conventions, path, bytes, documents, preservingLicenceDocumentPaths(options.type), findings);
+        checkStagedPatch(options.type, options.resolution.path, config, conventions, path, bytes, documents, preservingLicenceDocumentPaths(options.type), findings);
     }
     return { findings, warnings, counts: countByCode(findings), inventory: null, checked: staged.length, staged, treeUsable };
 }
@@ -295,7 +297,7 @@ function parseStagedArtifact(path, bytes, conventions, findings) {
         findings.push(toFinding(error, path));
     }
 }
-function checkStagedPatch(treeDir, config, conventions, path, bytes, documents, preservingDocuments, findings) {
+function checkStagedPatch(type, treeDir, config, conventions, path, bytes, documents, preservingDocuments, findings) {
     let patch;
     try {
         patch = parseCkpatch(bytes, conventions, path);
@@ -304,7 +306,7 @@ function checkStagedPatch(treeDir, config, conventions, path, bytes, documents, 
         // Already reported by the schema pass; one broken file, one finding.
         return;
     }
-    checkOnePatchMarkers(treeDir, config, conventions, { artifact: path, patch }, [], documents, preservingDocuments, findings);
+    checkOnePatchMarkers(type, treeDir, config, conventions, { artifact: path, patch }, [], documents, preservingDocuments, findings);
 }
 /** Whether a path under delta/ is one the schemas of the layers describe. */
 function hasSchema(path) {
@@ -448,19 +450,23 @@ function checkOwners(patchesDir, entries, removed, findings) {
 // ---------------------------------------------------------------------------
 // (d) Markers
 // ---------------------------------------------------------------------------
-function checkPatchMarkers(treeDir, config, conventions, patches, documents, preservingDocuments, findings) {
+function checkPatchMarkers(type, treeDir, config, conventions, patches, documents, preservingDocuments, findings) {
     // ##MR-NO-NESTING: one id may cover blocks in several files only for the
     // entry-module layer, so those ids - and only those - are allowed to appear
     // in each other's files.
     const entryModuleIds = patches.filter((entry) => entry.patch.header.layer === 'entry-module').map((entry) => entry.patch.header.id);
     for (const entry of patches) {
         const allowIds = entry.patch.header.layer === 'entry-module' ? entryModuleIds : [];
-        checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings);
+        checkOnePatchMarkers(type, treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings);
     }
 }
-function checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings) {
+function checkOnePatchMarkers(type, treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings) {
     const { patch, artifact } = entry;
     const ext = markerKeyOf(patch.targetPath);
+    if (patch.header.repoExplicit && !declaredChildRepos(type).includes(patch.header.repo)) {
+        findings.push(finding('CONFIG', `${patch.header.id}: header declares # repo: ${patch.header.repo}, which is not listed in typeConfig.patchedRepos`, `add "${patch.header.repo}" to typeConfig.patchedRepos in codkit.json`, artifact));
+        return;
+    }
     try {
         if (patch.isAddFile) {
             // ##LICENCE-DOCUMENT-EXEMPTION (PROP-006): a licence surface is a document
@@ -476,7 +482,8 @@ function checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, doc
             }
             return;
         }
-        const pinBytes = bytesAtPin(treeDir, localPinShaOf(treeDir, config), patch.targetPath);
+        const repos = activeChildRepos(type, patch.header.repoExplicit ? [patch.header.repo] : []);
+        const pinBytes = multiRepoBytesAtPin(treeDir, localPinShaOf(treeDir, config), patch.targetPath, repos);
         if (pinBytes === null) {
             findings.push(finding('STALE-ARTIFACT', `${patch.header.id}: the target ${patch.targetPath} does not exist at pin ${pinKey(config.pin)}`, 'regenerate the patch against the current pin (codkit load, then codkit save), or move the change to the own layer', artifact));
             return;
@@ -532,10 +539,10 @@ function reportGuard(id, contractTests, testIds, artifact, reason, findings) {
 // ---------------------------------------------------------------------------
 // (f) Rules
 // ---------------------------------------------------------------------------
-function checkRules(treeDir, config, rules, findings) {
+function checkRules(type, treeDir, config, rules, findings) {
     const localPinSha = localPinShaOf(treeDir, config);
     for (const rule of rules) {
-        const pinBytes = bytesAtPin(treeDir, localPinSha, rule.target);
+        const pinBytes = multiRepoBytesAtPin(treeDir, localPinSha, rule.target, type.layout.patchedRepos);
         if (pinBytes === null) {
             findings.push(finding('STALE-ARTIFACT', `${rule.id}: the target ${rule.target} does not exist at pin ${pinKey(config.pin)}`, 'point the rule at a file the pin carries, or retire the rule', rule.artifactPath));
             continue;
@@ -981,10 +988,18 @@ function checkCompleteness(type, patchesDir, treeDir, config, patches, overlays,
         return;
     }
     const localPinSha = localPinShaOf(treeDir, config);
-    const changed = changedPaths(treeDir, localPinSha, tip);
-    if (changed === null) {
+    const rootChanged = changedPaths(treeDir, localPinSha, tip);
+    if (rootChanged === null) {
         warnings.push(`cannot diff ${pinKey(config.pin)} against ${branch}, so completeness was not checked`);
         return;
+    }
+    const childRepos = activeChildRepos(type, patches.map((entry) => entry.patch.header.repo));
+    const subrepoChanges = childRepos.length === 0
+        ? { changed: [], updatedGitlinks: new Set() }
+        : collectSubrepoBranchChanges(treeDir, localPinSha, branch, childRepos);
+    const changed = new Set([...rootChanged, ...subrepoChanges.changed]);
+    for (const gitlinkPath of subrepoChanges.updatedGitlinks) {
+        changed.delete(gitlinkPath);
     }
     const patchTargets = new Set(patches.map((entry) => toPosix(entry.patch.targetPath)));
     const overlayTargets = new Set(overlays.map((overlay) => toPosix(overlay.target)));
@@ -1037,14 +1052,44 @@ function checkCompleteness(type, patchesDir, treeDir, config, patches, overlays,
         }
         findings.push(finding('STALE-ARTIFACT', `${entry.patch.header.id}: ${target} is identical to pin ${pinKey(config.pin)} on ${branch}, so this patch changes nothing`, 'remove the artifact, or regenerate it from a real change (codkit save)', entry.artifact));
     }
-    const resourceBytes = resourceBlobPairs(patchesDir, treeDir, tip, resources.filter((entry) => changed.has(toPosix(entry.target))));
+    const resourceBytes = new Map();
+    const rootResources = resources.filter((entry) => changed.has(toPosix(entry.target)) && !routeTargetPath(treeDir, entry.target, childRepos).isChild);
+    for (const [k, v] of resourceBlobPairs(patchesDir, treeDir, tip, rootResources)) {
+        resourceBytes.set(k, v);
+    }
     for (const entry of resources) {
+        const routed = routeTargetPath(treeDir, entry.target, childRepos);
+        if (routed.isChild && changed.has(toPosix(entry.target)) && resolveGitDir(routed.repoDir) !== null) {
+            const childTip = revParse(routed.repoDir, `refs/heads/${branch}`);
+            if (childTip !== null) {
+                const mapped = { ...entry, target: routed.innerPath };
+                const pair = resourceBlobPairs(patchesDir, routed.repoDir, childTip, [mapped]).get(routed.innerPath);
+                if (pair !== undefined)
+                    resourceBytes.set(entry.target, pair);
+            }
+        }
         checkResourceEntry(branch, changed, entry, resourceBytes.get(entry.target), findings);
     }
     const activeRemovals = materializedRemovals(removedEntries);
     if (activeRemovals.length > 0) {
-        const branchFiles = listedFilesAtRef(treeDir, tip);
-        const pinFiles = listedFilesAtRef(treeDir, localPinSha);
+        const branchFiles = [...listedFilesAtRef(treeDir, tip)];
+        const pinFiles = [...listedFilesAtRef(treeDir, localPinSha)];
+        for (const repo of childRepos) {
+            const rel = repoRelPath(repo);
+            const childDir = join(treeDir, ...rel.split('/'));
+            if (resolveGitDir(childDir) === null)
+                continue;
+            const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel);
+            const childTip = revParse(childDir, `refs/heads/${branch}`);
+            if (childTip !== null) {
+                for (const inner of listedFilesAtRef(childDir, childTip))
+                    branchFiles.push(`${rel}/${inner}`);
+            }
+            if (childPin !== null) {
+                for (const inner of listedFilesAtRef(childDir, childPin))
+                    pinFiles.push(`${rel}/${inner}`);
+            }
+        }
         for (const entry of activeRemovals) {
             const atPin = expandRemovedTargets([entry], pinFiles);
             if (atPin.length === 0) {

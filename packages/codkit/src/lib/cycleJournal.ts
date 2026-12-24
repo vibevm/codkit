@@ -20,7 +20,7 @@ export const CYCLE_JOURNAL_SCHEMA_VERSION = 1;
 export const CYCLE_JOURNAL_DIR = 'cycle/log';
 
 const timestampSchema = z.iso.datetime({ offset: true });
-const causeSchema = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/), approx: z.boolean() }).strict();
+const causeSchema = z.object({ sha: z.union([z.literal('none'), z.string().regex(/^[0-9a-f]{40}$/)]), approx: z.boolean() }).strict();
 const verificationSchema = z.object({ command: z.string().min(1), exitCode: z.number().int() }).strict();
 const actorSchema = z
 	.string()

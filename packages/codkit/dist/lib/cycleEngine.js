@@ -356,9 +356,10 @@ function appendAutomaticJournal(root, state, record) {
     const latest = new Map(readCycleJournal(root, pinKey(state.targetPin)).map((entry) => [entry.artifact, entry]));
     for (const outcome of ['shifted', 'merged', 'target-renamed']) {
         for (const artifact of state.artifacts[outcome]) {
-            const cause = record.causes.find((item) => item.artifactPath === artifact)?.cause;
-            if (cause === undefined)
+            const causeEntry = record.causes.find((item) => item.artifactPath === artifact);
+            if (causeEntry === undefined)
                 throw ckError('ARTIFACT-BROKEN', `${artifact}: automatic outcome has no immutable cause`);
+            const cause = causeEntry.cause ?? { sha: 'none', approx: true };
             const existing = latest.get(artifact);
             if (existing !== undefined) {
                 if (existing.outcome !== outcome || existing.cause.sha !== cause.sha || existing.cause.approx !== cause.approx)
@@ -393,7 +394,7 @@ function dependencyScopeOf(targetPath, declaredPnpmLocks) {
 }
 function resolveArtifacts(options, state, record, journal) {
     const classifications = new Map(record.classifications.map((item) => [item.artifactPath, item]));
-    const causes = new Map(record.causes.map((item) => [item.artifactPath, item.cause]));
+    const causes = new Map(record.causes.map((item) => [item.artifactPath, item.cause ?? { sha: 'none', approx: true }]));
     const latest = new Map(journal.map((entry) => [entry.artifact, entry]));
     const inventory = buildInventory(options.patchesDir, options.type, { config: options.config });
     const entries = new Map(inventory.entries.map((entry) => [entry.artifact, entry]));

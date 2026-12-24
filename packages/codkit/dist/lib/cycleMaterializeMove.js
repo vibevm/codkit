@@ -132,7 +132,7 @@ function assertPartialState(options, record, resuming) {
     assertCyclePathsSafe(options.tree, record.entries);
     const ownedTemps = cycleOwnedConflictTemps(options.tree, record.tip, record.entries, options.conflicts);
     const allowed = new Set([...record.changedPaths, ...options.conflicts.map((entry) => entry.path), ...ownedTemps.keys()]);
-    for (const entry of statusWithIgnored(options.tree)) {
+    for (const entry of statusWithIgnored(options.tree, options.ignoreSubmodules === true)) {
         if (expectedOwnStatus(entry.path, options.allowedOwnPaths))
             continue;
         const temp = ownedTemps.get(entry.path);
@@ -155,9 +155,16 @@ function assertPartialState(options, record, resuming) {
         assertCycleEntryKnown(options.tree, entry, options.conflicts.find((candidate) => candidate.path === entry.path), record.entries);
     }
 }
-function statusWithIgnored(tree) {
+function statusWithIgnored(tree, ignoreSubmodules = false) {
     const result = gitOk({
-        args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored'],
+        args: [
+            'status',
+            '--porcelain=v1',
+            '-z',
+            '--untracked-files=all',
+            '--ignored',
+            ...(ignoreSubmodules ? ['--ignore-submodules=all'] : [])
+        ],
         cwd: tree,
         env: { GIT_OPTIONAL_LOCKS: '0' }
     }, { code: 'NOT-A-REPO', message: 'cannot inspect provisional tree dirt' });

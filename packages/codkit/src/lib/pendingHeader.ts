@@ -17,6 +17,7 @@ import { ckError } from './messages.ts';
 import { encodePatchName, PATCH_FILE_SUFFIX } from './patchFormat.ts';
 import type { PatchLayer } from './patchFormat.ts';
 import { resolveContainedPath } from './pathSafety.ts';
+import { isValidChildRepoPrefix, ROOT_REPO } from './subrepoMap.ts';
 
 /** Where the drafts live, relative to the patchset root. */
 export const PENDING_DIR = '.codkit/pending';
@@ -31,6 +32,7 @@ export const PENDING_FILE_SUFFIX = '.json';
 export type PendingHeader = {
 	readonly id: string;
 	readonly layer: Extract<PatchLayer, 'patch' | 'entry-module'>;
+	readonly repo?: string | undefined;
 	readonly type: string;
 	readonly category: string;
 	readonly owner: string;
@@ -41,6 +43,7 @@ export type PendingHeader = {
 const pendingSchema = z.object({
 	id: z.string().min(1),
 	layer: z.enum(['patch', 'entry-module']),
+	repo: z.string().refine(isValidChildRepoPrefix, 'must be a valid child repo prefix like "//v8"').optional(),
 	type: z.string().min(1),
 	category: z.string().min(1),
 	owner: z.string().min(1),
@@ -71,6 +74,7 @@ export function writePendingHeader(patchesDir: string, targetPath: string, heade
 	const document = {
 		id: header.id,
 		layer: header.layer,
+		...(header.repo === undefined || header.repo === ROOT_REPO ? {} : { repo: header.repo }),
 		type: header.type,
 		category: header.category,
 		owner: header.owner,

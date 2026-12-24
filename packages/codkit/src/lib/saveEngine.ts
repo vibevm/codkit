@@ -83,8 +83,17 @@ import { refuseOverLiveSyncTransaction, SYNC_TRANSACTION_TRAILER } from './syncT
 import { readTreeMark } from './treeCache.ts';
 import { CONSUMED_REF_PREFIX, foreignCommits, recordConsumedRef, treeHeadError } from './treeCommits.ts';
 import type { TreeCommit, TreeCommits } from './treeCommits.ts';
-import { bytesOf, changesSince } from './treeState.ts';
+import { bytesOf } from './treeState.ts';
 import type { StateChange, TreeState } from './treeState.ts';
+import { CONFIG_FILE_NAME } from './configFile.ts';
+import { activeChildRepos, repoRelPath, ROOT_REPO } from './subrepoMap.ts';
+import {
+	discoverPromotedChildRepos,
+	multiRepoBytesAtPin,
+	multiRepoChangesSince,
+	promotePatchedReposInConfig,
+	repoHeaderForTarget
+} from './subrepoSave.ts';
 import { checkTree, formatCheckLine, localPinShaOf, resolveTreePin } from './treeIdentity.ts';
 import { isGitattributesPath } from './hydratedTree.ts';
 import { assertGeneratedRefExclusive } from './worktrees.ts';
@@ -363,6 +372,7 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 	// way whether they were typed relative, absolute or with a trailing slash.
 	const filters = normalizeFilters(options.paths, tree);
 	const allowNewFile = normalizeFilters(options.allowNewFile, tree);
+	const discoveredPromotedRepos = discoverPromotedChildRepos(tree, options.type, filters);
 	// PROP-007 ##INPUTS-EDITS: the directory of an input belongs to another
 	// repository. An edit there is never extracted into the patch set and never
 	// dropped without a word: save refuses it, naming where it belongs, before
@@ -378,7 +388,19 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 	];
 	if (headerOverrides.size > 0) {
 		const addressed = new Set(
-			changesSince(tree, treeState.base, selection, roots, forcedPaths, ownedPrefixes, config.workspace?.record)
+			multiRepoChangesSince({
+				treeDir: tree,
+				base: treeState.base,
+				pinSha: localPinSha,
+				branch,
+				state: selection,
+				roots,
+				type: options.type,
+				extraRepos: discoveredPromotedRepos,
+				forcedPaths,
+				ownedPrefixes,
+				...(config.workspace?.record === undefined ? {} : { workspace: config.workspace.record })
+			})
 				.filter((entry) => matchesFilters(entry.path, filters))
 				.map((entry) => entry.path)
 		);
@@ -453,7 +475,8 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 			out,
 			headerOverrides.get(entry.path),
 			entryModuleIds,
-			isKnownOverlayMaterialization
+			isKnownOverlayMaterialization,
+			discoveredPromotedRepos
 		);
 
 	let own: OwnMirrorReport = NO_OWN;
@@ -521,7 +544,19 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 		// 3. Upstream files: everything the tree's final state holds outside the own
 		// directory, relative to the last applied tip - not `git status`, which is
 		// blind to everything a commit already carries (D4).
-		const changed = changesSince(tree, treeState.base, selection, roots, forcedPaths, ownedPrefixes, config.workspace?.record);
+		const changed = multiRepoChangesSince({
+			treeDir: tree,
+			base: treeState.base,
+			pinSha: localPinSha,
+			branch,
+			state: selection,
+			roots,
+			type: options.type,
+			extraRepos: discoveredPromotedRepos,
+			forcedPaths,
+			ownedPrefixes,
+			...(config.workspace?.record === undefined ? {} : { workspace: config.workspace.record })
+		});
 		dirty = changed.filter((entry) => matchesFilters(entry.path, filters));
 		if (options.verbose) {
 			out.diag(`changed upstream file(s): ${dirty.length === 0 ? 'none' : dirty.map((entry) => entry.path).join(', ')}`);
@@ -569,6 +604,17 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 	// 4. Write the artifacts of the worktree remainder (replay already wrote the
 	// states' artifacts in pass 2; --squash writes only this final state).
 	written += commitArtifacts(patchesDir, tree, planned, out, options.rebasePendingCheckpoint);
+	const promotedToWrite = discoveredPromotedRepos.filter((repo) => {
+		const prefix = `${repoRelPath(repo)}/`;
+		return planned.some((plan) => plan.action !== 'removed' && plan.target.startsWith(prefix));
+	});
+	const promotion = promotePatchedReposInConfig(patchesDir, config, options.type, promotedToWrite);
+	const effectiveConfig = promotion.config;
+	const effectiveType = promotion.type;
+	const extraCommitPaths = promotion.changed ? [CONFIG_FILE_NAME] : [];
+	if (promotion.changed) {
+		out.info(`promoted ${promotedToWrite.join(', ')} into ${CONFIG_FILE_NAME} typeConfig.patchedRepos`);
+	}
 
 	// Nothing moved in patchset *and* nothing is out of place in the tree: there is
 	// no work to extract and no branch to rebuild. A tree that is dirty while
@@ -618,8 +664,8 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 		const rebuilt = runSync({
 			patchesDir,
 			resolution,
-			config,
-			type: options.type,
+			config: effectiveConfig,
+			type: effectiveType,
 			out,
 			fresh: options.fresh === true,
 			dryRun: false,
@@ -661,12 +707,12 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 			out.info(`replayed ${replayWrites.commits.length} tree commit(s) into patchset history`);
 		}
 		if (options.commit) {
-			commitSha = commitDelta(options, planned, own, out) ?? commitSha;
+			commitSha = commitDelta(options, planned, own, out, extraCommitPaths) ?? commitSha;
 		}
 	} else if (consumed.length > 0) {
-		commitSha = commitTreeSquash(options, planned, own, consumed, out);
+		commitSha = commitTreeSquash(options, planned, own, consumed, out, extraCommitPaths);
 	} else if (options.commit) {
-		commitSha = commitDelta(options, planned, own, out);
+		commitSha = commitDelta(options, planned, own, out, extraCommitPaths);
 	}
 
 	out.info(`saved ${planned.filter((plan) => plan.action !== 'unchanged').length} file(s)`);
@@ -791,7 +837,8 @@ function planFile(
 	out: Output,
 	headerOverride: SavePatchHeaderOverride | undefined,
 	entryModuleIds: readonly string[],
-	isKnownOverlayMaterialization: (target: string) => boolean
+	isKnownOverlayMaterialization: (target: string) => boolean,
+	extraRepos: readonly string[] = []
 ): PlannedFile | null {
 	const { patchesDir, config } = options;
 	const tree = options.resolution.path;
@@ -865,7 +912,11 @@ function planFile(
 	// Whether the file is new is decided by the pin, not by the index: a file an
 	// earlier add-file patch introduced is tracked in the tree and still absent
 	// from the pin, and it must keep producing an add-file patch.
-	const pinBytes = bytesAtPin(tree, resolvedPin?.localSha ?? config.pin.sha, target);
+	const pinRepos = activeChildRepos(options.type, [
+		...extraRepos,
+		...(existing?.header.repoExplicit === true ? [existing.header.repo] : [])
+	]);
+	const pinBytes = multiRepoBytesAtPin(tree, resolvedPin?.localSha ?? config.pin.sha, target, pinRepos);
 	const isAddFile = pinBytes === null;
 	if (isAddFile && !allowNewFile.includes(target) && existing?.isAddFile !== true) {
 		throw ckError(
@@ -901,7 +952,7 @@ function planFile(
 		assertRebasePendingMoveBinding(patchesDir, tree, missingArtifactPending, true);
 		return { target, artifact, artifactAbsolute, action: 'removed', bytes: null, consumesPending: true };
 	}
-	const header = headerFor(patchesDir, tree, state, store, target, artifact, existing, config, headerOverride);
+	const header = headerFor(patchesDir, tree, state, store, target, artifact, existing, config, options.type, extraRepos, headerOverride);
 
 	const regenerated = regeneratePatch({
 		targetPath: target,
@@ -993,6 +1044,8 @@ function headerFor(
 	artifact: string,
 	existing: ParsedPatch | null,
 	config: CodkitConfig,
+	type: ProjectType,
+	extraRepos: readonly string[],
 	override: SavePatchHeaderOverride | undefined
 ): ChosenHeader {
 	const localOverride = override === undefined && existing !== null ? store.readRebasePending(target) : null;
@@ -1018,6 +1071,7 @@ function headerFor(
 			text: formatPatchHeader({
 				id: existing.header.id,
 				...(existing.header.layerExplicit ? { layer: existing.header.layer } : {}),
+				...(existing.header.repoExplicit ? { repo: existing.header.repo } : {}),
 				type: existing.header.type,
 				category: existing.header.category,
 				owner: existing.header.owner,
@@ -1042,10 +1096,12 @@ function headerFor(
 			target
 		);
 	}
+	const targetRepo = pending.repo ?? repoHeaderForTarget(treeDir, target, type, extraRepos);
 	return {
 		text: formatPatchHeader({
 			id: pending.id,
 			layer: pending.layer,
+			...(targetRepo === ROOT_REPO ? {} : { repo: targetRepo }),
 			type: pending.type,
 			category: pending.category,
 			owner: pending.owner,
@@ -1297,9 +1353,10 @@ function stageDeltaPaths(
 	planned: readonly PlannedFile[],
 	own: OwnMirrorReport,
 	out: Output,
-	quietEmpty: boolean
+	quietEmpty: boolean,
+	extraPaths: readonly string[] = []
 ): readonly string[] | null {
-	const paths = [...new Set(planned.filter((plan) => plan.action !== 'unchanged').map((plan) => plan.artifact))].sort();
+	const paths = [...new Set([...planned.filter((plan) => plan.action !== 'unchanged').map((plan) => plan.artifact), ...extraPaths])].sort();
 	if (own.copied > 0 || own.removed > 0) {
 		paths.push('delta/own');
 	}
@@ -1334,9 +1391,15 @@ function stageDeltaPaths(
  * identity is read with the machine's own git configuration (##gitLocal) rather
  * than with the isolated environment the tree work uses.
  */
-function commitDelta(options: SaveEngineOptions, planned: readonly PlannedFile[], own: OwnMirrorReport, out: Output): string | null {
+function commitDelta(
+	options: SaveEngineOptions,
+	planned: readonly PlannedFile[],
+	own: OwnMirrorReport,
+	out: Output,
+	extraPaths: readonly string[] = []
+): string | null {
 	const { patchesDir } = options;
-	const paths = stageDeltaPaths(patchesDir, planned, own, out, false);
+	const paths = stageDeltaPaths(patchesDir, planned, own, out, false, extraPaths);
 	if (paths === null) {
 		return null;
 	}
@@ -1362,10 +1425,11 @@ function commitTreeSquash(
 	planned: readonly PlannedFile[],
 	own: OwnMirrorReport,
 	commits: readonly TreeCommit[],
-	out: Output
+	out: Output,
+	extraPaths: readonly string[] = []
 ): string | null {
 	const { patchesDir } = options;
-	const paths = stageDeltaPaths(patchesDir, planned, own, out, true);
+	const paths = stageDeltaPaths(patchesDir, planned, own, out, true, extraPaths);
 	if (paths === null) {
 		out.info(
 			`no artifact changes to commit for ${commits.length} consumed tree commit(s); the commits stay named in ${CONSUMED_REF_PREFIX}...`

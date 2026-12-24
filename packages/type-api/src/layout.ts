@@ -96,6 +96,12 @@ export type LayoutArea = {
 	 */
 	readonly protectNestedGitRepos?: boolean;
 	/**
+	 * Optional GN-style repository prefixes patched by this patch set (`"//"` for
+	 * the root tree, `"//v8"`, `"//third_party/skia"`, ... for nested DEPS child
+	 * repositories). Absent or `["//"]` selects single-repo mode.
+	 */
+	readonly patchedRepos?: readonly string[];
+	/**
 	 * Optional budget for distinct upstream target files touched across patches,
 	 * rules, overlays, resources and removed files (excluding own code). When
 	 * set, `status` reports usage against the budget and `verify` refuses once

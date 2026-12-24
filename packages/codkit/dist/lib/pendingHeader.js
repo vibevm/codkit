@@ -15,12 +15,14 @@ import { z } from 'zod';
 import { ckError } from './messages.js';
 import { encodePatchName, PATCH_FILE_SUFFIX } from './patchFormat.js';
 import { resolveContainedPath } from './pathSafety.js';
+import { isValidChildRepoPrefix, ROOT_REPO } from './subrepoMap.js';
 /** Where the drafts live, relative to the patchset root. */
 export const PENDING_DIR = '.codkit/pending';
 export const PENDING_FILE_SUFFIX = '.json';
 const pendingSchema = z.object({
     id: z.string().min(1),
     layer: z.enum(['patch', 'entry-module']),
+    repo: z.string().refine(isValidChildRepoPrefix, 'must be a valid child repo prefix like "//v8"').optional(),
     type: z.string().min(1),
     category: z.string().min(1),
     owner: z.string().min(1),
@@ -48,6 +50,7 @@ export function writePendingHeader(patchesDir, targetPath, header) {
     const document = {
         id: header.id,
         layer: header.layer,
+        ...(header.repo === undefined || header.repo === ROOT_REPO ? {} : { repo: header.repo }),
         type: header.type,
         category: header.category,
         owner: header.owner,

@@ -82,6 +82,12 @@ export function writeHistory(options) {
             const path = quotePath(change.path);
             if ('remove' in change)
                 line(`D ${path}`);
+            else if ('oid' in change) {
+                if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(change.oid)) {
+                    throw ckError('ARTIFACT-BROKEN', `invalid gitlink commit oid ${change.oid}`);
+                }
+                line(`M 160000 ${change.oid} ${path}`);
+            }
             else {
                 if (!/^(100644|100755|120000)$/.test(change.mode))
                     throw ckError('ARTIFACT-BROKEN', `unsupported file mode ${change.mode}`);

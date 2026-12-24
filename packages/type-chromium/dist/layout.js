@@ -52,12 +52,16 @@ export function makeLayout(config) {
             whitelist.push(topOut);
         }
     }
+    const normalizedPatchedRepos = config.patchedRepos === undefined || config.patchedRepos.length === 0
+        ? undefined
+        : ['//', ...[...new Set(config.patchedRepos.filter((entry) => entry !== '//'))].sort()];
     return {
         ownRootProblem,
         ownRoots: ({ ownRoot }) => oneOwnedDirectory(ownRoot),
         ownExtensionPath: () => null,
         cleanupWhitelist: whitelist,
         protectNestedGitRepos: true,
+        ...(normalizedPatchedRepos === undefined ? {} : { patchedRepos: normalizedPatchedRepos }),
         ...(config.maxTouchedUpstreamFiles === undefined ? {} : { maxTouchedUpstreamFiles: config.maxTouchedUpstreamFiles }),
         forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
     };

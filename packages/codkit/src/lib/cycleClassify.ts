@@ -6,10 +6,11 @@ import { assertSourceToTargetAncestry } from './cycleControlGit.ts';
 // locks and recovers a durable rename transaction before parsing inventory.
 
 import { lstatSync } from 'node:fs';
-import { classifyArtifacts } from './classifyEngine.ts';
 import type { ArtifactClassification, ClassificationArtifact, ClassificationOutcome, MergeFileRunner } from './classifyEngine.ts';
 import type { Cause } from './cause.ts';
 import { findCause } from './cause.ts';
+import { activeChildRepos, routeTargetPath } from './subrepoMap.ts';
+import { findSubrepoCause, multiRepoClassifyArtifacts, multiRepoDetectRenames } from './subrepoClassify.ts';
 import {
 	classifyCycleResources,
 	loadCycleClassificationInventory,
@@ -43,7 +44,6 @@ import {
 	type PatchRenameBatchPlan,
 	type RenameApplyRuntime
 } from './renameApply.ts';
-import { detectRenames } from './renames.ts';
 import type { UpstreamRename } from './renames.ts';
 import type { CycleArtifacts, CycleRename, CycleState } from './cycleState.ts';
 import { CYCLE_ARTIFACT_OUTCOMES } from './cycleState.ts';
@@ -62,7 +62,8 @@ export type CycleClassificationCause = {
 	readonly artifactId: string;
 	readonly targetPath: string;
 	readonly outcome: ClassificationOutcome;
-	readonly cause: Cause;
+	readonly cause: Cause | null;
+	readonly shallowSubrepo?: boolean | undefined;
 };
 
 export type CycleClassifyResult = {
@@ -145,10 +146,15 @@ export function applyCycleClassification(options: CycleClassifyApplyOptions): Cy
 export function classifyUpgradeInventory(options: UpgradeInventoryClassifyOptions): UpgradeInventoryClassifyResult {
 	const { treeDir, oldPin, newRef, mergeFile } = options;
 	const inventory = loadCycleClassificationInventory(options.patchesDir, options.type, options.expectedPin, options.layerRuntime);
-	const detected = detectRenames({
-		cwd: treeDir,
+	const childRepos = activeChildRepos(
+		options.type,
+		inventory.patches.map((entry) => entry.patch.header.repo)
+	);
+	const detected = multiRepoDetectRenames({
+		treeDir,
 		oldPin,
 		newPin: newRef,
+		childRepos,
 		...(options.similarity === undefined ? {} : { threshold: options.similarity })
 	});
 	const patchRenames = relevantPatchRenames(inventory, detected);
@@ -163,10 +169,15 @@ export function classifyUpgradeInventory(options: UpgradeInventoryClassifyOption
 function classifyPrepared(options: CycleClassifyPreviewOptions | CycleClassifyApplyOptions, apply: boolean): CycleClassifyResult {
 	const expectedPin = `${pinKey(options.state.sourcePin)}@${options.state.sourcePin.sha}`;
 	const before = loadCycleClassificationInventory(options.patchesDir, options.type, expectedPin, options.layerRuntime);
-	const detected = detectRenames({
-		cwd: options.treeDir,
+	const childRepos = activeChildRepos(
+		options.type,
+		before.patches.map((entry) => entry.patch.header.repo)
+	);
+	const detected = multiRepoDetectRenames({
+		treeDir: options.treeDir,
 		oldPin: options.state.sourcePin.sha,
 		newPin: options.state.targetPin.sha,
+		childRepos,
 		...(options.similarity === undefined ? {} : { threshold: options.similarity })
 	});
 	const patchRenames = relevantPatchRenames(before, detected);
@@ -243,7 +254,7 @@ function classifyLoadedUpgrade(
 	mergeFile?: MergeFileRunner
 ): Pick<UpgradeInventoryClassifyResult, 'classifications' | 'buckets' | 'causes'> {
 	const mapped = mapPatchTargets(loaded.artifacts, patchRenames);
-	const artifactClassifications = classifyArtifacts({
+	const artifactClassifications = multiRepoClassifyArtifacts({
 		type,
 		treeDir,
 		artifacts: mapped,
@@ -258,7 +269,11 @@ function classifyLoadedUpgrade(
 	const targets = renameTargets(patchRenames);
 	const buckets = buildBuckets(classifications, targets);
 	const ranges = new Map(loaded.patches.map((artifact) => [artifact.artifactPath, patchRanges(artifact.patch)] as const));
-	const causes = findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, targets, renameByOld, ranges);
+	const childRepos = activeChildRepos(
+		type,
+		loaded.patches.map((entry) => entry.patch.header.repo)
+	);
+	const causes = findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, targets, renameByOld, ranges, childRepos);
 	return { classifications, buckets, causes };
 }
 
@@ -374,7 +389,8 @@ function findClassificationCauses(
 	buckets: CycleArtifacts,
 	patchRenameByTarget: ReadonlyMap<string, UpstreamRename>,
 	resourceRenameByOld: ReadonlyMap<string, UpstreamRename>,
-	rangesByArtifact: ReadonlyMap<string, readonly { readonly start: number; readonly end: number }[]>
+	rangesByArtifact: ReadonlyMap<string, readonly { readonly start: number; readonly end: number }[]>,
+	childRepos: readonly string[] = []
 ): readonly CycleClassificationCause[] {
 	const outcomeByPath = new Map<string, ClassificationOutcome>(
 		CYCLE_ARTIFACT_OUTCOMES.flatMap((outcome) => buckets[outcome].map((path) => [path, outcome] as const))
@@ -388,6 +404,27 @@ function findClassificationCauses(
 			item.kind === 'resource' ? [...resourceRenameByOld.values()].find((entry) => entry.to === item.targetPath) : undefined;
 		const rename = patchRename ?? resourceRename;
 		const target = rename?.from ?? item.targetPath;
+		const routed = childRepos.length === 0 ? null : routeTargetPath(treeDir, target, childRepos);
+		if (routed !== null && routed.isChild) {
+			const sub = findSubrepoCause({
+				treeDir,
+				oldPin,
+				newRef,
+				repo: routed.repo,
+				targetPath: target,
+				ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : []
+			});
+			return [
+				{
+					artifactPath: item.artifactPath,
+					artifactId: item.artifactId,
+					targetPath: item.targetPath,
+					outcome,
+					cause: sub.cause,
+					...(sub.shallowSubrepo ? { shallowSubrepo: true } : {})
+				}
+			];
+		}
 		const lifecycle =
 			rename === undefined
 				? item.outcome === 'target-deleted'
@@ -548,10 +585,11 @@ function assertRecoveryEvidence(options: CycleClassifyApplyOptions, recovery: Cy
 		throw broken('durable rename recovery does not match current cycle state');
 	}
 	const detected = canonicalRenames(
-		detectRenames({
-			cwd: options.treeDir,
+		multiRepoDetectRenames({
+			treeDir: options.treeDir,
 			oldPin: recovery.sourcePin.sha,
 			newPin: recovery.targetPin.sha,
+			childRepos: activeChildRepos(options.type),
 			threshold: recovery.similarity
 		})
 	);

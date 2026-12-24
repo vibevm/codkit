@@ -41,6 +41,10 @@ async function run(ctx: CommandContext): Promise<number> {
 	});
 
 	ctx.out.info(`path: ${explained.path}`);
+	if (explained.repo !== '//') {
+		const pinNote = explained.repoPinSha === null ? '' : ` (${explained.repoPinSha.slice(0, 8)})`;
+		ctx.out.info(`repo: ${explained.repo}${pinNote}`);
+	}
 	if (explained.layers.length === 0) {
 		ctx.out.info('layers: none (unmodified upstream file)');
 	} else {
@@ -64,6 +68,8 @@ async function run(ctx: CommandContext): Promise<number> {
 
 	const data: JsonValue = {
 		path: explained.path,
+		repo: explained.repo,
+		repoPinSha: explained.repoPinSha,
 		layers: explained.layers.map((layer) => ({
 			layer: layer.layer,
 			artifact: layer.artifact,

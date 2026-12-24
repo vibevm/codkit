@@ -11,7 +11,18 @@ export function isSafeTreePath(value: string): boolean {
 	return !segments.some((segment) => segment === '' || segment === '.' || segment === '..');
 }
 
+export function isSafeGnRepoPrefix(value: string): boolean {
+	if (value === '//') {
+		return true;
+	}
+	if (!value.startsWith('//')) {
+		return false;
+	}
+	return isSafeTreePath(value.slice(2));
+}
+
 const safePath = z.string().refine(isSafeTreePath, 'must be a safe POSIX tree-relative path without "." or ".."');
+const gnRepoPrefix = z.string().refine(isSafeGnRepoPrefix, 'must be "//" or "//<safe-posix-path>"');
 const gnArgValue = z.union([z.string(), z.number().finite(), z.boolean()]);
 
 const gnConfigSchema = z
@@ -56,6 +67,7 @@ export const configSchema = z
 	.object({
 		ownRoot: safePath,
 		shadowRoot: safePath.optional(),
+		patchedRepos: z.array(gnRepoPrefix).optional(),
 		maxTouchedUpstreamFiles: z.number().int().positive().optional(),
 		depotToolsDir: z.string().min(1).optional(),
 		gn: gnConfigSchema.optional(),

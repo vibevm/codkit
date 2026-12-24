@@ -15,6 +15,8 @@ import { loadRules } from './layers/rule.js';
 import { ckError } from './messages.js';
 import { ownedRootsOf } from './ownedRoots.js';
 import { repoRelativePathProblem } from './pathSafety.js';
+import { activeChildRepos, discoverEnclosingChildRepo, ROOT_REPO, routeTargetPath } from './subrepoMap.js';
+import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.js';
 import { resolveTreePin } from './treeIdentity.js';
 export function explainUpstreamPath(options) {
     const problem = repoRelativePathProblem(options.targetPath);
@@ -110,22 +112,71 @@ export function explainUpstreamPath(options) {
         });
         layers.push(...extra);
     }
+    const patchRepos = patches.map((entry) => entry.patch.header.repo).filter((repo) => repo !== ROOT_REPO);
+    const knownChildRepos = activeChildRepos(options.type, patchRepos);
+    const routed = options.treeDir === null
+        ? routeTargetPath('', targetPath, knownChildRepos)
+        : (() => {
+            const matched = routeTargetPath(options.treeDir, targetPath, knownChildRepos);
+            if (matched.isChild)
+                return matched;
+            if (options.type.layout.protectNestedGitRepos === true) {
+                return discoverEnclosingChildRepo(options.treeDir, targetPath) ?? matched;
+            }
+            return matched;
+        })();
+    const repoPinSha = options.treeDir === null || !existsSync(options.treeDir)
+        ? null
+        : (() => {
+            const resolved = resolveTreePin(options.treeDir, options.config);
+            const localPin = resolved?.localSha ?? options.config.pin.sha;
+            return routed.isChild ? tryResolveChildPinSha(options.treeDir, localPin, routed.repoRelPath) : localPin;
+        })();
     if (options.noBlame === true) {
-        return { path: targetPath, layers, blameAvailable: false, blameReason: 'skipped by --no-blame', blameRanges: [] };
+        return {
+            path: targetPath,
+            repo: routed.repo,
+            repoPinSha,
+            layers,
+            blameAvailable: false,
+            blameReason: 'skipped by --no-blame',
+            blameRanges: []
+        };
     }
     if (options.treeDir === null || !existsSync(options.treeDir)) {
-        return { path: targetPath, layers, blameAvailable: false, blameReason: 'fork tree is not available', blameRanges: [] };
+        return {
+            path: targetPath,
+            repo: routed.repo,
+            repoPinSha,
+            layers,
+            blameAvailable: false,
+            blameReason: 'fork tree is not available',
+            blameRanges: []
+        };
     }
-    const blame = computeBlameRanges(options.treeDir, options.config, targetPath);
+    if (routed.isChild && resolveGitDir(routed.repoDir) === null) {
+        return {
+            path: targetPath,
+            repo: routed.repo,
+            repoPinSha,
+            layers,
+            blameAvailable: false,
+            blameReason: `sub-repository ${routed.repo} is not hydrated`,
+            blameRanges: []
+        };
+    }
+    const blame = computeBlameRanges(routed.repoDir, repoPinSha ?? options.config.pin.sha, routed.innerPath);
     return {
         path: targetPath,
+        repo: routed.repo,
+        repoPinSha,
         layers,
         blameAvailable: blame.available,
         blameReason: blame.reason,
         blameRanges: blame.ranges
     };
 }
-function computeBlameRanges(treeDir, config, targetPath) {
+function computeBlameRanges(treeDir, localPinSha, targetPath) {
     const headCheck = runGit({ args: ['rev-parse', '--verify', 'HEAD^{commit}'], cwd: treeDir });
     if (headCheck.status !== 0) {
         return { available: false, reason: 'fork tree has no HEAD commit', ranges: [] };
@@ -139,8 +190,6 @@ function computeBlameRanges(treeDir, config, targetPath) {
             ranges: []
         };
     }
-    const resolved = resolveTreePin(treeDir, config);
-    const localPinSha = resolved?.localSha ?? config.pin.sha;
     const generatedCommits = new Map();
     const abovePin = runGit({
         args: ['log', '--format=%H%x00%s', `${localPinSha}..HEAD`],

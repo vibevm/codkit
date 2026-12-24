@@ -102,6 +102,11 @@ export function gclientSyncCommand(config: ChromiumTypeConfig): BuildCommand {
 	}
 	args.push('--custom-vars-json', JSON.stringify(config.gclient?.customVars ?? {}));
 	args.push('--extra-args-json', JSON.stringify(config.gclient?.extraArgs ?? []));
+	for (const repo of [...new Set(config.patchedRepos ?? [])].sort()) {
+		if (repo !== '//' && repo.startsWith('//')) {
+			args.push('--detach-repo', repo.slice(2));
+		}
+	}
 	return {
 		label: 'gclient sync',
 		command: process.execPath,

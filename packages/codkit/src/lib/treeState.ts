@@ -46,7 +46,8 @@ export function changesSince(
 	roots: readonly OwnedRoot[],
 	forcedPaths: readonly string[] = [],
 	ownedPrefixes: readonly string[] = [],
-	workspace?: WorkspaceRecord
+	workspace?: WorkspaceRecord,
+	ignoreSubmodules = false
 ): readonly StateChange[] {
 	// ##OWN-EXTENSION-UNIT: the materialization of a declared own extension is
 	// supplied by the delta too, so it is no more an upstream file than an owned
@@ -55,12 +56,18 @@ export function changesSince(
 	const owned = [...ownedTreePrefixes(roots), ...ownedPrefixes];
 	const isOwned = (path: string): boolean => owned.some((prefix) => path.startsWith(prefix));
 	const receipts = state.kind === 'worktree' ? workspaceForkReceipt(treeDir, workspace) : [];
-	const changes: StateChange[] = diffEntries(treeDir, base, state).filter((entry) => !isOwned(entry.path));
+	const changes: StateChange[] = diffEntries(treeDir, base, state, ignoreSubmodules).filter((entry) => !isOwned(entry.path));
 	if (state.kind === 'worktree') {
 		// A diff cannot see a path no commit carries yet; `??` is the only
 		// addition the porcelain union makes (S0.3).
 		const status = runGit({
-			args: ['status', '--porcelain', '-z', ...(receipts.length === 0 ? [] : ['--untracked-files=all'])],
+			args: [
+				'status',
+				'--porcelain',
+				'-z',
+				...(receipts.length === 0 ? [] : ['--untracked-files=all']),
+				...(ignoreSubmodules ? ['--ignore-submodules=all'] : [])
+			],
 			cwd: treeDir
 		});
 		if (status.status !== 0) {
@@ -115,9 +122,12 @@ export function bytesOf(treeDir: string, state: TreeState, path: string): Uint8A
  * never removes an upstream file, so the deletion half is refused downstream
  * exactly like a plain `git rm`.
  */
-function diffEntries(treeDir: string, base: string, state: TreeState): readonly StateChange[] {
+function diffEntries(treeDir: string, base: string, state: TreeState, ignoreSubmodules = false): readonly StateChange[] {
 	const against = state.kind === 'worktree' ? [base] : [base, state.sha];
-	const diff = runGit({ args: ['diff', '--name-status', '-z', '--no-renames', ...against], cwd: treeDir });
+	const diff = runGit({
+		args: ['diff', '--name-status', '-z', '--no-renames', ...(ignoreSubmodules ? ['--ignore-submodules=all'] : []), ...against],
+		cwd: treeDir
+	});
 	if (diff.status !== 0) {
 		throw ckError(
 			'NOT-A-REPO',

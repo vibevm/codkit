@@ -18,7 +18,11 @@ const causeSchema = z
     artifactId: z.string().min(1),
     targetPath: z.string().min(1),
     outcome: z.enum(['clean', 'shifted', 'merged', 'conflict', 'target-deleted', 'target-renamed', 'rule-broken', 'contract-failed']),
-    cause: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/), approx: z.boolean() }).strict()
+    cause: z.union([
+        z.null(),
+        z.object({ sha: z.union([z.literal('none'), z.string().regex(/^[0-9a-f]{40}$/)]), approx: z.boolean() }).strict()
+    ]),
+    shallowSubrepo: z.boolean().optional()
 })
     .strict();
 const envelopeSchema = z

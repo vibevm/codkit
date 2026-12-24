@@ -125,6 +125,7 @@ export function rebaseHeaderMetadataSha256(header: PatchHeader): string {
 		id: header.id,
 		layer: header.layer,
 		layerExplicit: header.layerExplicit,
+		...(header.repoExplicit ? { repo: header.repo, repoExplicit: true } : {}),
 		type: header.type,
 		category: header.category,
 		owner: header.owner,

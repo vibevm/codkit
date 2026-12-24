@@ -14,7 +14,7 @@ import { declaredDiscipline } from '../lib/discipline.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CommandContext, CommandDefinition } from '../lib/command.ts';
-import { EXIT_CHECK_FAILED, EXIT_ENVIRONMENT, EXIT_OK, forkResolution, requireProjectType } from '../lib/command.ts';
+import { EXIT_CHECK_FAILED, EXIT_ENVIRONMENT, EXIT_OK, commandFlagGiven, forkResolution, requireProjectType } from '../lib/command.ts';
 import type { CodkitConfig } from '../lib/configFile.ts';
 import { loadLocalConfig } from '../lib/configFile.ts';
 import { bundleStatusLine, inspectBundles } from '../lib/bundles.ts';
@@ -56,6 +56,10 @@ import { readSyncTransaction } from '../lib/syncTransaction.ts';
 import { classifyTargets, loadedFrom, loadedFromLabel, movedArtifactsOf } from '../lib/syncMerge.ts';
 import { foreignCommits } from '../lib/treeCommits.ts';
 import { touchedUpstreamFilesOf } from '../lib/touchedUpstream.ts';
+import { buildSubrepoFastPathChecks } from '../lib/subrepoSync.ts';
+import { formatSubrepoIndexLine, scanDormantSubrepos } from '../lib/subrepoIndex.ts';
+import { declaredChildRepos, isMultiRepoType, repoRelPath } from '../lib/subrepoMap.ts';
+import { resolveGitDir } from '../lib/subrepoPin.ts';
 import { fastPathConditions, readTreeCache, readTreeMark, revParse } from '../lib/treeCache.ts';
 import { checkTree } from '../lib/treeIdentity.ts';
 
@@ -114,13 +118,17 @@ async function run(ctx: CommandContext): Promise<number> {
 	// exactly what would destroy them, so the reload line stays silent and the
 	// commits are reported instead.
 	const mark = readTreeMark(tree);
+	const projectType = requireProjectType(ctx);
+	const childRepos = declaredChildRepos(projectType);
+	const subrepoChecks = buildSubrepoFastPathChecks(tree, localPinSha, branch, mark, childRepos);
 	const conditions = fastPathConditions({
 		treeDir: tree,
 		branch,
 		cache: readTreeCache(ctx.patchesDir, treeId(tree)),
 		mark,
 		pinSha: localPinSha,
-		deltaFingerprint: deltaFingerprint(ctx.patchesDir, config.pin.sha, declaredDiscipline(config))
+		deltaFingerprint: deltaFingerprint(ctx.patchesDir, config.pin.sha, declaredDiscipline(config)),
+		...(subrepoChecks.length === 0 ? {} : { subrepoChecks })
 	});
 	const met = conditions.filter((condition) => condition.ok).length;
 	const upToDate = met === conditions.length;
@@ -222,7 +230,24 @@ async function run(ctx: CommandContext): Promise<number> {
 	// 3. Upstream files: what git sees outside the own directory and outside
 	// the declared own extensions, and whether the markers of those files are
 	// still valid.
-	const upstream = upstreamFiles(tree, roots, conventions, materializer === null ? [] : ownExtensionTreePrefixes(materializer, declared));
+	const deep = commandFlagGiven(ctx.commandFlags, '--deep');
+	const subrepoReport =
+		projectType.layout.protectNestedGitRepos === true
+			? scanDormantSubrepos({
+					patchesDir: ctx.patchesDir,
+					treeDir: tree,
+					patchedRepos: projectType.layout.patchedRepos,
+					deep
+				})
+			: null;
+	const upstream = upstreamFiles(
+		tree,
+		roots,
+		conventions,
+		materializer === null ? [] : ownExtensionTreePrefixes(materializer, declared),
+		projectType,
+		subrepoReport?.dirtyPaths ?? []
+	);
 	const blocks = upstream.reduce((sum, file) => sum + file.blocks, 0);
 	const markerErrors = upstream.reduce((sum, file) => sum + file.markerErrors, 0);
 	ctx.out.info(`upstream files: ${upstream.length} changed, ${blocks} marker block(s) in them, ${markerErrors} marker error(s)`);
@@ -231,6 +256,9 @@ async function run(ctx: CommandContext): Promise<number> {
 	}
 	if (upstream.length > LIST_LIMIT) {
 		ctx.out.info(`  ... and ${upstream.length - LIST_LIMIT} more`);
+	}
+	if (subrepoReport !== null && subrepoReport.active) {
+		ctx.out.info(formatSubrepoIndexLine(subrepoReport));
 	}
 
 	// 4. The other direction of truth: delta/ edited in patchset and not committed.
@@ -309,6 +337,18 @@ async function run(ctx: CommandContext): Promise<number> {
 		...(maxTouchedUpstreamFiles === undefined || touchedUpstreamFiles === undefined
 			? {}
 			: { touchedUpstreamFiles, maxTouchedUpstreamFiles }),
+		...(subrepoReport !== null && subrepoReport.active
+			? {
+					subrepoIndex: {
+						total: subrepoReport.total,
+						scannedThisRun: subrepoReport.scannedThisRun,
+						fullSweep: subrepoReport.fullSweep,
+						lastFullSweepAt: subrepoReport.lastFullSweepAt,
+						dirtyPaths: [...subrepoReport.dirtyPaths],
+						movedHeadRepos: [...subrepoReport.movedHeadRepos]
+					}
+				}
+			: {}),
 		inputs: inputs.data,
 		bundles
 	});
@@ -574,9 +614,16 @@ function upstreamFiles(
 	treeDir: string,
 	roots: readonly OwnedRoot[],
 	conventions: Conventions,
-	ownedPrefixes: readonly string[]
+	ownedPrefixes: readonly string[],
+	type: ReturnType<typeof requireProjectType>,
+	dormantDirtyPaths: readonly string[] = []
 ): readonly UpstreamFile[] {
-	const status = runGit({ args: ['status', '--porcelain', '-z'], cwd: treeDir });
+	const childRepos = declaredChildRepos(type);
+	const multiRepo = isMultiRepoType(type) || childRepos.length > 0;
+	const status = runGit({
+		args: ['status', '--porcelain', '-z', ...(multiRepo ? ['--ignore-submodules=all'] : [])],
+		cwd: treeDir
+	});
 	if (status.status !== 0) {
 		throw ckError(
 			'NOT-A-REPO',
@@ -586,21 +633,36 @@ function upstreamFiles(
 	}
 	const owned = [...ownedTreePrefixes(roots), ...ownedPrefixes];
 	const files: UpstreamFile[] = [];
+	const seen = new Set<string>();
+	const recordFile = (path: string, entryStatus: string): void => {
+		if (seen.has(path)) return;
+		seen.add(path);
+		const absolute = join(treeDir, ...path.split('/'));
+		if (!existsSync(absolute) || markerFormFor(markerKeyOf(path), conventions) === null) {
+			files.push({ path, status: entryStatus, blocks: 0, markerErrors: 0 });
+			return;
+		}
+		const parsed = parseMarkers(readFileSync(absolute), markerKeyOf(path), conventions, path);
+		files.push({ path, status: entryStatus, blocks: parsed.blocks.length, markerErrors: parsed.errors.length });
+	};
 	for (const entry of expandCollapsedUntracked(treeDir, porcelainZEntries(status.stdout), ownedPrefixes)) {
 		if (owned.some((prefix) => entry.path.startsWith(prefix))) {
 			continue;
 		}
-		const absolute = join(treeDir, ...entry.path.split('/'));
-		// A deleted file has nothing to parse (and `save` refuses it anyway,
-		// CK-E-DELETES-UPSTREAM-FILE); a file whose extension has no marker form
-		// is a blind zone by construction (PROP-004 ##MR-BLIND-ZONES), not a file
-		// with broken markers.
-		if (!existsSync(absolute) || markerFormFor(markerKeyOf(entry.path), conventions) === null) {
-			files.push({ path: entry.path, status: entry.status, blocks: 0, markerErrors: 0 });
-			continue;
+		recordFile(entry.path, entry.status);
+	}
+	for (const repo of childRepos) {
+		const rel = repoRelPath(repo);
+		const childDir = join(treeDir, ...rel.split('/'));
+		if (resolveGitDir(childDir) === null) continue;
+		const childStatus = runGit({ args: ['status', '--porcelain', '-z', '--ignore-submodules=all'], cwd: childDir });
+		if (childStatus.status !== 0) continue;
+		for (const entry of porcelainZEntries(childStatus.stdout)) {
+			recordFile(`${rel}/${entry.path}`, entry.status);
 		}
-		const parsed = parseMarkers(readFileSync(absolute), markerKeyOf(entry.path), conventions, entry.path);
-		files.push({ path: entry.path, status: entry.status, blocks: parsed.blocks.length, markerErrors: parsed.errors.length });
+	}
+	for (const dirtyPath of dormantDirtyPaths) {
+		recordFile(dirtyPath, ' M');
 	}
 	return files;
 }
@@ -650,5 +712,6 @@ export const statusCommand: CommandDefinition = {
 	summary: 'show the pin, the branch, and what is not extracted into patchset yet',
 	configMode: 'load',
 	maxArgs: 0,
+	commandFlags: ['--deep'],
 	run
 };

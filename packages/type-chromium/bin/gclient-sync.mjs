@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Guarded gclient sync handshake for Chromium trees:
-//   1. Refuse if tree is dirty;
+//   1. Refuse if `src` or any present initialized gitlink child repo is dirty
+//      (ignoring uninitialized empty mountpoints without `.git`);
 //   2. Ensure depot_tools auto-update is disabled;
 //   3. Write deterministic `.gclient` beside `src`;
-//   4. Detach HEAD on `src` (and any `--detach-repo` paths) so gclient never rebases
-//      a generated branch or creates silent `saved-by-gclient-*` branches;
+//   4. Detach HEAD on `src` and every touched initialized `--detach-repo` child
+//      so gclient never rebases a generated branch or creates silent
+//      `saved-by-gclient-*` branches;
 //   5. Run `gclient sync` + `gclient runhooks`;
-//   6. Fail loudly if any `saved-by-gclient-*` branch appeared.
+//   6. Re-enumerate all present initialized gitlink children (plus `--detach-repo`)
+//      and fail loudly if any `saved-by-gclient-*` branch exists.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -49,22 +52,78 @@ export function renderGclientFile(srcName, customVars = {}, solutions = null) {
 	].join('\n');
 }
 
-function assertNoSavedByGclient(repoDir) {
+export function listGitlinkPaths(repoDir) {
+	const result = run('git', ['ls-tree', '-r', '-z', 'HEAD'], repoDir);
+	if (result.status !== 0) return [];
+	const paths = [];
+	for (const entry of result.stdout.split('\0')) {
+		if (!entry.startsWith('160000 ')) continue;
+		const tab = entry.indexOf('\t');
+		if (tab > 0) paths.push(entry.slice(tab + 1));
+	}
+	return paths.sort();
+}
+
+export function isInitializedGitRepo(repoDir) {
+	return existsSync(join(repoDir, '.git'));
+}
+
+export function assertCleanRepo(repoDir, ignoreSubmodules = false) {
+	const args = ignoreSubmodules ? ['status', '--porcelain', '--ignore-submodules=all'] : ['status', '--porcelain'];
+	const dirty = mustRun('git', args, repoDir).stdout.trim();
+	if (dirty !== '') {
+		throw new Error(`refusing gclient sync on dirty repository ${repoDir}; commit or discard changes first`);
+	}
+}
+
+export function assertNoSavedByGclient(repoDir) {
 	const branches = mustRun('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads/saved-by-gclient-*'], repoDir).stdout.trim();
 	if (branches !== '') {
 		throw new Error(`gclient created unexpected saved-by-gclient branch(es) in ${repoDir}:\n${branches}`);
 	}
 }
 
-function detachIfOnBranch(repoDir) {
-	const dirty = mustRun('git', ['status', '--porcelain'], repoDir).stdout.trim();
-	if (dirty !== '') {
-		throw new Error(`refusing gclient sync on dirty repository ${repoDir}; commit or discard changes first`);
-	}
+export function detachIfOnBranch(repoDir, ignoreSubmodules = false) {
+	assertCleanRepo(repoDir, ignoreSubmodules);
 	const branch = run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], repoDir);
 	if (branch.status === 0 && branch.stdout.trim() !== '') {
 		const head = mustRun('git', ['rev-parse', 'HEAD'], repoDir).stdout.trim();
 		mustRun('git', ['checkout', '--quiet', '--detach', head], repoDir);
+	}
+}
+
+function collectInitializedChildDirs(absTree, detachRepos) {
+	const rels = new Set([...listGitlinkPaths(absTree), ...detachRepos]);
+	const dirs = [];
+	for (const rel of [...rels].sort()) {
+		const normalized = rel.startsWith('//') ? rel.slice(2) : rel;
+		if (normalized === '') continue;
+		const childDir = resolve(absTree, ...normalized.split('/'));
+		if (isInitializedGitRepo(childDir)) {
+			dirs.push({ rel: normalized, dir: childDir });
+		}
+	}
+	return dirs;
+}
+
+export function guardReposBeforeSync(absTree, detachRepos) {
+	assertNoSavedByGclient(absTree);
+	detachIfOnBranch(absTree, true);
+	const detachSet = new Set(detachRepos.map((rel) => (rel.startsWith('//') ? rel.slice(2) : rel)));
+	for (const child of collectInitializedChildDirs(absTree, detachRepos)) {
+		assertNoSavedByGclient(child.dir);
+		if (detachSet.has(child.rel)) {
+			detachIfOnBranch(child.dir, true);
+		} else {
+			assertCleanRepo(child.dir, true);
+		}
+	}
+}
+
+export function checkSavedByGclientAfterSync(absTree, detachRepos) {
+	assertNoSavedByGclient(absTree);
+	for (const child of collectInitializedChildDirs(absTree, detachRepos)) {
+		assertNoSavedByGclient(child.dir);
 	}
 }
 
@@ -75,6 +134,7 @@ function main(argv) {
 	let extraArgsJson = '[]';
 	const detachRepos = [];
 	let dryRun = false;
+	let checkOnly = false;
 
 	for (let index = 0; index < argv.length; index += 1) {
 		const token = argv[index];
@@ -88,9 +148,11 @@ function main(argv) {
 			extraArgsJson = argv[++index] ?? extraArgsJson;
 		} else if (token === '--detach-repo') {
 			const repo = argv[++index];
-			if (repo) detachRepos.push(repo);
+			if (repo) detachRepos.push(repo.startsWith('//') ? repo.slice(2) : repo);
 		} else if (token === '--dry-run') {
 			dryRun = true;
+		} else if (token === '--check-only') {
+			checkOnly = true;
 		}
 	}
 
@@ -114,20 +176,17 @@ function main(argv) {
 		return;
 	}
 
-	detachIfOnBranch(absTree);
-	for (const rel of detachRepos) {
-		const childDir = resolve(absTree, rel);
-		if (existsSync(childDir)) detachIfOnBranch(childDir);
+	guardReposBeforeSync(absTree, detachRepos);
+	if (checkOnly) {
+		checkSavedByGclientAfterSync(absTree, detachRepos);
+		process.stdout.write(`gclient pre/post checks ok for ${absTree}\n`);
+		return;
 	}
 
 	writeFileSync(join(parentDir, '.gclient'), renderGclientFile(srcName, customVars), 'utf8');
 	mustRun('gclient', ['sync', '--no-history', '--nohooks', ...extraArgs], parentDir, env);
 	mustRun('gclient', ['runhooks'], parentDir, env);
-	assertNoSavedByGclient(absTree);
-	for (const rel of detachRepos) {
-		const childDir = resolve(absTree, rel);
-		if (existsSync(childDir)) assertNoSavedByGclient(childDir);
-	}
+	checkSavedByGclientAfterSync(absTree, detachRepos);
 	process.stdout.write(`gclient sync complete for ${absTree}\n`);
 }
 

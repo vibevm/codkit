@@ -55,6 +55,8 @@ import { assertCompletedRebaseMoveSyncTree, completedRebaseMoveForSync, finishCo
 import { hasRebasePendingRecords } from './rebaseOntoPinPending.js';
 import { refuseOverLiveSyncTransaction } from './syncTransaction.js';
 import { restoreDeltaBytes } from './workTreeBytes.js';
+import { buildSubrepoBranches, buildSubrepoFastPathChecks, checkoutBuiltSubrepos, collectPlanChildRepos, dryRunChildArtifact, gitlinkUpdateCommit, restoreMultiRepoDeltaBytes } from './subrepoSync.js';
+import { activeChildRepos, isMultiRepoType, normalizePatchedRepos, routeTargetPath } from './subrepoMap.js';
 import { acquireCommonRepositoryLock, assertGeneratedRefExclusive, listWorktrees } from './worktrees.js';
 import { acquireWorkspaceRepositoryLock } from './workspaceRepositoryLock.js';
 /** Patch artifacts live here, relative to the patchset root. */
@@ -156,7 +158,9 @@ export function runSync(options) {
     if (options.forceApply === true) {
         const drift = driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
             workspace: config.workspace?.record,
-            generated: { pinSha: localPinSha, branch }
+            generated: { pinSha: localPinSha, branch },
+            patchedRepos: options.type.layout.patchedRepos,
+            protectNestedGitRepos: options.type.layout.protectNestedGitRepos
         });
         const head = treeHeadError(drift.treeCommits, branch);
         if (head !== null) {
@@ -319,6 +323,8 @@ export function runSync(options) {
             untrackedIsDirt: !options.fresh,
             workspace: config.workspace?.record,
             generated: { pinSha: localPinSha, branch },
+            patchedRepos: activeChildRepos(options.type, prebuiltPlan.filter((item) => item.kind === 'patch').map((item) => item.patch.header.repo)),
+            protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
             ...(options.fresh
                 ? { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, materialized) }
                 : {}),
@@ -454,6 +460,8 @@ export function runSync(options) {
             untrackedIsDirt: false,
             workspace: config.workspace?.record,
             generated: { pinSha: localPinSha, branch },
+            patchedRepos: activeChildRepos(options.type, prebuiltPlan.filter((item) => item.kind === 'patch').map((item) => item.patch.header.repo)),
+            protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
             isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, []),
             isDiscardable: worktreeDiscardClassifier(tree, prebuiltConventions, worktreePlan)
         });
@@ -485,26 +493,40 @@ export function runSync(options) {
     // 5. The fast path.
     // --fresh is an explicit request for a from-scratch pass: it must not be
     // answered with "up to date", or the cleanup it asks for would never run.
+    const planChildRepos = collectPlanChildRepos(tree, options.type, prebuiltPlan);
+    const subrepoChecks = buildSubrepoFastPathChecks(tree, localPinSha, branch, mark, planChildRepos);
     const verdict = completedRebase !== null
         ? { ok: false, reason: 'completed rebase receipt requires exact reconciliation' }
         : options.forceApply === true
             ? { ok: false, reason: 'post-checkout recovery was requested' }
             : options.fresh
                 ? { ok: false, reason: '--fresh was requested' }
-                : fastPathOk({ treeDir: tree, branch, cache, mark, pinSha: localPinSha, deltaFingerprint: fingerprint });
+                : fastPathOk({
+                    treeDir: tree,
+                    branch,
+                    cache,
+                    mark,
+                    pinSha: localPinSha,
+                    deltaFingerprint: fingerprint,
+                    ...(subrepoChecks.length === 0 ? {} : { subrepoChecks })
+                });
     if (verdict.ok) {
+        const fastSubrepoTips = mark?.subrepos === undefined
+            ? undefined
+            : Object.fromEntries(Object.entries(mark.subrepos).map(([repo, entry]) => [repo, entry.branchTip]));
         if (dryRun) {
             out.info('up to date');
             return result('up-to-date', 0, {
                 branch,
                 branchTip: cache?.branchTip ?? null,
-                generatedOwnPaths: generatedBranch ? generatedOwnPathsOf(ownershipEvidence) : []
+                generatedOwnPaths: generatedBranch ? generatedOwnPathsOf(ownershipEvidence) : [],
+                ...(fastSubrepoTips === undefined ? {} : { subrepoTips: fastSubrepoTips })
             });
         }
         // The branch vouches for the content of the files the delta writes, not
         // for the bytes an earlier checkout left of them (##WORKTREE-DELTA-BYTES):
         // this is also where a tree written before that rule heals.
-        const restoredBytes = restoreDeltaBytesOf(tree, prebuiltPlan, out);
+        const restoredBytes = restoreDeltaBytesOf(tree, prebuiltPlan, out, planChildRepos);
         // Own code is verified on every run: locally it is not part of the
         // branch commits, so the branch cannot vouch for it. The own extensions
         // are materialized on the same terms (##OWN-EXTENSION-UNIT).
@@ -539,7 +561,8 @@ export function runSync(options) {
             generatedOwnPaths: generatedBranch ? generatedOwnPathsOf(ownershipEvidence) : [],
             restoredBytes,
             inputs,
-            bundles
+            bundles,
+            ...(fastSubrepoTips === undefined ? {} : { subrepoTips: fastSubrepoTips })
         });
     }
     if (options.verbose) {
@@ -628,7 +651,7 @@ export function runSync(options) {
         // one - the rebuild rewrites whatever else differs from the new tip, and
         // no path it touches was ever announced as dropped.
         if (discardedPaths.length > 0) {
-            restoreToTip(tree, discardedPaths);
+            restoreToTip(tree, discardedPaths, planChildRepos);
         }
         // No worktree byte changes before the exclusivity proof. In particular,
         // --fresh cleanup used to delete user untracked files and only then learn
@@ -637,11 +660,30 @@ export function runSync(options) {
             cleaned = cleanUntracked(tree, roots, conventions, config.workspace?.record, options.type.layout.protectNestedGitRepos === true);
             out.info(`fresh: removed ${cleaned} untracked path(s), kept everything the cleanup whitelist protects`);
         }
+        // Checkout patched child repositories deepest-first BEFORE moving `src`,
+        // so `src`'s gitlink entries already match each child's HEAD.
+        const childCheckout = built.children.length === 0
+            ? { changedPaths: [], restoredBytes: [] }
+            : checkoutBuiltSubrepos({
+                children: built.children,
+                branch,
+                deltaFingerprint: fingerprint,
+                patchSetCommit: built.patchSetCommit,
+                out,
+                updateRef,
+                moveWorkTree
+            });
         updateRef(tree, branch, built.top);
-        changedPaths = moveWorkTree(tree, branch);
+        const rootChanged = moveWorkTree(tree, branch, isMultiRepoType(options.type) || built.children.length > 0);
+        changedPaths = [...rootChanged, ...childCheckout.changedPaths];
         // What the checkout of the move converted gets the patch set's bytes back
-        // (##WORKTREE-DELTA-BYTES).
-        restoredBytes = restoreDeltaBytesOf(tree, prebuiltPlan, out);
+        // (##WORKTREE-DELTA-BYTES). Use `prebuiltPlan` (not `built.rootPlan`) so
+        // dev-channel overlay targets whose bytes still sit at the pin are healed too.
+        const rootRestorePlan = built.children.length === 0
+            ? prebuiltPlan
+            : prebuiltPlan.filter((artifact) => !routeTargetPath(tree, artifact.target, planChildRepos).isChild);
+        const rootRestored = restoreDeltaBytesOf(tree, rootRestorePlan, out);
+        restoredBytes = [...rootRestored, ...childCheckout.restoredBytes];
     }
     catch (error) {
         if (isCkError(error) && error.code === 'WORKTREE-REF-SHARED') {
@@ -717,7 +759,8 @@ export function runSync(options) {
         ownFiles: ownState.ownFiles,
         ...(ownState.ownRootFiles === undefined ? {} : { ownRootFiles: ownState.ownRootFiles }),
         artifacts: deltaArtifactMap(deltaState.files),
-        patchSetCommit: built.patchSetCommit
+        patchSetCommit: built.patchSetCommit,
+        ...(Object.keys(built.markSubrepos).length === 0 ? {} : { subrepos: built.markSubrepos })
     }, (text) => {
         out.warn(text, 'MARK-RO');
     });
@@ -754,6 +797,7 @@ export function runSync(options) {
             ...built.prunedTargets
         ]),
         generatedOwnPaths: generatedBranch ? generatedOwnPathsOf(ownershipEvidence) : [],
+        ...(Object.keys(built.subrepoTips).length === 0 ? {} : { subrepoTips: built.subrepoTips }),
         discarded: discard === null ? [] : discard.commits.map((commit) => commit.sha),
         discardedRef,
         discardedPaths,
@@ -903,8 +947,9 @@ function layerTargets(plan) {
  * ##WORKTREE-DELTA-BYTES over every target the delta names - of its patches,
  * its overlays and its resource entries - announcing the files it rewrote.
  */
-function restoreDeltaBytesOf(treeDir, plan, out) {
-    const restored = restoreDeltaBytes(treeDir, plan.filter((artifact) => artifact.kind !== 'removed').map((artifact) => toPosix(artifact.target)));
+function restoreDeltaBytesOf(treeDir, plan, out, childRepos = []) {
+    const targets = plan.filter((artifact) => artifact.kind !== 'removed').map((artifact) => toPosix(artifact.target));
+    const restored = childRepos.length === 0 ? restoreDeltaBytes(treeDir, targets) : restoreMultiRepoDeltaBytes(treeDir, targets, childRepos);
     if (restored.length > 0) {
         out.info(`restored the bytes of ${restored.length} file(s) the delta writes: ${restored.join(', ')}`);
     }
@@ -933,17 +978,32 @@ function buildBranch(options, plan, context, id, inputs = []) {
     const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
     const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
     assertGeneratedTargetOwnership(patchesDir, options.type, roots, layerTargets(plan));
+    const pinDateIso = context.buildDate;
+    const patchSetCommit = context.patchSetCommit;
+    const subrepos = buildSubrepoBranches({
+        treeDir: tree,
+        patchesDir,
+        config,
+        type: options.type,
+        localPinSha,
+        pinDateIso,
+        patchSetCommit,
+        plan,
+        context,
+        commitMessage: (artifact) => commitMessage(artifact, config, patchSetCommit, resolvedPin),
+        out,
+        verbose: options.verbose
+    });
+    const rootPlan = subrepos.rootArtifacts;
     const pinEntries = readTreeEntries(tree, localPinSha);
-    const pinBlobs = readBlobs(tree, plan.flatMap((artifact) => {
+    const pinBlobs = readBlobs(tree, rootPlan.flatMap((artifact) => {
         if (artifact.kind === 'resource' || artifact.kind === 'removed' || (artifact.kind === 'patch' && artifact.patch.isAddFile))
             return [];
         const entry = pinEntries.get(toPosix(artifact.target));
         return entry === undefined ? [] : [entry.oid];
     }));
     const existingPaths = new Set([...pinEntries].filter(([, entry]) => entry.mode !== '040000').map(([path]) => path));
-    const prunedTargets = [];
-    const pinDateIso = context.buildDate;
-    const patchSetCommit = context.patchSetCommit;
+    const prunedTargets = [...subrepos.children.flatMap((child) => child.prunedTargets)];
     const commits = [];
     const labels = [];
     let ownCommitted = false;
@@ -968,7 +1028,7 @@ function buildBranch(options, plan, context, id, inputs = []) {
         commits.push(own);
         labels.push(`own ${own.changes.filter((change) => !('remove' in change)).length} file(s)`);
     };
-    for (const artifact of plan) {
+    for (const artifact of rootPlan) {
         if (options.generatedBranch === true && !ownCommitted && artifact.kind !== 'patch')
             appendOwn();
         if (artifact.kind === 'removed') {
@@ -998,6 +1058,11 @@ function buildBranch(options, plan, context, id, inputs = []) {
     }
     if (options.generatedBranch === true && !ownCommitted)
         appendOwn();
+    const rootGitlinkChanges = subrepos.rootGitlinkUpdates.filter((update) => pinEntries.get(update.path)?.mode === '160000');
+    if (rootGitlinkChanges.length > 0) {
+        commits.push(gitlinkUpdateCommit(rootGitlinkChanges, config, patchSetCommit));
+        labels.push(`subrepo gitlinks (${rootGitlinkChanges.length})`);
+    }
     const shas = writeHistory({
         treeDir: tree,
         parent: localPinSha,
@@ -1056,7 +1121,16 @@ function buildBranch(options, plan, context, id, inputs = []) {
             }
         }
     }
-    return { top: parent, pinDateIso, patchSetCommit, prunedTargets };
+    return {
+        top: parent,
+        pinDateIso,
+        patchSetCommit,
+        prunedTargets,
+        rootPlan,
+        children: subrepos.children,
+        subrepoTips: subrepos.subrepoTips,
+        markSubrepos: subrepos.markSubrepos
+    };
 }
 /**
  * Build the generated commits of one state of patchset and return their tip,
@@ -1069,7 +1143,7 @@ function buildBranch(options, plan, context, id, inputs = []) {
  * commits are made of comes from git objects and from the given patchset root, so
  * the only changes to the tree repository are new Git objects.
  */
-export function buildAppliedTip(options) {
+export function buildAppliedTips(options) {
     const tree = options.resolution.path;
     const engine = {
         patchesDir: options.patchesDir,
@@ -1097,11 +1171,19 @@ export function buildAppliedTip(options) {
     const localPinSha = localPinShaOf(tree, options.config);
     assertGeneratedTargetOwnership(options.patchesDir, options.type, ownedRootsOf(options.type, options.config.typeConfig, { treeDir: tree, pinSha: localPinSha }), layerTargets(plan), options.omitLicenceNotice === true);
     const context = overlayVarContext(options.config, pinCommitDate(tree, localPinSha), options.patchSetCommit ?? patchSetCommitId(options.patchesDir));
-    return buildBranch(engine, plan, context, treeId(tree)).top;
+    const built = buildBranch(engine, plan, context, treeId(tree));
+    return { tip: built.top, subrepoTips: built.subrepoTips };
+}
+export function buildAppliedTip(options) {
+    return buildAppliedTips(options).tip;
 }
 /** Complete object-only tip for CI today and publish later. */
 export function buildGeneratedTip(options) {
     return buildAppliedTip({ ...options, generatedBranch: true });
+}
+/** Complete object-only root and sub-repository tips for multi-repo effective diffs. */
+export function buildGeneratedTips(options) {
+    return buildAppliedTips({ ...options, generatedBranch: true });
 }
 /** Materialize bytes from the pin without hashing or staging each file separately. */
 function materializeArtifact(artifact, options, context, localPinSha, pinEntries, pinBlobs) {
@@ -1200,10 +1282,10 @@ function updateRef(treeDir, branch, top) {
  * to a different upstream state, and the guard has already proved there is no
  * unsaved work in them.
  */
-function moveWorkTree(treeDir, branch) {
+function moveWorkTree(treeDir, branch, ignoreSubmodules = false) {
     // 1. Paths the tree has and the new tip does not. They are removed first,
     // while the index still remembers that git tracks them.
-    const drop = diffAgainstHead(treeDir, branch)
+    const drop = diffAgainstHead(treeDir, branch, ignoreSubmodules)
         .filter((entry) => entry.status.startsWith('A'))
         .map((entry) => entry.path);
     for (const batch of batches(drop)) {
@@ -1221,33 +1303,46 @@ function moveWorkTree(treeDir, branch) {
     reconcileIndex(treeDir, branch);
     // 3. Now the difference is a real difference of content: rewrite exactly
     // those files (##MTIME-DISCIPLINE).
-    const restore = diffAgainstHead(treeDir, branch).map((entry) => entry.path);
+    const restore = diffAgainstHead(treeDir, branch, ignoreSubmodules).map((entry) => entry.path);
     for (const batch of batches(restore)) {
         gitOk({ args: ['checkout', 'HEAD', '--', ...batch], cwd: treeDir }, { code: 'ARTIFACT-BROKEN', message: `cannot check out ${batch.length} path(s) of ${branch}`, hint: 're-run with --verbose' });
     }
     return [...restore, ...drop];
 }
-/**
- * Return named tracked paths to the tree's current tip, index and working file
- * together (##CMD-LOAD-DISCARD-WORKTREE).
- *
- * `git checkout HEAD -- <path>` and not `git checkout -- <path>`: the second
- * restores from the index, which would keep a staged build artifact exactly
- * where it was. Only the paths of the plan are passed, so nothing else in the
- * tree can be reached from here.
- */
-export function restoreToTip(treeDir, paths) {
-    for (const batch of batches(paths)) {
-        gitOk({ args: ['checkout', 'HEAD', '--', ...batch], cwd: treeDir }, {
-            code: 'ARTIFACT-BROKEN',
-            message: `cannot discard the working-tree edit of ${batch.length} path(s)`,
-            hint: 're-run with --verbose'
-        });
+export function restoreToTip(treeDir, paths, childRepos = []) {
+    if (childRepos.length === 0) {
+        for (const batch of batches(paths)) {
+            gitOk({ args: ['checkout', 'HEAD', '--', ...batch], cwd: treeDir }, {
+                code: 'ARTIFACT-BROKEN',
+                message: `cannot discard the working-tree edit of ${batch.length} path(s)`,
+                hint: 're-run with --verbose'
+            });
+        }
+        return;
+    }
+    const grouped = new Map();
+    for (const target of paths) {
+        const routed = routeTargetPath(treeDir, target, childRepos);
+        const bucket = grouped.get(routed.repo) ?? { dir: routed.repoDir, inner: [] };
+        bucket.inner.push(routed.innerPath);
+        grouped.set(routed.repo, bucket);
+    }
+    for (const bucket of grouped.values()) {
+        for (const batch of batches(bucket.inner)) {
+            gitOk({ args: ['checkout', 'HEAD', '--', ...batch], cwd: bucket.dir }, {
+                code: 'ARTIFACT-BROKEN',
+                message: `cannot discard the working-tree edit of ${batch.length} path(s)`,
+                hint: 're-run with --verbose'
+            });
+        }
     }
 }
 /** `git diff --name-status HEAD`: the work tree against the current tip. */
-function diffAgainstHead(treeDir, branch) {
-    const diff = gitOk({ args: ['diff', '--name-status', '--no-renames', '-z', 'HEAD'], cwd: treeDir }, { code: 'ARTIFACT-BROKEN', message: `cannot compare the work tree with ${branch}`, hint: 're-run with --verbose' });
+function diffAgainstHead(treeDir, branch, ignoreSubmodules = false) {
+    const diff = gitOk({
+        args: ['diff', '--name-status', '--no-renames', '-z', ...(ignoreSubmodules ? ['--ignore-submodules=all'] : []), 'HEAD'],
+        cwd: treeDir
+    }, { code: 'ARTIFACT-BROKEN', message: `cannot compare the work tree with ${branch}`, hint: 're-run with --verbose' });
     const entries = [];
     const fields = diff.stdout.split('\0');
     for (let index = 0; index + 1 < fields.length; index += 2) {
@@ -1950,11 +2045,25 @@ function dryRunPlan(options, plan, context, branch) {
     const { out } = options;
     const broken = [];
     const localPinSha = localPinShaOf(options.resolution.path, options.config);
+    const childRepos = collectPlanChildRepos(options.resolution.path, options.type, plan);
+    const allRepos = normalizePatchedRepos(childRepos);
     const pinEntries = plan.some((artifact) => artifact.kind === 'removed') ? readTreeEntries(options.resolution.path, localPinSha) : null;
     const pinFiles = pinEntries === null ? [] : [...pinEntries].filter(([, entry]) => entry.mode !== '040000').map(([path]) => path);
     for (const artifact of plan) {
         try {
-            if (artifact.kind === 'patch') {
+            const routed = childRepos.length === 0 ? null : routeTargetPath(options.resolution.path, artifact.target, allRepos);
+            if (routed !== null && routed.isChild) {
+                dryRunChildArtifact({
+                    artifact,
+                    treeDir: options.resolution.path,
+                    patchesDir: options.patchesDir,
+                    config: options.config,
+                    localPinSha,
+                    repo: routed.repo,
+                    context
+                });
+            }
+            else if (artifact.kind === 'patch') {
                 applyPatchAtPin(artifact, options, localPinSha);
             }
             else if (artifact.kind === 'overlay') {
@@ -2179,7 +2288,8 @@ function result(status, exitCode, parts) {
         fastPathReason: parts.fastPathReason ?? null,
         restoredBytes: parts.restoredBytes ?? [],
         inputs: parts.inputs ?? [],
-        bundles: parts.bundles ?? []
+        bundles: parts.bundles ?? [],
+        ...(parts.subrepoTips === undefined ? {} : { subrepoTips: parts.subrepoTips })
     };
 }
 /** git takes forward slashes on every platform; paths in argv are converted. */

@@ -524,6 +524,8 @@ export function guardStep(
 		{
 			workspace: config.workspace?.record,
 			generated: { pinSha: localPinSha, branch },
+			patchedRepos: type.layout.patchedRepos,
+			protectNestedGitRepos: type.layout.protectNestedGitRepos,
 			isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, known)
 		}
 	);

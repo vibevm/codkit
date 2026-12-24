@@ -49,7 +49,10 @@
 // `--fresh` pass that removes it. Again a predicate, again supplied by exactly
 // one caller: every other guarded command keeps the rule about a new file in
 // the upstream zone.
+import { join } from 'node:path';
 import { runGit } from './gitx.js';
+import { assertNoSavedByGclientBranches, resolveGitDir, tryResolveChildPinSha } from './subrepoPin.js';
+import { normalizePatchedRepos, repoRelPath, ROOT_REPO } from './subrepoMap.js';
 import { workspaceForkReceipt } from './workspaceReceipt.js';
 import { compareOwnExtensions, extensionsTreeDir, ownExtensionTreePrefixes } from './layers/ownExtensions.js';
 import { loadOwnManifest } from './layers/ownManifest.js';
@@ -67,9 +70,27 @@ export function driftDirty(materializer, treeDir, roots, patchesDir, options) {
         ...options,
         ownedPrefixes: prefixes
     });
+    const childRepos = normalizePatchedRepos(options.patchedRepos).filter((entry) => entry !== ROOT_REPO);
+    const childRels = childRepos.map(repoRelPath);
+    if (options.protectNestedGitRepos === true || childRepos.length > 0) {
+        assertNoSavedByGclientBranches(treeDir, childRels);
+    }
     const own = compareAllOwn(patchesDir, treeDir, roots);
     const extensions = materializer === null ? [] : compareOwnExtensions(materializer, patchesDir, treeDir, declared);
     const treeCommits = foreignCommits(treeDir, options.generated.pinSha, options.generated.branch);
+    const childCommits = [];
+    for (const rel of childRels) {
+        const childDir = join(treeDir, ...rel.split('/'));
+        if (resolveGitDir(childDir) === null)
+            continue;
+        const childPin = tryResolveChildPinSha(treeDir, options.generated.pinSha, rel);
+        if (childPin === null)
+            continue;
+        const sub = foreignCommits(childDir, childPin, options.generated.branch);
+        for (const commit of sub.commits) {
+            childCommits.push(commit);
+        }
+    }
     const files = [...upstream];
     for (const divergence of own) {
         if (divergence.kind === 'patchset-only') {
@@ -88,10 +109,11 @@ export function driftDirty(materializer, treeDir, roots, patchesDir, options) {
             : `${OWN_DIVERGENCE_NOTE} ${materializer?.deltaRoot ?? ''}/${divergence.relative}`;
         files.push(`${materializer === null ? '' : extensionsTreeDir(materializer)}/${divergence.relative} (${note})`);
     }
-    for (const commit of treeCommits.commits) {
+    for (const commit of [...treeCommits.commits, ...childCommits]) {
         files.push(`commit ${commit.sha.slice(0, 8)} "${commit.subject}" (not in patchset)`);
     }
-    return { dirty: files.length > 0, files, upstream, own, extensions, commits: treeCommits.commits, treeCommits };
+    const allCommits = [...treeCommits.commits, ...childCommits];
+    return { dirty: files.length > 0, files, upstream, own, extensions, commits: allCommits, treeCommits };
 }
 /**
  * The extensions the delta declares, or none when the manifest cannot be read.
@@ -119,7 +141,17 @@ function declaredExtensions(patchesDir) {
 export function upstreamDirt(treeDir, roots, options = {}) {
     const receipts = workspaceForkReceipt(treeDir, options.workspace);
     const ownedFiles = [...receipts, ...(options.ownedUntrackedFiles ?? [])];
-    const status = runGit({ args: ['status', '--porcelain', ...(ownedFiles.length === 0 ? [] : ['--untracked-files=all'])], cwd: treeDir });
+    const childRepos = normalizePatchedRepos(options.patchedRepos).filter((entry) => entry !== ROOT_REPO);
+    const multiRepo = options.protectNestedGitRepos === true || childRepos.length > 0;
+    const status = runGit({
+        args: [
+            'status',
+            '--porcelain',
+            ...(ownedFiles.length === 0 ? [] : ['--untracked-files=all']),
+            ...(multiRepo ? ['--ignore-submodules=all'] : [])
+        ],
+        cwd: treeDir
+    });
     if (status.status !== 0) {
         throw ckError('NOT-A-REPO', `git status failed in ${treeDir}: ${firstLine(status.stderr)}`, 'check that the fork tree is a healthy git work tree');
     }
@@ -134,7 +166,7 @@ export function upstreamDirt(treeDir, roots, options = {}) {
     // opened up, the way a declared extension opens up its own prefix.
     const root = options.materializationRoot ?? '';
     const opened = [...(options.ownedPrefixes ?? []), ...(stranded === undefined || root === '' ? [] : [`${root}/`])];
-    return (expandCollapsedUntracked(treeDir, porcelainEntries(status.stdout), opened)
+    const rootDirt = expandCollapsedUntracked(treeDir, porcelainEntries(status.stdout), opened)
         .filter((entry) => entry.status !== '??' || !ownedFiles.includes(entry.path))
         .filter((entry) => untrackedIsDirt || entry.status !== '??')
         // The known-state question is about tracked bytes only: an untracked
@@ -150,7 +182,31 @@ export function upstreamDirt(treeDir, roots, options = {}) {
         // own layer supplies is never the operator's to give up here, and an
         // untracked one has no tip version to be returned to.
         .filter((entry) => discardable === undefined || entry.status === '??' || !discardable(entry))
-        .map((entry) => entry.path));
+        .map((entry) => entry.path);
+    if (childRepos.length === 0) {
+        return rootDirt;
+    }
+    const out = [...rootDirt];
+    for (const repo of childRepos) {
+        const rel = repoRelPath(repo);
+        const childDir = join(treeDir, ...rel.split('/'));
+        if (resolveGitDir(childDir) === null)
+            continue;
+        const childStatus = runGit({ args: ['status', '--porcelain', '--ignore-submodules=all'], cwd: childDir });
+        if (childStatus.status !== 0)
+            continue;
+        for (const entry of porcelainEntries(childStatus.stdout)) {
+            if (!untrackedIsDirt && entry.status === '??')
+                continue;
+            const fullPath = `${rel}/${entry.path}`;
+            if (classify !== undefined && entry.status !== '??' && classify(fullPath))
+                continue;
+            if (discardable !== undefined && entry.status !== '??' && discardable({ ...entry, path: fullPath }))
+                continue;
+            out.push(fullPath);
+        }
+    }
+    return out;
 }
 /**
  * Untracked paths git collapsed to a directory, opened up where they hide a

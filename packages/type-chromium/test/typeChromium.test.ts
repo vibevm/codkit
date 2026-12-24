@@ -3,7 +3,7 @@
 // multi-language guard-test extraction.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -198,5 +198,66 @@ describe('bin helpers: write-args-gn and gclient-sync', () => {
 		expect(out.stdout).toContain('"name": "src"');
 		expect(out.stdout).toContain('"managed": False');
 		expect(out.stdout.indexOf('checkout_android')).toBeLessThan(out.stdout.indexOf('checkout_pgo_profiles'));
+	});
+
+	it('normalizes patchedRepos, strips // in --detach-repo, ignores empty mountpoints, and refuses saved-by-gclient-*', () => {
+		const configured = projectTypeFor({
+			ownRoot: 'vibevm',
+			patchedRepos: ['//third_party/skia', '//v8', '//v8']
+		});
+		expect(configured.layout.patchedRepos).toEqual(['//', '//third_party/skia', '//v8']);
+		const syncCmd = configured.build.install[0];
+		expect(syncCmd?.args).toContain('--detach-repo');
+		expect(syncCmd?.args).toContain('v8');
+		expect(syncCmd?.args).toContain('third_party/skia');
+		expect(syncCmd?.args).not.toContain('//v8');
+
+		const root = mkdtempSync(join(tmpdir(), 'codkit-chromium-handshake-'));
+		temps.push(root);
+		const src = join(root, 'src');
+		const child = join(src, 'v8');
+		const emptyMount = join(src, 'third_party', 'uninit');
+		mkdirSync(child, { recursive: true });
+		mkdirSync(emptyMount, { recursive: true });
+		const gitEnv = {
+			...process.env,
+			GIT_AUTHOR_NAME: 'Test',
+			GIT_AUTHOR_EMAIL: 't@example.invalid',
+			GIT_COMMITTER_NAME: 'Test',
+			GIT_COMMITTER_EMAIL: 't@example.invalid'
+		};
+		const gitIn = (cwd: string, args: string[]) => {
+			const r = spawnSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' });
+			expect(r.status).toBe(0);
+			return r.stdout.trim();
+		};
+		gitIn(child, ['init', '-b', 'main']);
+		writeFileSync(join(child, 'foo.cc'), 'int x = 1;\n');
+		gitIn(child, ['add', 'foo.cc']);
+		gitIn(child, ['commit', '-m', 'init v8']);
+		const v8Sha = gitIn(child, ['rev-parse', 'HEAD']);
+
+		gitIn(src, ['init', '-b', 'main']);
+		writeFileSync(join(src, 'DEPS'), 'vars = {}\n');
+		gitIn(src, ['add', 'DEPS']);
+		gitIn(src, ['update-index', '--add', '--cacheinfo', `160000,${v8Sha},v8`]);
+		gitIn(src, ['commit', '-m', 'init src']);
+
+		// Clean check detaches both src and initialized child while ignoring empty mountpoint.
+		const ok = spawnSync(
+			process.execPath,
+			[gclientScript, '--tree-dir', src, '--detach-repo', 'v8', '--detach-repo', 'third_party/uninit', '--check-only'],
+			{ encoding: 'utf8' }
+		);
+		expect(ok.status).toBe(0);
+		expect(gitIn(child, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('HEAD');
+
+		// Creating saved-by-gclient-* in child must fail loudly.
+		gitIn(child, ['branch', 'saved-by-gclient-deadbeef']);
+		const bad = spawnSync(process.execPath, [gclientScript, '--tree-dir', src, '--detach-repo', 'v8', '--check-only'], {
+			encoding: 'utf8'
+		});
+		expect(bad.status).not.toBe(0);
+		expect(bad.stderr).toContain('saved-by-gclient-deadbeef');
 	});
 });

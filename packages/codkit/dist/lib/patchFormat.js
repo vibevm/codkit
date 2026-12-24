@@ -11,6 +11,7 @@
 //     and the byte comparison of ##GEN-BYTE-COMPARE means what it says.
 import { decodeUtf8Strict, encodeUtf8 } from './bytes.js';
 import { ckError } from './messages.js';
+import { isValidChildRepoPrefix, repoRelPath, ROOT_REPO } from './subrepoMap.js';
 /** Schema version this tool reads and writes (`# codkit-patch: 2`). */
 export const PATCH_SCHEMA_VERSION = 2;
 export const PATCH_FILE_SUFFIX = '.ckpatch';
@@ -37,6 +38,7 @@ const HEADER_FIELDS = [
     { key: 'codkit-patch' },
     { key: 'id' },
     { key: 'layer', optional: true },
+    { key: 'repo', optional: true },
     { key: 'type' },
     { key: 'category' },
     { key: 'owner' },
@@ -182,6 +184,7 @@ export function formatPatchHeader(fields) {
         `# codkit-patch: ${PATCH_SCHEMA_VERSION}`,
         `# id: ${fields.id}`,
         ...(fields.layer === undefined || fields.layer === DEFAULT_PATCH_LAYER ? [] : [`# layer: ${fields.layer}`]),
+        ...(fields.repo === undefined || fields.repo === ROOT_REPO ? [] : [`# repo: ${fields.repo}`]),
         `# type: ${fields.type}`,
         `# category: ${fields.category}`,
         `# owner: ${fields.owner}`,
@@ -276,6 +279,8 @@ function validateHeaderValues(header, conventions, file) {
     }
     const layerExplicit = values.has('layer');
     const layer = readLayer(values.get('layer'), file, lineOf('layer'));
+    const repoExplicit = values.has('repo');
+    const repo = readRepo(values.get('repo'), file, lineOf('repo'));
     const type = requireValue(values, 'type', file);
     if (!conventions.interventionTypes.includes(type)) {
         throw ckError('ARTIFACT-BROKEN', `header type "${type}" is not one of the intervention types`, `use one of: ${conventions.interventionTypes.join(', ')}`, file, lineOf('type'));
@@ -297,6 +302,8 @@ function validateHeaderValues(header, conventions, file) {
         id,
         layer,
         layerExplicit,
+        repo,
+        repoExplicit,
         type,
         category,
         owner: requireValue(values, 'owner', file),
@@ -322,6 +329,15 @@ function readLayer(value, file, line) {
         throw ckError('ARTIFACT-BROKEN', `header layer "${value}" is not one of the patch layers`, `write one of: ${PATCH_LAYERS.join(', ')}   (or omit the line: it defaults to ${DEFAULT_PATCH_LAYER})`, file, line);
     }
     return known;
+}
+function readRepo(value, file, line) {
+    if (value === undefined) {
+        return ROOT_REPO;
+    }
+    if (!isValidChildRepoPrefix(value)) {
+        throw ckError('ARTIFACT-BROKEN', `header repo "${value}" is not a valid child repository prefix`, 'write a GN-style child repository prefix like "//v8" or "//third_party/skia", or omit "# repo:" for the root repository', file, line);
+    }
+    return value;
 }
 function checkSchemaVersion(value, file, line) {
     if (!/^\d+$/.test(value)) {
@@ -368,6 +384,12 @@ function parseBody(lines, header, file) {
         const minusPath = stripSidePrefix(minus, 'a/', file, cursor.index - 1);
         if (minusPath !== targetPath) {
             throw ckError('ARTIFACT-BROKEN', `the two diff headers name different files: "${minusPath}" and "${targetPath}"`, 'a .ckpatch describes exactly one file: --- a/<path> and +++ b/<path> with the same path', file, cursor.index);
+        }
+    }
+    if (header.repoExplicit) {
+        const expectedPrefix = `${repoRelPath(header.repo)}/`;
+        if (!targetPath.startsWith(expectedPrefix)) {
+            throw ckError('ARTIFACT-BROKEN', `patch target "${targetPath}" does not sit inside declared header repo "${header.repo}"`, `target paths for repo ${header.repo} must start with "${expectedPrefix}"`, file, cursor.index);
         }
     }
     const hunks = [];

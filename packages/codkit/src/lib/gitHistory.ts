@@ -10,7 +10,9 @@ import { gitOk, runGitBytes } from './gitx.ts';
 import { ckError } from './messages.ts';
 
 export type HistoryChange =
-	{ readonly path: string; readonly mode: string; readonly bytes: Uint8Array } | { readonly path: string; readonly remove: true };
+	| { readonly path: string; readonly mode: string; readonly bytes: Uint8Array }
+	| { readonly path: string; readonly mode: '160000'; readonly oid: string }
+	| { readonly path: string; readonly remove: true };
 
 export type HistoryCommit = { readonly message: string; readonly changes: readonly HistoryChange[] };
 export type TreeEntry = { readonly mode: string; readonly oid: string };
@@ -97,7 +99,12 @@ export function writeHistory(options: {
 		for (const change of commit.changes) {
 			const path = quotePath(change.path);
 			if ('remove' in change) line(`D ${path}`);
-			else {
+			else if ('oid' in change) {
+				if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(change.oid)) {
+					throw ckError('ARTIFACT-BROKEN', `invalid gitlink commit oid ${change.oid}`);
+				}
+				line(`M 160000 ${change.oid} ${path}`);
+			} else {
 				if (!/^(100644|100755|120000)$/.test(change.mode)) throw ckError('ARTIFACT-BROKEN', `unsupported file mode ${change.mode}`);
 				line(`M ${change.mode} inline ${path}`);
 				data(change.bytes);

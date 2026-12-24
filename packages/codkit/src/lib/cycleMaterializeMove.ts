@@ -54,6 +54,7 @@ export type ProvisionalMoveOptions = {
 	readonly prospectiveGitDir: string;
 	readonly conflicts: readonly ConflictWrite[];
 	readonly allowedOwnPaths: readonly string[];
+	readonly ignoreSubmodules?: boolean;
 	readonly checkpoint?: (checkpoint: CycleMaterializeMoveCheckpoint) => void;
 };
 export type ProvisionalMoveResult = { readonly changedPaths: readonly string[]; readonly sourceHead: string };
@@ -197,7 +198,7 @@ function assertPartialState(options: ProvisionalMoveOptions, record: CycleMoveRe
 	assertCyclePathsSafe(options.tree, record.entries);
 	const ownedTemps = cycleOwnedConflictTemps(options.tree, record.tip, record.entries, options.conflicts);
 	const allowed = new Set([...record.changedPaths, ...options.conflicts.map((entry) => entry.path), ...ownedTemps.keys()]);
-	for (const entry of statusWithIgnored(options.tree)) {
+	for (const entry of statusWithIgnored(options.tree, options.ignoreSubmodules === true)) {
 		if (expectedOwnStatus(entry.path, options.allowedOwnPaths)) continue;
 		const temp = ownedTemps.get(entry.path);
 		if (temp !== undefined) {
@@ -222,10 +223,17 @@ function assertPartialState(options: ProvisionalMoveOptions, record: CycleMoveRe
 	}
 }
 
-function statusWithIgnored(tree: string): readonly { readonly status: string; readonly path: string }[] {
+function statusWithIgnored(tree: string, ignoreSubmodules = false): readonly { readonly status: string; readonly path: string }[] {
 	const result = gitOk(
 		{
-			args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored'],
+			args: [
+				'status',
+				'--porcelain=v1',
+				'-z',
+				'--untracked-files=all',
+				'--ignored',
+				...(ignoreSubmodules ? ['--ignore-submodules=all'] : [])
+			],
 			cwd: tree,
 			env: { GIT_OPTIONAL_LOCKS: '0' }
 		},

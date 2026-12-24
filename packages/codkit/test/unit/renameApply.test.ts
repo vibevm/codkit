@@ -30,6 +30,8 @@ function patch(target = OLD): ParsedPatch {
 			id: 'CK-shell-001',
 			layer: 'patch',
 			layerExplicit: false,
+			repo: '//',
+			repoExplicit: false,
 			type: 'hook',
 			category: 'follow',
 			owner: 'shell-core',

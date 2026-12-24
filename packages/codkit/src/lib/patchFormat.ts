@@ -12,6 +12,7 @@
 
 import { decodeUtf8Strict, encodeUtf8 } from './bytes.ts';
 import { ckError } from './messages.ts';
+import { isValidChildRepoPrefix, repoRelPath, ROOT_REPO } from './subrepoMap.ts';
 
 /** Schema version this tool reads and writes (`# codkit-patch: 2`). */
 export const PATCH_SCHEMA_VERSION = 2;
@@ -59,6 +60,10 @@ export type PatchHeader = {
 	 * would not be byte-exact (##GEN-BYTE-COMPARE).
 	 */
 	readonly layerExplicit: boolean;
+	/** GN-style repo prefix (`"//"` when omitted, `"//v8"` when explicit). */
+	readonly repo: string;
+	/** Whether `# repo:` was actually written in the header (lossless round-trip). */
+	readonly repoExplicit: boolean;
 	readonly type: string;
 	readonly category: string;
 	readonly owner: string;
@@ -117,6 +122,7 @@ const HEADER_FIELDS: readonly { readonly key: string; readonly optional?: true }
 	{ key: 'codkit-patch' },
 	{ key: 'id' },
 	{ key: 'layer', optional: true },
+	{ key: 'repo', optional: true },
 	{ key: 'type' },
 	{ key: 'category' },
 	{ key: 'owner' },
@@ -295,7 +301,8 @@ export function serializeCkpatch(patch: ParsedPatch): Uint8Array {
  */
 export function formatPatchHeader(fields: {
 	readonly id: string;
-	readonly layer?: PatchLayer;
+	readonly layer?: PatchLayer | undefined;
+	readonly repo?: string | undefined;
 	readonly type: string;
 	readonly category: string;
 	readonly owner: string;
@@ -309,6 +316,7 @@ export function formatPatchHeader(fields: {
 		`# codkit-patch: ${PATCH_SCHEMA_VERSION}`,
 		`# id: ${fields.id}`,
 		...(fields.layer === undefined || fields.layer === DEFAULT_PATCH_LAYER ? [] : [`# layer: ${fields.layer}`]),
+		...(fields.repo === undefined || fields.repo === ROOT_REPO ? [] : [`# repo: ${fields.repo}`]),
 		`# type: ${fields.type}`,
 		`# category: ${fields.category}`,
 		`# owner: ${fields.owner}`,
@@ -459,6 +467,8 @@ function validateHeaderValues(header: HeaderLines, conventions: PatchConventions
 	}
 	const layerExplicit = values.has('layer');
 	const layer = readLayer(values.get('layer'), file, lineOf('layer'));
+	const repoExplicit = values.has('repo');
+	const repo = readRepo(values.get('repo'), file, lineOf('repo'));
 	const type = requireValue(values, 'type', file);
 	if (!conventions.interventionTypes.includes(type)) {
 		throw ckError(
@@ -505,6 +515,8 @@ function validateHeaderValues(header: HeaderLines, conventions: PatchConventions
 		id,
 		layer,
 		layerExplicit,
+		repo,
+		repoExplicit,
 		type,
 		category,
 		owner: requireValue(values, 'owner', file),
@@ -537,6 +549,22 @@ function readLayer(value: string | undefined, file: string, line: number | undef
 		);
 	}
 	return known;
+}
+
+function readRepo(value: string | undefined, file: string, line: number | undefined): string {
+	if (value === undefined) {
+		return ROOT_REPO;
+	}
+	if (!isValidChildRepoPrefix(value)) {
+		throw ckError(
+			'ARTIFACT-BROKEN',
+			`header repo "${value}" is not a valid child repository prefix`,
+			'write a GN-style child repository prefix like "//v8" or "//third_party/skia", or omit "# repo:" for the root repository',
+			file,
+			line
+		);
+	}
+	return value;
 }
 
 function checkSchemaVersion(value: string, file: string, line: number): void {
@@ -628,6 +656,18 @@ function parseBody(lines: readonly string[], header: PatchHeader, file: string):
 				'ARTIFACT-BROKEN',
 				`the two diff headers name different files: "${minusPath}" and "${targetPath}"`,
 				'a .ckpatch describes exactly one file: --- a/<path> and +++ b/<path> with the same path',
+				file,
+				cursor.index
+			);
+		}
+	}
+	if (header.repoExplicit) {
+		const expectedPrefix = `${repoRelPath(header.repo)}/`;
+		if (!targetPath.startsWith(expectedPrefix)) {
+			throw ckError(
+				'ARTIFACT-BROKEN',
+				`patch target "${targetPath}" does not sit inside declared header repo "${header.repo}"`,
+				`target paths for repo ${header.repo} must start with "${expectedPrefix}"`,
 				file,
 				cursor.index
 			);

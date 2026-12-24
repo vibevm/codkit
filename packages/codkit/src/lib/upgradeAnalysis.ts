@@ -93,14 +93,16 @@ export function analyzeUpgrade(options: UpgradeAnalysisOptions): UpgradeAnalysis
 
 	const ownersByArtifact = inventoryOwners(classified.inventory);
 	const outcomeByArtifact = bucketValues(classified.buckets);
-	const causeByArtifact = new Map(classified.causes.map((entry) => [entry.artifactPath, entry.cause] as const));
+	const causeEntryByArtifact = new Map(classified.causes.map((entry) => [entry.artifactPath, entry] as const));
 	const artifacts = classified.classifications.map((classification): UpgradeArtifactAnalysis => {
 		const owner = ownersByArtifact.get(classification.artifactPath);
 		const outcome = outcomeByArtifact.get(classification.artifactPath);
 		if (owner === undefined) throw internal(`${classification.artifactPath}: classification has no owner`);
 		if (outcome === undefined) throw internal(`${classification.artifactPath}: classification has no outcome bucket`);
-		const cause = causeByArtifact.get(classification.artifactPath) ?? null;
-		if ((outcome === 'clean') !== (cause === null)) {
+		const causeEntry = causeEntryByArtifact.get(classification.artifactPath);
+		const cause = causeEntry?.cause ?? null;
+		const shallowAllowed = outcome !== 'clean' && causeEntry?.shallowSubrepo === true && cause === null;
+		if (!shallowAllowed && (outcome === 'clean') !== (cause === null)) {
 			throw internal(`${classification.artifactPath}: cause presence does not match outcome ${outcome}`);
 		}
 		return {

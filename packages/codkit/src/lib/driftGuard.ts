@@ -50,7 +50,10 @@
 // one caller: every other guarded command keeps the rule about a new file in
 // the upstream zone.
 
+import { join } from 'node:path';
 import { runGit } from './gitx.ts';
+import { assertNoSavedByGclientBranches, resolveGitDir, tryResolveChildPinSha } from './subrepoPin.ts';
+import { normalizePatchedRepos, repoRelPath, ROOT_REPO } from './subrepoMap.ts';
 import { workspaceForkReceipt } from './workspaceReceipt.ts';
 import type { WorkspaceRecord } from './workspaceRegistry.ts';
 import { compareOwnExtensions, extensionsTreeDir, ownExtensionTreePrefixes } from './layers/ownExtensions.ts';
@@ -162,6 +165,10 @@ export type DriftBaseOptions = {
 	 * the own directory is: their bytes come from the delta.
 	 */
 	readonly ownedPrefixes?: readonly string[];
+	/** Multi-repo mode: ignore raw gitlink dirt in `src` and inspect declared child repos explicitly. */
+	readonly patchedRepos?: readonly string[] | undefined;
+	/** True when the project type protects nested Git repos (e.g. Chromium DEPS). */
+	readonly protectNestedGitRepos?: boolean | undefined;
 };
 
 export type DriftOptions = DriftBaseOptions & {
@@ -187,9 +194,25 @@ export function driftDirty(
 		...options,
 		ownedPrefixes: prefixes
 	});
+	const childRepos = normalizePatchedRepos(options.patchedRepos).filter((entry) => entry !== ROOT_REPO);
+	const childRels = childRepos.map(repoRelPath);
+	if (options.protectNestedGitRepos === true || childRepos.length > 0) {
+		assertNoSavedByGclientBranches(treeDir, childRels);
+	}
 	const own = compareAllOwn(patchesDir, treeDir, roots);
 	const extensions = materializer === null ? [] : compareOwnExtensions(materializer, patchesDir, treeDir, declared);
 	const treeCommits = foreignCommits(treeDir, options.generated.pinSha, options.generated.branch);
+	const childCommits: TreeCommit[] = [];
+	for (const rel of childRels) {
+		const childDir = join(treeDir, ...rel.split('/'));
+		if (resolveGitDir(childDir) === null) continue;
+		const childPin = tryResolveChildPinSha(treeDir, options.generated.pinSha, rel);
+		if (childPin === null) continue;
+		const sub = foreignCommits(childDir, childPin, options.generated.branch);
+		for (const commit of sub.commits) {
+			childCommits.push(commit);
+		}
+	}
 
 	const files: string[] = [...upstream];
 	for (const divergence of own) {
@@ -210,10 +233,11 @@ export function driftDirty(
 				: `${OWN_DIVERGENCE_NOTE} ${materializer?.deltaRoot ?? ''}/${divergence.relative}`;
 		files.push(`${materializer === null ? '' : extensionsTreeDir(materializer)}/${divergence.relative} (${note})`);
 	}
-	for (const commit of treeCommits.commits) {
+	for (const commit of [...treeCommits.commits, ...childCommits]) {
 		files.push(`commit ${commit.sha.slice(0, 8)} "${commit.subject}" (not in patchset)`);
 	}
-	return { dirty: files.length > 0, files, upstream, own, extensions, commits: treeCommits.commits, treeCommits };
+	const allCommits = [...treeCommits.commits, ...childCommits];
+	return { dirty: files.length > 0, files, upstream, own, extensions, commits: allCommits, treeCommits };
 }
 
 /**
@@ -242,7 +266,17 @@ function declaredExtensions(patchesDir: string): readonly OwnExtension[] {
 export function upstreamDirt(treeDir: string, roots: readonly OwnedRoot[], options: DriftBaseOptions = {}): readonly string[] {
 	const receipts = workspaceForkReceipt(treeDir, options.workspace);
 	const ownedFiles = [...receipts, ...(options.ownedUntrackedFiles ?? [])];
-	const status = runGit({ args: ['status', '--porcelain', ...(ownedFiles.length === 0 ? [] : ['--untracked-files=all'])], cwd: treeDir });
+	const childRepos = normalizePatchedRepos(options.patchedRepos).filter((entry) => entry !== ROOT_REPO);
+	const multiRepo = options.protectNestedGitRepos === true || childRepos.length > 0;
+	const status = runGit({
+		args: [
+			'status',
+			'--porcelain',
+			...(ownedFiles.length === 0 ? [] : ['--untracked-files=all']),
+			...(multiRepo ? ['--ignore-submodules=all'] : [])
+		],
+		cwd: treeDir
+	});
 	if (status.status !== 0) {
 		throw ckError(
 			'NOT-A-REPO',
@@ -261,25 +295,42 @@ export function upstreamDirt(treeDir: string, roots: readonly OwnedRoot[], optio
 	// opened up, the way a declared extension opens up its own prefix.
 	const root = options.materializationRoot ?? '';
 	const opened = [...(options.ownedPrefixes ?? []), ...(stranded === undefined || root === '' ? [] : [`${root}/`])];
-	return (
-		expandCollapsedUntracked(treeDir, porcelainEntries(status.stdout), opened)
-			.filter((entry) => entry.status !== '??' || !ownedFiles.includes(entry.path))
-			.filter((entry) => untrackedIsDirt || entry.status !== '??')
-			// The known-state question is about tracked bytes only: an untracked
-			// path carries no HEAD to differ from (and with `--fresh` it is the
-			// whitelist, not an overlay, that speaks for it).
-			.filter((entry) => classify === undefined || entry.status === '??' || !classify(entry.path))
-			.filter((entry) => !owned.some((prefix) => entry.path.startsWith(prefix)))
-			// The stranded question, over what the prefixes above left: a
-			// declared extension is never asked about, and only an untracked
-			// entry can be a materialization nobody owns any more.
-			.filter((entry) => stranded === undefined || entry.status !== '??' || !stranded(entry))
-			// The discard question comes last, and over what is left: a path the
-			// own layer supplies is never the operator's to give up here, and an
-			// untracked one has no tip version to be returned to.
-			.filter((entry) => discardable === undefined || entry.status === '??' || !discardable(entry))
-			.map((entry) => entry.path)
-	);
+	const rootDirt = expandCollapsedUntracked(treeDir, porcelainEntries(status.stdout), opened)
+		.filter((entry) => entry.status !== '??' || !ownedFiles.includes(entry.path))
+		.filter((entry) => untrackedIsDirt || entry.status !== '??')
+		// The known-state question is about tracked bytes only: an untracked
+		// path carries no HEAD to differ from (and with `--fresh` it is the
+		// whitelist, not an overlay, that speaks for it).
+		.filter((entry) => classify === undefined || entry.status === '??' || !classify(entry.path))
+		.filter((entry) => !owned.some((prefix) => entry.path.startsWith(prefix)))
+		// The stranded question, over what the prefixes above left: a
+		// declared extension is never asked about, and only an untracked
+		// entry can be a materialization nobody owns any more.
+		.filter((entry) => stranded === undefined || entry.status !== '??' || !stranded(entry))
+		// The discard question comes last, and over what is left: a path the
+		// own layer supplies is never the operator's to give up here, and an
+		// untracked one has no tip version to be returned to.
+		.filter((entry) => discardable === undefined || entry.status === '??' || !discardable(entry))
+		.map((entry) => entry.path);
+	if (childRepos.length === 0) {
+		return rootDirt;
+	}
+	const out: string[] = [...rootDirt];
+	for (const repo of childRepos) {
+		const rel = repoRelPath(repo);
+		const childDir = join(treeDir, ...rel.split('/'));
+		if (resolveGitDir(childDir) === null) continue;
+		const childStatus = runGit({ args: ['status', '--porcelain', '--ignore-submodules=all'], cwd: childDir });
+		if (childStatus.status !== 0) continue;
+		for (const entry of porcelainEntries(childStatus.stdout)) {
+			if (!untrackedIsDirt && entry.status === '??') continue;
+			const fullPath = `${rel}/${entry.path}`;
+			if (classify !== undefined && entry.status !== '??' && classify(fullPath)) continue;
+			if (discardable !== undefined && entry.status !== '??' && discardable({ ...entry, path: fullPath })) continue;
+			out.push(fullPath);
+		}
+	}
+	return out;
 }
 
 /**

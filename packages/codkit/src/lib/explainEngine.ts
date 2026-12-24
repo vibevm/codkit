@@ -18,6 +18,8 @@ import { loadRules } from './layers/rule.ts';
 import { ckError } from './messages.ts';
 import { ownedRootsOf } from './ownedRoots.ts';
 import { repoRelativePathProblem } from './pathSafety.ts';
+import { activeChildRepos, discoverEnclosingChildRepo, ROOT_REPO, routeTargetPath } from './subrepoMap.ts';
+import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.ts';
 import { resolveTreePin } from './treeIdentity.ts';
 
 export type ExplainBlameRange = {
@@ -30,6 +32,8 @@ export type ExplainBlameRange = {
 
 export type ExplainResult = {
 	readonly path: string;
+	readonly repo: string;
+	readonly repoPinSha: string | null;
 	readonly layers: readonly ExplainedLayer[];
 	readonly blameAvailable: boolean;
 	readonly blameReason: string | null;
@@ -149,16 +153,67 @@ export function explainUpstreamPath(options: ExplainOptions): ExplainResult {
 		layers.push(...extra);
 	}
 
+	const patchRepos = patches.map((entry) => entry.patch.header.repo).filter((repo) => repo !== ROOT_REPO);
+	const knownChildRepos = activeChildRepos(options.type, patchRepos);
+	const routed =
+		options.treeDir === null
+			? routeTargetPath('', targetPath, knownChildRepos)
+			: (() => {
+					const matched = routeTargetPath(options.treeDir, targetPath, knownChildRepos);
+					if (matched.isChild) return matched;
+					if (options.type.layout.protectNestedGitRepos === true) {
+						return discoverEnclosingChildRepo(options.treeDir, targetPath) ?? matched;
+					}
+					return matched;
+				})();
+	const repoPinSha =
+		options.treeDir === null || !existsSync(options.treeDir)
+			? null
+			: (() => {
+					const resolved = resolveTreePin(options.treeDir, options.config);
+					const localPin = resolved?.localSha ?? options.config.pin.sha;
+					return routed.isChild ? tryResolveChildPinSha(options.treeDir, localPin, routed.repoRelPath) : localPin;
+				})();
+
 	if (options.noBlame === true) {
-		return { path: targetPath, layers, blameAvailable: false, blameReason: 'skipped by --no-blame', blameRanges: [] };
+		return {
+			path: targetPath,
+			repo: routed.repo,
+			repoPinSha,
+			layers,
+			blameAvailable: false,
+			blameReason: 'skipped by --no-blame',
+			blameRanges: []
+		};
 	}
 	if (options.treeDir === null || !existsSync(options.treeDir)) {
-		return { path: targetPath, layers, blameAvailable: false, blameReason: 'fork tree is not available', blameRanges: [] };
+		return {
+			path: targetPath,
+			repo: routed.repo,
+			repoPinSha,
+			layers,
+			blameAvailable: false,
+			blameReason: 'fork tree is not available',
+			blameRanges: []
+		};
+	}
+	if (routed.isChild && resolveGitDir(routed.repoDir) === null) {
+		return {
+			path: targetPath,
+			repo: routed.repo,
+			repoPinSha,
+			layers,
+			blameAvailable: false,
+			blameReason: `sub-repository ${routed.repo} is not hydrated`,
+			blameRanges: []
+		};
 	}
 
-	const blame = computeBlameRanges(options.treeDir, options.config, targetPath);
+	const blame = computeBlameRanges(routed.repoDir, repoPinSha ?? options.config.pin.sha, routed.innerPath);
 	return {
 		path: targetPath,
+		repo: routed.repo,
+		repoPinSha,
 		layers,
 		blameAvailable: blame.available,
 		blameReason: blame.reason,
@@ -168,7 +223,7 @@ export function explainUpstreamPath(options: ExplainOptions): ExplainResult {
 
 function computeBlameRanges(
 	treeDir: string,
-	config: CodkitConfig,
+	localPinSha: string,
 	targetPath: string
 ): { readonly available: boolean; readonly reason: string | null; readonly ranges: readonly ExplainBlameRange[] } {
 	const headCheck = runGit({ args: ['rev-parse', '--verify', 'HEAD^{commit}'], cwd: treeDir });
@@ -185,8 +240,6 @@ function computeBlameRanges(
 		};
 	}
 
-	const resolved = resolveTreePin(treeDir, config);
-	const localPinSha = resolved?.localSha ?? config.pin.sha;
 	const generatedCommits = new Map<string, { readonly layer: string; readonly summary: string }>();
 	const abovePin = runGit({
 		args: ['log', '--format=%H%x00%s', `${localPinSha}..HEAD`],

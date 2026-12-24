@@ -45,8 +45,9 @@ import {
 	writePendingHeader
 } from '../lib/pendingHeader.ts';
 import type { PendingHeader } from '../lib/pendingHeader.ts';
+import { ROOT_REPO } from '../lib/subrepoMap.ts';
+import { multiRepoBytesAtPin, repoHeaderForTarget } from '../lib/subrepoSave.ts';
 import { resolveContainedPath } from '../lib/pathSafety.ts';
-import { bytesAtPin } from '../lib/saveEngine.ts';
 import { PATCHES_DIR, toPosix } from '../lib/syncEngine.ts';
 import { checkTree, localPinShaOf } from '../lib/treeIdentity.ts';
 
@@ -156,7 +157,14 @@ type LocatedTarget = { readonly target: string; readonly absolute: string; reado
  * Step 1 of every form: the target exists, is upstream and can carry a marker -
  * or, for a new file, is absent from the pin and needs no marker form.
  */
-function locateTarget(treeDir: string, config: CodkitConfig, given: string, conventions: Conventions, newFile = false): LocatedTarget {
+function locateTarget(
+	treeDir: string,
+	config: CodkitConfig,
+	type: ReturnType<typeof requireProjectType>,
+	given: string,
+	conventions: Conventions,
+	newFile = false
+): LocatedTarget & { readonly repo: string } {
 	const target = treeRelativePath(given, treeDir);
 	const absolute = join(treeDir, ...target.split('/'));
 
@@ -196,7 +204,9 @@ function locateTarget(treeDir: string, config: CodkitConfig, given: string, conv
 			target
 		);
 	}
-	if (newFile && bytesAtPin(treeDir, localPinShaOf(treeDir, config), target) !== null) {
+	const repo = repoHeaderForTarget(treeDir, target, type);
+	const pinRepos = repo === ROOT_REPO ? type.layout.patchedRepos : [...(type.layout.patchedRepos ?? []), repo];
+	if (newFile && multiRepoBytesAtPin(treeDir, localPinShaOf(treeDir, config), target, pinRepos) !== null) {
 		throw ckError(
 			'FORBIDDEN-TARGET',
 			'exists at the pin, so it is not a new file',
@@ -205,7 +215,7 @@ function locateTarget(treeDir: string, config: CodkitConfig, given: string, conv
 		);
 	}
 
-	return { target, absolute, form };
+	return { target, absolute, form, repo };
 }
 
 function scaffold(
@@ -216,14 +226,16 @@ function scaffold(
 	fields: MarkerFields,
 	newFile = false
 ): number {
-	const conventions = loadConventions(requireProjectType(ctx), ctx.patchesDir);
-	const { target, absolute, form } = locateTarget(treeDir, config, given, conventions, newFile);
+	const projectType = requireProjectType(ctx);
+	const conventions = loadConventions(projectType, ctx.patchesDir);
+	const { target, absolute, form, repo } = locateTarget(treeDir, config, projectType, given, conventions, newFile);
 
 	// 2. The metadata: id shape, owner, type and category vocabularies.
 	validateFields(ctx.patchesDir, fields, conventions);
 	const header: PendingHeader = {
 		id: fields.id,
 		layer: fields.layer,
+		...(repo === ROOT_REPO ? {} : { repo }),
 		type: fields.type,
 		category: fields.category,
 		owner: fields.owner,
@@ -360,8 +372,9 @@ function buildData(target: string, fields: MarkerFields, at: number | null, draf
  * of a foreign intervention can never be opened here by mistake.
  */
 function addBlockTo(ctx: CommandContext, treeDir: string, config: CodkitConfig, given: string, fields: MarkerFields): number {
-	const conventions = loadConventions(requireProjectType(ctx), ctx.patchesDir);
-	const { target, absolute, form } = locateTarget(treeDir, config, given, conventions);
+	const projectType = requireProjectType(ctx);
+	const conventions = loadConventions(projectType, ctx.patchesDir);
+	const { target, absolute, form } = locateTarget(treeDir, config, projectType, given, conventions);
 	if (form === null) {
 		throw ckError('INTERNAL', `${target}: a located target carries a marker form`, undefined, target);
 	}

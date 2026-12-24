@@ -47,8 +47,10 @@ import type { CkError } from './messages.ts';
 import { encodePatchName, parseCkpatch } from './patchFormat.ts';
 import type { TreeMark } from './treeCache.ts';
 import type { TreeCommit } from './treeCommits.ts';
-import { bytesOf, changesSince } from './treeState.ts';
+import { bytesOf } from './treeState.ts';
 import type { TreeState } from './treeState.ts';
+import { multiRepoBytesAtPin, multiRepoChangesSince } from './subrepoSave.ts';
+import { declaredChildRepos } from './subrepoMap.ts';
 import type { ProjectType } from '@codkit/type-api';
 import type { OwnedRoot } from './ownedRoots.ts';
 
@@ -216,7 +218,14 @@ export function classifyTargets(input: ClassifyInput): TargetClasses {
 	// The tree side, as the selection of a save reads it (D4): the worktree's
 	// final state against the same base, target paths keyed by their artifact.
 	const targetByArtifact = new Map<string, string>();
-	for (const change of changesSince(input.treeDir, input.base, { kind: 'worktree' }, input.roots)) {
+	for (const change of multiRepoChangesSince({
+		treeDir: input.treeDir,
+		base: input.base,
+		pinSha: input.pinSha,
+		state: { kind: 'worktree' },
+		roots: input.roots,
+		type: input.type
+	})) {
 		if (change.path.endsWith('/')) continue;
 		targetByArtifact.set(`${PATCHES_DIR}/${encodePatchName(change.path)}`, change.path);
 	}
@@ -438,10 +447,9 @@ function reproducesTreeState(input: ClassifyInput, target: string, artifactPath:
 	}
 	let applied: Uint8Array;
 	try {
-		applied = applyUnified(
-			pinBytesOf(input.treeDir, input.pinSha, target) ?? new Uint8Array(0),
-			parseCkpatch(bytes, loadConventions(input.type, input.patchesDir), artifactPath)
-		);
+		const parsed = parseCkpatch(bytes, loadConventions(input.type, input.patchesDir), artifactPath);
+		const repos = [...declaredChildRepos(input.type), ...(parsed.header.repoExplicit ? [parsed.header.repo] : [])];
+		applied = applyUnified(multiRepoBytesAtPin(input.treeDir, input.pinSha, target, repos) ?? new Uint8Array(0), parsed);
 	} catch {
 		// An artifact that does not even apply against the pin is not a state
 		// this tree produced; whatever moved it, it moved.

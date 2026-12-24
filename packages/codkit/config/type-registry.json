@@ -760,7 +760,7 @@
         },
         {
           "path": "bin/gclient-sync.mjs",
-          "sha256": "e89231ce916058fe03080a11432353a037f1246182bc5f7de95e5797f25460ad"
+          "sha256": "7d6a8ff0f610711c3714a0206402c141320128d135c4af0fa6c9a93e75aa3658"
         },
         {
           "path": "bin/write-args-gn.mjs",
@@ -772,11 +772,11 @@
         },
         {
           "path": "dist/build.js",
-          "sha256": "76e9117cd09c045dc38315e15cbb15aae025dae41b58af5c5e5f54d59a64358d"
+          "sha256": "fa88a467c4b48e6d079d6c8244f869f7c5ac7c69eecc4c7963573669719bbea6"
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "48ffc5bc438e884e4c38405a4ea8d533691da49f3c65d7f4f074d782a1ee59a7"
+          "sha256": "604133d48884595b27ad4b02ae1bc7902319531d53e70afbc6137153815da660"
         },
         {
           "path": "dist/conventions.js",
@@ -800,7 +800,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "8fc639460900532d8816cd89f1eadd065d04ceef2e9fae6d8c937ec47576f641"
+          "sha256": "7e9c27c909fb0b4305a6a18f9b5113f4109a71c415a2085fe4ac90625987f0e2"
         },
         {
           "path": "dist/licensing.js",
@@ -824,11 +824,11 @@
         },
         {
           "path": "src/build.ts",
-          "sha256": "194f954f3d1282204928a0990538d135124188534bd1a5b966fb8de21b44319b"
+          "sha256": "145e825af6730175eaf401281254a4415d2092768045e5e19a6ffa66e83772c1"
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "7bedb58f2ddd8c2d51ea8339e71482698f0de21249249f57a1cd2c0bbeddece0"
+          "sha256": "d23189778ed4f665c2602e792f4f438545ac6f2e73b0fbe640e2d7e514f7c92c"
         },
         {
           "path": "src/conventions.ts",
@@ -852,7 +852,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "d3c0a1abd13b18d51e16120e429477046a1dd486efcb7b8addebe47fa40c25d6"
+          "sha256": "534e0bb3e36e07cfb6b276a15ff548c49ca948fbb0ec1f7905e6acfbc755c47f"
         },
         {
           "path": "src/licensing.ts",

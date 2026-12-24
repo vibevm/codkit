@@ -40,6 +40,11 @@ export type TreeCache = {
 	readonly updatedAt: string;
 };
 
+export type SubrepoMarkEntry = {
+	readonly pinSha: string;
+	readonly branchTip: string;
+};
+
 export type TreeMark = {
 	readonly codkitTreeMark: number;
 	readonly pinSha: string;
@@ -83,6 +88,11 @@ export type TreeMark = {
 	 */
 	readonly artifacts?: Readonly<Record<string, string>> | undefined;
 	readonly patchSetCommit?: string | undefined;
+	/**
+	 * Per-child-repository pin and applied branch tip recorded in multi-repo mode
+	 * (`patchedRepos`). Omitted for single-repo trees.
+	 */
+	readonly subrepos?: Readonly<Record<string, SubrepoMarkEntry>> | undefined;
 };
 
 export type WarnSink = (text: string) => void;
@@ -106,7 +116,8 @@ const treeMarkSchema = z.object({
 	ownFiles: z.record(z.string(), z.string().min(1)).optional(),
 	ownRootFiles: z.record(z.string(), z.record(z.string(), z.string().min(1))).optional(),
 	artifacts: z.record(z.string(), z.string().min(1)).optional(),
-	patchSetCommit: z.string().min(1).optional()
+	patchSetCommit: z.string().min(1).optional(),
+	subrepos: z.record(z.string(), z.object({ pinSha: z.string().min(1), branchTip: z.string().min(1) })).optional()
 });
 
 export function treeCachePath(patchesDir: string, treeId: string): string {
@@ -239,6 +250,12 @@ export function removeTreeMark(treeDir: string): void {
 
 export type FastPathVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
+export type SubrepoFastPathCheck = {
+	readonly repo: string;
+	readonly ok: boolean;
+	readonly reason: string;
+};
+
 export type FastPathInput = {
 	readonly treeDir: string;
 	/** Full branch name, e.g. `codkit/applied/1.135.0`. */
@@ -247,6 +264,8 @@ export type FastPathInput = {
 	readonly mark: TreeMark | null;
 	readonly pinSha: string;
 	readonly deltaFingerprint: string;
+	/** Optional child-repository checks in multi-repo mode (omitted in single-repo mode). */
+	readonly subrepoChecks?: readonly SubrepoFastPathCheck[] | undefined;
 };
 
 /** One condition of ##FAST-PATH-RULE, in the order the spec lists them. */
@@ -303,9 +322,16 @@ export function fastPathConditions(input: FastPathInput): readonly FastPathCondi
 		),
 		condition(
 			'mark',
-			mark === null ||
-				(mark.pinSha === input.pinSha && mark.deltaFingerprint === input.deltaFingerprint && mark.branchTip === cache?.branchTip),
-			'the mark inside the tree disagrees with the cache; the tree was changed by something else'
+			input.subrepoChecks !== undefined && input.subrepoChecks.length > 0
+				? mark !== null &&
+						mark.pinSha === input.pinSha &&
+						mark.deltaFingerprint === input.deltaFingerprint &&
+						mark.branchTip === cache?.branchTip &&
+						input.subrepoChecks.every((entry) => entry.ok)
+				: mark === null ||
+						(mark.pinSha === input.pinSha && mark.deltaFingerprint === input.deltaFingerprint && mark.branchTip === cache?.branchTip),
+			input.subrepoChecks?.find((entry) => !entry.ok)?.reason ??
+				'the mark inside the tree disagrees with the cache; the tree was changed by something else'
 		)
 	];
 	return conditions;

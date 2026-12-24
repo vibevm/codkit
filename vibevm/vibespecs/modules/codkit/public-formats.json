@@ -1098,6 +1098,25 @@
       ]
     },
     {
+      "id": "subrepo-index",
+      "field": "codkitSubrepoIndex",
+      "version": 1,
+      "observedVersions": [
+        1
+      ],
+      "source": "packages/codkit/src/lib/subrepoIndex.ts",
+      "owner": "Codkit engine",
+      "trustBoundary": "Disposable patchset cache (.codkit/cache/subrepo-index.json) validated strictly; malformed or stale records trigger a fresh rebuild and never authorize deletion.",
+      "compatibility": "Exact schema 1; unsupported or malformed files are discarded and rebuilt on the next status or ci sweep.",
+      "migration": "Delete .codkit/cache/subrepo-index.json or run codkit status --deep to rebuild from scratch.",
+      "fingerprint": "Not an input to delta/generated-history fingerprints; never committed to git.",
+      "contract": "spec://codkit/modules/codkit/PROP-006#SUBREPO-INDEX",
+      "tests": [
+        "packages/codkit/test/e2e/subrepoMultiRepo.test.ts",
+        "packages/codkit/test/e2e/subrepoWorkspaceCycle.test.ts"
+      ]
+    },
+    {
       "id": "supply-kit",
       "field": "codkitSupplyKit",
       "version": 1,

@@ -44,7 +44,11 @@ import { isCkError } from './messages.js';
 import { processInvocation } from './processInvocation.js';
 import { listOwnFiles, ownSourceRoot } from './ownCopy.js';
 import { ownedRootsOf } from './ownedRoots.js';
-import { buildGeneratedTip, overlayMaterializationClassifier, overlayVarContext, patchSetCommitId, pinCommitDate, runSync } from './syncEngine.js';
+import { buildGeneratedTips, overlayMaterializationClassifier, overlayVarContext, patchSetCommitId, pinCommitDate, runSync } from './syncEngine.js';
+import { declaredChildRepos, enclosingRepoChain, repoRelPath } from './subrepoMap.js';
+import { scanDormantSubrepos } from './subrepoIndex.js';
+import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.js';
+import { configureProjectType } from '../types/configure.js';
 import { loadOverlays } from './layers/overlay.js';
 import { treeHeadError } from './treeCommits.js';
 import { checkTree, formatCheckLine, localPinShaOf } from './treeIdentity.js';
@@ -138,6 +142,7 @@ export async function runCi(options) {
     const tree = resolution.path;
     const steps = new StepReporter(out, profile === 'build' ? BUILD_STEP_COUNT : VERIFY_STEP_COUNT);
     let branchTip = null;
+    let currentSubrepoTips = {};
     let effectiveDiff = null;
     let generatedOwnPaths = [];
     const immutableSource = options.patchSetCommit === undefined
@@ -219,6 +224,8 @@ export async function runCi(options) {
         untrackedIsDirt: false,
         workspace: config.workspace?.record,
         generated: { pinSha: localPinSha, branch },
+        patchedRepos: options.type.layout.patchedRepos,
+        protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
         ...knownMaterializationExemption(patchesDir, tree, config, options.type, options.patchSetCommit, known)
     });
     if (known.length > 0) {
@@ -250,6 +257,26 @@ export async function runCi(options) {
         });
         return done(EXIT_CHECK_FAILED);
     }
+    if (options.type.layout.protectNestedGitRepos === true) {
+        const dormant = scanDormantSubrepos({
+            patchesDir,
+            treeDir: tree,
+            patchedRepos: options.type.layout.patchedRepos,
+            deep: true
+        });
+        if (dormant.dirtyPaths.length > 0) {
+            for (const path of dormant.dirtyPaths.slice(0, DIRTY_LIST_LIMIT)) {
+                out.info(`  dirty (dormant subrepo): ${path}`);
+            }
+            steps.record('fresh apply', 'failed', `${dormant.dirtyPaths.length} unextracted change(s) in dormant sub-repositories`);
+            out.addError({
+                code: 'DIRTY-TREE',
+                message: `dormant sub-repositories have ${dormant.dirtyPaths.length} unextracted change(s); ci refuses to continue`,
+                hint: 'save the sub-repository edits with codkit save <path>, or clean those sub-repositories before retrying ci'
+            });
+            return done(EXIT_CHECK_FAILED);
+        }
+    }
     let applied = runSync({
         patchesDir,
         resolution,
@@ -266,6 +293,7 @@ export async function runCi(options) {
         ...branchSeam
     });
     branchTip = applied.branchTip;
+    currentSubrepoTips = applied.subrepoTips ?? {};
     generatedOwnPaths = applied.generatedOwnPaths;
     if (applied.exitCode !== EXIT_OK) {
         steps.record('fresh apply', 'failed', `load: ${applied.status}`);
@@ -329,6 +357,7 @@ export async function runCi(options) {
             ...branchSeam
         });
         branchTip = applied.branchTip;
+        currentSubrepoTips = applied.subrepoTips ?? {};
         generatedOwnPaths = applied.generatedOwnPaths;
         if (applied.exitCode !== EXIT_OK) {
             steps.record('overlay apply', 'failed', `load: ${applied.status}`);
@@ -371,7 +400,7 @@ export async function runCi(options) {
         steps.record('effective diff', 'skipped', 'no --effective-diff <base-ref> given');
     }
     else {
-        const report = effectiveDiffStep(options, branchTip);
+        const report = effectiveDiffStep(options, branchTip, currentSubrepoTips);
         steps.record('effective diff', report.state, report.detail);
         effectiveDiff = report.diff;
         if (report.error !== null) {
@@ -609,7 +638,7 @@ function pinOfConfigText(text) {
  * the object database of the tree - so `git diff` has both sides without a
  * second clone and without the work tree moving.
  */
-function effectiveDiffStep(options, tip) {
+function effectiveDiffStep(options, tip, currentSubrepoTips = {}) {
     const base = options.effectiveDiffBase;
     if (base === null) {
         return { state: 'skipped', detail: '', error: null, diff: null };
@@ -652,17 +681,21 @@ function effectiveDiffStep(options, tip) {
             };
         }
         let baseTip;
+        let baseSubrepoTips = {};
+        const baseType = configureProjectType(options.type, baseConfig.typeConfig);
         try {
-            baseTip = buildGeneratedTip({
+            const builtBase = buildGeneratedTips({
                 patchesDir: checkout.dir,
                 resolution,
                 config: baseConfig,
-                type: options.type,
+                type: baseType,
                 out,
                 verbose: options.verbose,
                 patchSetCommit: checkout.sha,
                 patchesRepositoryRoot: patchesDir
             });
+            baseTip = builtBase.tip;
+            baseSubrepoTips = builtBase.subrepoTips;
         }
         catch (error) {
             if (!isCkError(error)) {
@@ -678,9 +711,26 @@ function effectiveDiffStep(options, tip) {
         }
         // The inputs are reviewed in their own repositories, and the base tip is
         // built without them: the diff leaves their directories out (##INPUTS-GENERATED).
+        const unionChildRepos = [
+            ...new Set([
+                ...declaredChildRepos(baseType),
+                ...declaredChildRepos(options.type),
+                ...Object.keys(baseSubrepoTips),
+                ...Object.keys(currentSubrepoTips)
+            ])
+        ].sort((left, right) => Buffer.from(left, 'utf8').compare(Buffer.from(right, 'utf8')));
         const inputScope = inputDiffScope([...(options.config.inputs ?? []), ...(baseConfig.inputs ?? [])]);
-        const patch = gitOutput(resolution.path, ['diff', baseTip, currentTip, ...inputScope]);
-        if (patch === null) {
+        const childExcludeSet = new Set();
+        for (const repo of unionChildRepos) {
+            for (const rel of enclosingRepoChain(resolution.path, repoRelPath(repo))) {
+                if (rel !== '')
+                    childExcludeSet.add(rel);
+            }
+        }
+        const childExcludes = [...childExcludeSet].sort().map((rel) => `:(exclude,literal)${rel}`);
+        const rootDiffScope = childExcludes.length === 0 ? inputScope : inputScope.length === 0 ? ['--', '.', ...childExcludes] : [...inputScope, ...childExcludes];
+        const rootPatch = gitOutput(resolution.path, ['diff', baseTip, currentTip, ...rootDiffScope]);
+        if (rootPatch === null) {
             return {
                 state: 'warned',
                 detail: `git could not diff ${baseTip.slice(0, 8)}..${currentTip.slice(0, 8)}; only the inventory diff was written`,
@@ -688,7 +738,32 @@ function effectiveDiffStep(options, tip) {
                 diff: null
             };
         }
-        const stat = gitOutput(resolution.path, ['diff', '--stat', baseTip, currentTip, ...inputScope]) ?? '';
+        const patchChunks = rootPatch === '' ? [] : [rootPatch];
+        const baseLocalPin = localPinShaOf(resolution.path, baseConfig);
+        const curLocalPin = localPinShaOf(resolution.path, options.config);
+        for (const repo of unionChildRepos) {
+            const rel = repoRelPath(repo);
+            const childDir = join(resolution.path, ...rel.split('/'));
+            if (resolveGitDir(childDir) === null)
+                continue;
+            const childBase = baseSubrepoTips[repo] ?? tryResolveChildPinSha(resolution.path, baseLocalPin, rel);
+            const childCur = currentSubrepoTips[repo] ?? tryResolveChildPinSha(resolution.path, curLocalPin, rel);
+            if (childBase === null || childCur === null || childBase === childCur)
+                continue;
+            const childPatch = gitOutput(childDir, [
+                'diff',
+                '--ignore-submodules=all',
+                `--src-prefix=a/${rel}/`,
+                `--dst-prefix=b/${rel}/`,
+                childBase,
+                childCur
+            ]);
+            if (childPatch !== null && childPatch !== '') {
+                patchChunks.push(childPatch);
+            }
+        }
+        const patch = patchChunks.join('');
+        const stat = gitOutput(resolution.path, ['diff', '--stat', baseTip, currentTip, ...rootDiffScope]) ?? '';
         const patchPath = writeOut(patchesDir, EFFECTIVE_DIFF_PATH, patch);
         out.info(`effective diff ${baseTip.slice(0, 8)}..${currentTip.slice(0, 8)} -> ${EFFECTIVE_DIFF_PATH}`);
         for (const line of stat.split('\n')) {

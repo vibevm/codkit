@@ -359,6 +359,8 @@ export function guardStep(options, overlays, context) {
     const drift = driftDirty(materializerOf(type), tree, ownedRootsOf(type, config.typeConfig, { treeDir: tree, pinSha: localPinSha }), patchesDir, {
         workspace: config.workspace?.record,
         generated: { pinSha: localPinSha, branch },
+        patchedRepos: type.layout.patchedRepos,
+        protectNestedGitRepos: type.layout.protectNestedGitRepos,
         isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, known)
     });
     const head = treeHeadError(drift.treeCommits, branch);

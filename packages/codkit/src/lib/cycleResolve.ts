@@ -15,7 +15,6 @@ import { CYCLE_BLOCKER_OUTCOMES } from './cycleState.ts';
 import { cycleResolveTreeCurrent, recoverCycleResolveTree } from './cycleResolveCurrent.ts';
 import { cycleResolveSnapshotMismatch, validateCycleResolveSnapshots } from './cycleResolveSnapshots.ts';
 import { treeId } from './fingerprint.ts';
-import { runGitBytes } from './gitx.ts';
 import type { Output } from './jsonOut.ts';
 import { assertOwnedLockHandle, lockPath, readLock } from './lock.ts';
 import type { LockHandle, LockInfo } from './lock.ts';
@@ -28,6 +27,8 @@ import type { SaveEngineOptions, SavePatchHeaderOverride, SaveResult } from './s
 import { withoutDeliveredExtensionDirt } from './cycleOwnedDirt.ts';
 import { withoutDeliveredInputDirt } from './inputsTree.ts';
 import { loadConventions } from './conventionsFile.ts';
+import { activeChildRepos, isMultiRepoType } from './subrepoMap.ts';
+import { multiRepoPorcelainStatus, multiRepoShowBlob } from './subrepoClassify.ts';
 import type { ProjectType } from '@codkit/type-api';
 
 const CYCLE_LOCK_ID = 'cycle-global';
@@ -276,7 +277,13 @@ function collectFacts(options: CycleResolveOptions): Facts {
 		// of the delta, not dirt (##OWN-EXTENSION-UNIT, PROP-008 ##INPUTS-LOAD).
 		treeDirt: withoutDeliveredInputDirt(
 			withoutDeliveredExtensionDirt(
-				workspaceCycleStatus(options.resolution.path, status(options.resolution.path), workspace),
+				workspaceCycleStatus(
+					options.resolution.path,
+					isMultiRepoType(options.type)
+						? multiRepoPorcelainStatus(options.resolution.path, activeChildRepos(options.type), true)
+						: status(options.resolution.path),
+					workspace
+				),
 				options.patchesDir,
 				options.resolution.path,
 				options.type
@@ -345,8 +352,8 @@ function makePlans(options: CycleResolveOptions, facts: Facts): readonly CycleRe
 		if (outcome === 'conflict' && descriptor.kind === 'patch' && removedConflictPatch(descriptor)) {
 			const target = requireTarget(descriptor);
 			const current = readTreeBytes(options, target);
-			const pin = runGitBytes({ args: ['show', `${facts.state.targetPin.sha}:${target}`], cwd: options.resolution.path });
-			if (current === null || pin.status !== 0 || !bytesEqual(current, pin.stdout))
+			const pinBytes = multiRepoShowBlob(options.resolution.path, facts.state.targetPin.sha, target, activeChildRepos(options.type));
+			if (current === null || pinBytes === null || !bytesEqual(current, pinBytes))
 				return result('tree-change-missing', 'retired conflict patch must leave the exact upstream target', entry.cause.sha);
 		}
 		if (outcome === 'conflict' && descriptor.kind === 'patch' && !removedConflictPatch(descriptor)) {
@@ -385,7 +392,8 @@ function descriptorMap(state: CycleState, artifacts: readonly CycleResolveArtifa
 		if (expected.get(artifact.artifactPath) !== artifact.outcome) throw broken(`stale resolve descriptor ${artifact.artifactPath}`);
 		if (artifact.patchesPaths.length === 0 || new Set(artifact.patchesPaths).size !== artifact.patchesPaths.length)
 			throw broken(`${artifact.artifactPath}: explicit patchset paths are empty or duplicated`);
-		if (!/^[0-9a-f]{40}$/.test(artifact.cause.sha)) throw broken(`${artifact.artifactPath}: immutable cause is not a full sha`);
+		if (!/^(?:[0-9a-f]{40}|none)$/.test(artifact.cause.sha))
+			throw broken(`${artifact.artifactPath}: immutable cause is neither a full sha nor "none"`);
 		if (artifact.kind !== 'patch' || artifact.outcome !== 'conflict' || removedConflictPatch(artifact))
 			validateCycleResolveSnapshots(artifact);
 		map.set(artifact.artifactPath, artifact);
@@ -535,10 +543,15 @@ export const nodeCycleResolvePatchAdapter: CycleResolvePatchAdapter = {
 			return false;
 		const tree = readTreeBytes(options, target);
 		if (tree === null || hasConflictMarkers(tree)) return false;
-		const shown = runGitBytes({ args: ['show', `${options.state.targetPin.sha}:${target}`], cwd: options.resolution.path });
-		if (shown.status !== 0 && !patch.isAddFile) return false;
+		const pinBytes = multiRepoShowBlob(
+			options.resolution.path,
+			options.state.targetPin.sha,
+			target,
+			activeChildRepos(options.type, patch.header.repoExplicit ? [patch.header.repo] : [])
+		);
+		if (pinBytes === null && !patch.isAddFile) return false;
 		try {
-			return bytesEqual(applyUnified(shown.status === 0 ? shown.stdout : new Uint8Array(0), patch), tree);
+			return bytesEqual(applyUnified(pinBytes ?? new Uint8Array(0), patch), tree);
 		} catch {
 			return false;
 		}

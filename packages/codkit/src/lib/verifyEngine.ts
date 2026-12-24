@@ -32,7 +32,9 @@ import type { CodkitConfig } from './configFile.ts';
 import { loadConventions } from './conventionsFile.ts';
 import type { Conventions } from './conventionsFile.ts';
 import { runGit } from './gitx.ts';
-import { bytesAtPin } from './pinBytes.ts';
+import { activeChildRepos, declaredChildRepos, repoRelPath, routeTargetPath } from './subrepoMap.ts';
+import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.ts';
+import { collectSubrepoBranchChanges, multiRepoBytesAtPin, multiRepoUpstreamExists } from './subrepoSave.ts';
 import { readTreeEntries } from './gitHistory.ts';
 import { checkHunksInsideMarkers, newFileMarkerErrors } from './hunksInMarkers.ts';
 import type { InventoryEntry } from './inventory.ts';
@@ -218,6 +220,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 
 	// (d) Markers, against the pin.
 	checkPatchMarkers(
+		options.type,
 		tree,
 		config,
 		conventions,
@@ -231,7 +234,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 	checkGuards(inventory.entries, removed.entries, testIds, findings);
 
 	// (f) Rules: the counter still agrees with the file at the pin.
-	checkRules(tree, config, rules, findings);
+	checkRules(options.type, tree, config, rules, findings);
 
 	// (g) Overlays: the pin side, and the rule for the non-product targets.
 	checkOverlays(options.type, tree, config, overlays, findings);
@@ -330,7 +333,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 		const upstreamExists = (path: string): boolean => {
 			let present = upstreamCache.get(path);
 			if (present === undefined) {
-				present = runGit({ args: ['cat-file', '-e', `${localPinSha}:${path}`], cwd: tree }).status === 0;
+				present = multiRepoUpstreamExists(tree, localPinSha, path, options.type.layout.patchedRepos);
 				upstreamCache.set(path, present);
 			}
 			return present;
@@ -424,6 +427,7 @@ export function runStagedFast(options: StagedFastOptions): StagedFastResult {
 			continue;
 		}
 		checkStagedPatch(
+			options.type,
 			options.resolution.path,
 			config,
 			conventions,
@@ -473,6 +477,7 @@ function parseStagedArtifact(path: string, bytes: Uint8Array, conventions: Conve
 }
 
 function checkStagedPatch(
+	type: ProjectType,
 	treeDir: string,
 	config: CodkitConfig,
 	conventions: Conventions,
@@ -489,7 +494,7 @@ function checkStagedPatch(
 		// Already reported by the schema pass; one broken file, one finding.
 		return;
 	}
-	checkOnePatchMarkers(treeDir, config, conventions, { artifact: path, patch }, [], documents, preservingDocuments, findings);
+	checkOnePatchMarkers(type, treeDir, config, conventions, { artifact: path, patch }, [], documents, preservingDocuments, findings);
 }
 
 /** Whether a path under delta/ is one the schemas of the layers describe. */
@@ -689,6 +694,7 @@ function checkOwners(patchesDir: string, entries: readonly InventoryEntry[], rem
 // ---------------------------------------------------------------------------
 
 function checkPatchMarkers(
+	type: ProjectType,
 	treeDir: string,
 	config: CodkitConfig,
 	conventions: Conventions,
@@ -703,11 +709,12 @@ function checkPatchMarkers(
 	const entryModuleIds = patches.filter((entry) => entry.patch.header.layer === 'entry-module').map((entry) => entry.patch.header.id);
 	for (const entry of patches) {
 		const allowIds = entry.patch.header.layer === 'entry-module' ? entryModuleIds : [];
-		checkOnePatchMarkers(treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings);
+		checkOnePatchMarkers(type, treeDir, config, conventions, entry, allowIds, documents, preservingDocuments, findings);
 	}
 }
 
 function checkOnePatchMarkers(
+	type: ProjectType,
 	treeDir: string,
 	config: CodkitConfig,
 	conventions: Conventions,
@@ -719,6 +726,17 @@ function checkOnePatchMarkers(
 ): void {
 	const { patch, artifact } = entry;
 	const ext = markerKeyOf(patch.targetPath);
+	if (patch.header.repoExplicit && !declaredChildRepos(type).includes(patch.header.repo)) {
+		findings.push(
+			finding(
+				'CONFIG',
+				`${patch.header.id}: header declares # repo: ${patch.header.repo}, which is not listed in typeConfig.patchedRepos`,
+				`add "${patch.header.repo}" to typeConfig.patchedRepos in codkit.json`,
+				artifact
+			)
+		);
+		return;
+	}
 	try {
 		if (patch.isAddFile) {
 			// ##LICENCE-DOCUMENT-EXEMPTION (PROP-006): a licence surface is a document
@@ -733,7 +751,8 @@ function checkOnePatchMarkers(
 			}
 			return;
 		}
-		const pinBytes = bytesAtPin(treeDir, localPinShaOf(treeDir, config), patch.targetPath);
+		const repos = activeChildRepos(type, patch.header.repoExplicit ? [patch.header.repo] : []);
+		const pinBytes = multiRepoBytesAtPin(treeDir, localPinShaOf(treeDir, config), patch.targetPath, repos);
 		if (pinBytes === null) {
 			findings.push(
 				finding(
@@ -834,10 +853,10 @@ function reportGuard(
 // (f) Rules
 // ---------------------------------------------------------------------------
 
-function checkRules(treeDir: string, config: CodkitConfig, rules: readonly Rule[], findings: Finding[]): void {
+function checkRules(type: ProjectType, treeDir: string, config: CodkitConfig, rules: readonly Rule[], findings: Finding[]): void {
 	const localPinSha = localPinShaOf(treeDir, config);
 	for (const rule of rules) {
-		const pinBytes = bytesAtPin(treeDir, localPinSha, rule.target);
+		const pinBytes = multiRepoBytesAtPin(treeDir, localPinSha, rule.target, type.layout.patchedRepos);
 		if (pinBytes === null) {
 			findings.push(
 				finding(
@@ -1507,10 +1526,22 @@ function checkCompleteness(
 	}
 
 	const localPinSha = localPinShaOf(treeDir, config);
-	const changed = changedPaths(treeDir, localPinSha, tip);
-	if (changed === null) {
+	const rootChanged = changedPaths(treeDir, localPinSha, tip);
+	if (rootChanged === null) {
 		warnings.push(`cannot diff ${pinKey(config.pin)} against ${branch}, so completeness was not checked`);
 		return;
+	}
+	const childRepos = activeChildRepos(
+		type,
+		patches.map((entry) => entry.patch.header.repo)
+	);
+	const subrepoChanges =
+		childRepos.length === 0
+			? { changed: [] as readonly string[], updatedGitlinks: new Set<string>() }
+			: collectSubrepoBranchChanges(treeDir, localPinSha, branch, childRepos);
+	const changed = new Set<string>([...rootChanged, ...subrepoChanges.changed]);
+	for (const gitlinkPath of subrepoChanges.updatedGitlinks) {
+		changed.delete(gitlinkPath);
 	}
 
 	const patchTargets = new Set(patches.map((entry) => toPosix(entry.patch.targetPath)));
@@ -1589,19 +1620,42 @@ function checkCompleteness(
 			)
 		);
 	}
-	const resourceBytes = resourceBlobPairs(
-		patchesDir,
-		treeDir,
-		tip,
-		resources.filter((entry) => changed.has(toPosix(entry.target)))
+	const resourceBytes = new Map<string, ResourceBlobPair>();
+	const rootResources = resources.filter(
+		(entry) => changed.has(toPosix(entry.target)) && !routeTargetPath(treeDir, entry.target, childRepos).isChild
 	);
+	for (const [k, v] of resourceBlobPairs(patchesDir, treeDir, tip, rootResources)) {
+		resourceBytes.set(k, v);
+	}
 	for (const entry of resources) {
+		const routed = routeTargetPath(treeDir, entry.target, childRepos);
+		if (routed.isChild && changed.has(toPosix(entry.target)) && resolveGitDir(routed.repoDir) !== null) {
+			const childTip = revParse(routed.repoDir, `refs/heads/${branch}`);
+			if (childTip !== null) {
+				const mapped: ResourceEntry = { ...entry, target: routed.innerPath };
+				const pair = resourceBlobPairs(patchesDir, routed.repoDir, childTip, [mapped]).get(routed.innerPath);
+				if (pair !== undefined) resourceBytes.set(entry.target, pair);
+			}
+		}
 		checkResourceEntry(branch, changed, entry, resourceBytes.get(entry.target), findings);
 	}
 	const activeRemovals = materializedRemovals(removedEntries);
 	if (activeRemovals.length > 0) {
-		const branchFiles = listedFilesAtRef(treeDir, tip);
-		const pinFiles = listedFilesAtRef(treeDir, localPinSha);
+		const branchFiles = [...listedFilesAtRef(treeDir, tip)];
+		const pinFiles = [...listedFilesAtRef(treeDir, localPinSha)];
+		for (const repo of childRepos) {
+			const rel = repoRelPath(repo);
+			const childDir = join(treeDir, ...rel.split('/'));
+			if (resolveGitDir(childDir) === null) continue;
+			const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel);
+			const childTip = revParse(childDir, `refs/heads/${branch}`);
+			if (childTip !== null) {
+				for (const inner of listedFilesAtRef(childDir, childTip)) branchFiles.push(`${rel}/${inner}`);
+			}
+			if (childPin !== null) {
+				for (const inner of listedFilesAtRef(childDir, childPin)) pinFiles.push(`${rel}/${inner}`);
+			}
+		}
 		for (const entry of activeRemovals) {
 			const atPin = expandRemovedTargets([entry], pinFiles);
 			if (atPin.length === 0) {

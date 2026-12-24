@@ -69,6 +69,7 @@ describe('batched generated history', () => {
 			let entries = '';
 			for (const change of commit.changes) {
 				if ('remove' in change) entries += `0 ${'0'.repeat(40)}\t${change.path}\0`;
+				else if ('oid' in change) entries += `${change.mode} ${change.oid}\t${change.path}\0`;
 				else entries += `${change.mode} ${oracleGit(['hash-object', '-w', '--stdin', '--no-filters'], change.bytes)}\t${change.path}\0`;
 			}
 			oracleGit(['update-index', '--add', '-z', '--index-info'], entries);

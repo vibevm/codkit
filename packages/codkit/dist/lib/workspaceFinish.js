@@ -5,7 +5,7 @@ import { captureWorkspaceMaterials, writeWorkspaceMaterials } from './workspaceM
 import { workspaceLogPaths } from './workspaceLogs.js';
 import { captureWorkspaceRuntime } from './workspaceRuntime.js';
 export { verifyReceipt } from './workspaceReceipt.js';
-import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { acquireLock, isAlive, lockPath, readLock } from './lock.js';
 import { PATCHSET_WRITER_LOCK_ID } from './patchsetWriter.js';
@@ -13,6 +13,7 @@ import { loadConfig } from './configFile.js';
 import { pinKey } from './pinIdentity.js';
 import { deltaFingerprint, treeId } from './fingerprint.js';
 import { readTreeCache, readTreeMark, treeCachePath } from './treeCache.js';
+import { SUBREPO_INDEX_PATH, subrepoIndexPath } from './subrepoIndex.js';
 import { declaredDiscipline } from './discipline.js';
 import { driftDirty } from './driftGuard.js';
 import { ownedRootsOf } from './ownedRoots.js';
@@ -47,11 +48,16 @@ export function finishWorkspace(options) {
             const logs = [...workspaceLogPaths(options.registryRoot, record), ...runtime];
             for (const [index, role] of ['patchset', 'fork'].entries()) {
                 const cache = role === 'patchset' ? readTreeCache(record.patchset.path, treeId(record.fork.path)) : null;
+                const subrepoIndexExtra = role === 'patchset' && existsSync(subrepoIndexPath(record.patchset.path)) ? [SUBREPO_INDEX_PATH] : [];
                 assertWorkspaceClean(record[role].path, locks[index], cache === null
                     ? role === 'fork'
                         ? materials.map((file) => file.path)
-                        : logs
-                    : [...logs, relative(record.patchset.path, treeCachePath(record.patchset.path, treeId(record.fork.path))).replaceAll('\\', '/')]);
+                        : [...logs, ...subrepoIndexExtra]
+                    : [
+                        ...logs,
+                        ...subrepoIndexExtra,
+                        relative(record.patchset.path, treeCachePath(record.patchset.path, treeId(record.fork.path))).replaceAll('\\', '/')
+                    ]);
             }
             const forkHead = git(record.fork.path, ['rev-parse', 'HEAD']);
             const mark = readTreeMark(record.fork.path);
@@ -79,6 +85,8 @@ export function finishWorkspace(options) {
                     ownedUntrackedFiles: [
                         ...workspaceGitOwnedPaths(record.fork.path, locks[1], materials.map((file) => file.path))
                     ],
+                    patchedRepos: options.type.layout.patchedRepos,
+                    protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
                     generated: { pinSha: localPinSha, branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}` }
                 });
                 if (drift.dirty)

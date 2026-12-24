@@ -1,7 +1,12 @@
 /** @scope spec://codkit/modules/codkit/PROP-020#WORKSPACE-CLI */
 // Thin lifecycle surfaces; registry authority is fixed to the user's Codkit home.
 import { mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { z } from 'zod';
+import { CONFIG_FILE_NAME, parseBaseConfig } from '../lib/configFile.ts';
+import { runGit } from '../lib/gitx.ts';
+import { configureProjectType } from '../types/configure.ts';
+import { resolveProjectType } from '../types/registry.ts';
 import { createWorkspace } from '../lib/workspaceCreate.ts';
 import { finishWorkspace } from '../lib/workspaceFinish.ts';
 import { removeWorkspace } from '../lib/workspaceRemove.ts';
@@ -69,7 +74,41 @@ async function finish(ctx: CommandContext): Promise<number> {
 	return emit(ctx, finishWorkspace({ registryRoot, name: workspaceName, type }));
 }
 async function remove(ctx: CommandContext): Promise<number> {
-	return emit(ctx, removeWorkspace({ registryRoot: workspaceRegistryRoot(), name: name(ctx) }));
+	const registryRoot = workspaceRegistryRoot();
+	const workspaceName = name(ctx);
+	const record = findWorkspace(readWorkspaceRegistry(registryRoot), workspaceName);
+	const allowGitlinks = await workspaceAllowsGitlinks(record);
+	return emit(ctx, removeWorkspace({ registryRoot, name: workspaceName, allowGitlinks }));
+}
+
+async function workspaceAllowsGitlinks(record: ReturnType<typeof findWorkspace>): Promise<boolean> {
+	if (existsSync(record.patchset.path)) {
+		try {
+			const type = await resolveWorkspaceType(record);
+			return type.layout.protectNestedGitRepos === true;
+		} catch {
+			return false;
+		}
+	}
+	// Crash-recovery retry after `patchset-removed`: inspect the preserved
+	// finished patchset commit from the common repository directory.
+	if (record.state !== 'removing' || record.finished === undefined) {
+		return false;
+	}
+	try {
+		const rawType = await resolveProjectType(record.type.id);
+		const shown = runGit({
+			args: ['--git-dir', record.patchset.commonDirectory, 'show', `${record.finished.patchsetCommit}:${CONFIG_FILE_NAME}`],
+			cwd: record.patchset.commonDirectory
+		});
+		if (shown.status !== 0) {
+			return rawType.layout.protectNestedGitRepos === true;
+		}
+		const cfg = parseBaseConfig(JSON.parse(shown.stdout), CONFIG_FILE_NAME);
+		return configureProjectType(rawType, cfg.typeConfig).layout.protectNestedGitRepos === true;
+	} catch {
+		return false;
+	}
 }
 
 const management = { configMode: 'none', roots: 'none', resolveRoots: false, maxArgs: 1 } as const;

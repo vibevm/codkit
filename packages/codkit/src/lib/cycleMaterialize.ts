@@ -8,8 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { classifyArtifacts } from './classifyEngine.ts';
 import type { ArtifactClassification, ClassificationArtifact, BatchPatchClassification } from './classifyEngine.ts';
+import { activeChildRepos, repoRelPath, routeTargetPath } from './subrepoMap.ts';
+import { tryResolveChildPinSha } from './subrepoPin.ts';
+import { multiRepoClassifyArtifacts } from './subrepoClassify.ts';
+import { writeHistory } from './gitHistory.ts';
 import type { CodkitConfig, PinConfig } from './configFile.ts';
 import { loadConventions } from './conventionsFile.ts';
 import type { GitEnv } from './gitx.ts';
@@ -103,11 +106,13 @@ type Loaded = {
 };
 
 type TreeBlob = { readonly mode: '100644' | '100755'; readonly bytes: Uint8Array };
+type ChildProspectiveCheckout = { readonly repo: string; readonly childDir: string; readonly tip: string };
 type Prospective = {
 	readonly root: string;
 	readonly gitDir: string;
 	readonly tip: string;
 	readonly changedPaths: readonly string[];
+	readonly childCheckouts: readonly ChildProspectiveCheckout[];
 };
 
 /** Materialize the complete target-pin classification onto a private cycle ref. */
@@ -136,6 +141,7 @@ export function materializeCycleApply(options: CycleMaterializeOptions): CycleMa
 			changedPaths: prospective.changedPaths,
 			prospectiveGitDir: prospective.gitDir,
 			conflicts: prepared.conflicts,
+			...(options.type.layout.protectNestedGitRepos === true ? { ignoreSubmodules: true } : {}),
 			// An exact delivery of a declared own extension is a runtime copy of the
 			// delta, not dirt of the tree (##OWN-EXTENSION-UNIT): resolve and stabilize
 			// already read it so, and the preflight of the move must agree with them.
@@ -153,6 +159,12 @@ export function materializeCycleApply(options: CycleMaterializeOptions): CycleMa
 		const preflight = prepareProvisionalMove(moveOptions);
 		importProspectiveObjects(tree, prospective.gitDir);
 		const move = executeProvisionalMove(moveOptions, preflight);
+		for (const child of prospective.childCheckouts) {
+			gitOk(
+				{ args: ['checkout', '--quiet', '--force', child.tip], cwd: child.childDir },
+				{ code: 'ARTIFACT-BROKEN', message: `cannot checkout provisional ${child.repo}` }
+			);
+		}
 		// The block is written as load writes it (##INPUTS-LOAD): the cycle leaves
 		// the directories of the inputs in place, so git must keep not seeing them.
 		writeExclude(
@@ -181,7 +193,7 @@ function prepare(options: CycleMaterializeOptions, patchSetCommit: string): Prep
 	const loaded = loadCurrent(options);
 	const supplied = classificationMap(options.classifications);
 	const rebound = bindRenameTargets(loaded.artifacts, supplied, options.renames ?? []);
-	const recomputed = classifyArtifacts({
+	const recomputed = multiRepoClassifyArtifacts({
 		type: options.type,
 		treeDir: options.resolution.path,
 		artifacts: rebound,
@@ -203,15 +215,21 @@ function prepare(options: CycleMaterializeOptions, patchSetCommit: string): Prep
 	const addPatches = new Set(
 		loaded.artifacts.flatMap((artifact) => (artifact.kind === 'patch' && artifact.patch.isAddFile ? [artifact.artifactPath] : []))
 	);
+	const childRepos = activeChildRepos(
+		options.type,
+		loaded.artifacts
+			.filter((artifact): artifact is Extract<ClassificationArtifact, { readonly kind: 'patch' }> => artifact.kind === 'patch')
+			.map((artifact) => artifact.patch.header.repo)
+	);
 	for (const item of recomputed) {
-		if (item.kind === 'patch') preparePatch(options, item, addPatches.has(item.artifactPath), stages, conflicts, blockers);
-		else strictBlob(options.resolution.path, options.config.pin.sha, item.targetPath, item.outcome === 'target-deleted');
+		if (item.kind === 'patch') preparePatch(options, item, addPatches.has(item.artifactPath), childRepos, stages, conflicts, blockers);
+		else strictBlob(options.resolution.path, options.config.pin.sha, item.targetPath, item.outcome === 'target-deleted', childRepos);
 	}
-	prepareOverlays(options, loaded.overlays, recomputed, stages, blockers, patchSetCommit);
+	prepareOverlays(options, loaded.overlays, recomputed, childRepos, stages, blockers, patchSetCommit);
 	for (const item of recomputed) {
 		if (item.kind === 'rule' && item.outcome !== 'clean') blockers.push(blocker(item));
 	}
-	for (const resource of loaded.resources) stages.push(resourceStage(options, resource));
+	for (const resource of loaded.resources) stages.push(resourceStage(options, resource, childRepos));
 	return {
 		stages,
 		conflicts,
@@ -244,9 +262,13 @@ function loadCurrent(options: CycleMaterializeOptions): Loaded {
 		if (pin !== expectedPin) throw broken(`${artifact}: pin ${pin} does not match cycle source ${expectedPin}`);
 	}
 	const oldPin = options.sourcePin.sha;
+	const loadedChildRepos = activeChildRepos(
+		options.type,
+		patches.map((entry) => entry.patch.header.repo)
+	);
 	for (const entry of patches) {
 		const baseTarget = options.renames?.find((rename) => rename.to === entry.patch.targetPath)?.from ?? entry.patch.targetPath;
-		if (!entry.patch.isAddFile) strictBlob(options.resolution.path, oldPin, baseTarget, false);
+		if (!entry.patch.isAddFile) strictBlob(options.resolution.path, oldPin, baseTarget, false, loadedChildRepos);
 	}
 	const artifacts: ClassificationArtifact[] = [
 		...patches.map((entry) => {
@@ -315,6 +337,7 @@ function preparePatch(
 	options: CycleMaterializeOptions,
 	item: BatchPatchClassification,
 	isAddFile: boolean,
+	childRepos: readonly string[],
 	stages: Stage[],
 	conflicts: ConflictWrite[],
 	blockers: CycleMaterializeBlocker[]
@@ -323,7 +346,8 @@ function preparePatch(
 		options.resolution.path,
 		options.config.pin.sha,
 		item.targetPath,
-		item.outcome === 'target-deleted' || isAddFile
+		item.outcome === 'target-deleted' || isAddFile,
+		childRepos
 	);
 	if (item.outcome === 'target-deleted') {
 		if (atPin !== null) throw broken(`${item.artifactPath}: deleted target unexpectedly exists`);
@@ -343,6 +367,7 @@ function prepareOverlays(
 	options: CycleMaterializeOptions,
 	overlays: readonly Overlay[],
 	classifications: readonly ArtifactClassification[],
+	childRepos: readonly string[],
 	stages: Stage[],
 	blockers: CycleMaterializeBlocker[],
 	patchSetCommit: string
@@ -361,7 +386,7 @@ function prepareOverlays(
 	for (const target of byteSorted([...byTarget.keys()])) {
 		const group = byTarget.get(target) ?? [];
 		if (group.some((overlay) => classified.get(overlay.artifactPath)?.outcome !== 'clean')) continue;
-		const pin = strictBlob(options.resolution.path, options.config.pin.sha, target, false);
+		const pin = strictBlob(options.resolution.path, options.config.pin.sha, target, false, childRepos);
 		if (pin === null) throw broken(`${target}: clean overlay target is absent`);
 		const rendered = renderOverlayTarget(group, options.resolution.path, options.config.pin.sha, context);
 		stages.push({
@@ -375,8 +400,8 @@ function prepareOverlays(
 	}
 }
 
-function resourceStage(options: CycleMaterializeOptions, entry: ResourceEntry): Stage {
-	const pin = strictBlob(options.resolution.path, options.config.pin.sha, entry.target, false);
+function resourceStage(options: CycleMaterializeOptions, entry: ResourceEntry, childRepos: readonly string[]): Stage {
+	const pin = strictBlob(options.resolution.path, options.config.pin.sha, entry.target, false, childRepos);
 	if (pin === null) throw broken(`${entry.id}: resource target ${entry.target} is absent at target pin`);
 	return {
 		kind: 'resource',
@@ -456,9 +481,18 @@ function buildProspective(
 		GIT_AUTHOR_EMAIL: COMMIT_AUTHOR_EMAIL,
 		GIT_COMMITTER_EMAIL: COMMIT_AUTHOR_EMAIL
 	};
+	const childRepos = activeChildRepos(options.type);
 	mustGit(tree, ['read-tree', options.config.pin.sha], indexEnv, 'read target pin');
 	let parent = options.config.pin.sha;
+	const childStageGroups = new Map<string, Stage[]>();
 	for (const stage of stages) {
+		const routed = childRepos.length === 0 ? null : routeTargetPath(tree, stage.targetPath, childRepos);
+		if (routed !== null && routed.isChild) {
+			const group = childStageGroups.get(routed.repo) ?? [];
+			group.push(stage);
+			childStageGroups.set(routed.repo, group);
+			continue;
+		}
 		writeFileSync(blobFile, stage.bytes);
 		const blob = mustGit(tree, ['hash-object', '-w', '--no-filters', '--', blobFile], indexEnv, `store ${stage.targetPath}`);
 		mustGit(
@@ -476,15 +510,62 @@ function buildProspective(
 		);
 		if (options.verbose === true) options.out.diag(`  ${stage.kind} ${stage.targetPath} -> ${parent.slice(0, 8)}`);
 	}
-	const changedPaths = mustGit(
-		tree,
-		['diff', '--name-only', '--no-renames', '-z', sourceHead, parent],
-		{ GIT_DIR: gitDir },
-		'compute prospective paths'
-	)
-		.split('\0')
-		.filter((path) => path !== '');
-	return { root, gitDir, tip: parent, changedPaths: byteSorted(changedPaths) };
+	const childCheckouts: ChildProspectiveCheckout[] = [];
+	for (const [repo, group] of childStageGroups.entries()) {
+		const rel = repoRelPath(repo);
+		const childDir = join(tree, ...rel.split('/'));
+		const childPin = tryResolveChildPinSha(tree, options.config.pin.sha, rel);
+		if (childPin === null) continue;
+		const shas = writeHistory({
+			treeDir: childDir,
+			parent: childPin,
+			dateIso: date,
+			authorName: COMMIT_AUTHOR_NAME,
+			authorEmail: COMMIT_AUTHOR_EMAIL,
+			commits: group.map((stage) => ({
+				message: stageMessage(stage, options, patchSetCommit),
+				changes: [{ path: stage.targetPath.slice(rel.length + 1), mode: stage.mode, bytes: stage.bytes }]
+			}))
+		});
+		const childTip = shas.at(-1) ?? childPin;
+		childCheckouts.push({ repo, childDir, tip: childTip });
+		mustGit(tree, ['update-index', '--add', '--cacheinfo', `160000,${childTip},${rel}`], indexEnv, `stage gitlink ${rel}`);
+		const treeSha = mustGit(tree, ['write-tree'], indexEnv, `write gitlink ${rel}`);
+		parent = mustGit(
+			tree,
+			['commit-tree', treeSha, '-p', parent, '-m', `codkit: update subrepo gitlinks\n\nCodkit-Subrepo: ${repo}@${childTip}`],
+			commitEnv,
+			`commit gitlink ${rel}`
+		);
+	}
+	const changedPaths = prospectiveBlobPaths(tree, gitDir, sourceHead, parent, options.type.layout.protectNestedGitRepos === true);
+	return { root, gitDir, tip: parent, changedPaths: byteSorted(changedPaths), childCheckouts };
+}
+
+function prospectiveBlobPaths(tree: string, gitDir: string, sourceHead: string, tip: string, skipGitlinks: boolean): readonly string[] {
+	if (!skipGitlinks) {
+		return mustGit(tree, ['diff', '--name-only', '--no-renames', '-z', sourceHead, tip], { GIT_DIR: gitDir }, 'compute prospective paths')
+			.split('\0')
+			.filter((path) => path !== '');
+	}
+	const raw = mustGit(tree, ['diff', '--raw', '--no-renames', '-z', sourceHead, tip], { GIT_DIR: gitDir }, 'compute prospective paths');
+	const tokens = raw.split('\0');
+	const paths: string[] = [];
+	for (let i = 0; i + 1 < tokens.length; i += 2) {
+		const meta = tokens[i] ?? '';
+		const path = tokens[i + 1] ?? '';
+		if (meta === '' || path === '') continue;
+		const match = /^:([0-7]{6}) ([0-7]{6}) /.exec(meta);
+		if (match !== null) {
+			const oldMode = match[1];
+			const newMode = match[2];
+			if ((oldMode === '160000' || oldMode === '000000') && (newMode === '160000' || newMode === '000000')) {
+				continue;
+			}
+		}
+		paths.push(path);
+	}
+	return paths;
 }
 
 function realObjectDirectory(tree: string): string {
@@ -529,7 +610,16 @@ function importProspectiveObjects(tree: string, prospectiveGitDir: string): void
 	}
 }
 
-function strictBlob(tree: string, ref: string, path: string, allowAbsent: boolean): TreeBlob | null {
+function strictBlob(tree: string, ref: string, path: string, allowAbsent: boolean, childRepos: readonly string[] = []): TreeBlob | null {
+	const routed = childRepos.length === 0 ? null : routeTargetPath(tree, path, childRepos);
+	if (routed !== null && routed.isChild) {
+		const childPin = tryResolveChildPinSha(tree, ref, routed.repoRelPath);
+		if (childPin === null) {
+			if (!allowAbsent) throw broken(`${path}: cannot resolve sub-repository pin for ${routed.repo} at ${ref}`);
+			return null;
+		}
+		return strictBlob(routed.repoDir, childPin, routed.innerPath, allowAbsent, []);
+	}
 	const listed = runGit({ args: ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref, '--', path], cwd: tree });
 	if (listed.status !== 0 || (listed.stdout !== '' && !listed.stdout.endsWith('\0'))) throw broken(`cannot inspect ${path} at ${ref}`);
 	if (listed.stdout === '') {

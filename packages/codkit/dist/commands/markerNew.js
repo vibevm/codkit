@@ -22,8 +22,9 @@ import { OWNERS_PATH, loadOwnerKeys } from '../lib/owners.js';
 import { DEFAULT_PATCH_LAYER, PATCH_FILE_SUFFIX, encodePatchName } from '../lib/patchFormat.js';
 import { formatForkTreeLine } from '../lib/paths.js';
 import { PENDING_DIR, listPendingHeaders, pendingFileName, readPendingHeader, removePendingHeader, writePendingHeader } from '../lib/pendingHeader.js';
+import { ROOT_REPO } from '../lib/subrepoMap.js';
+import { multiRepoBytesAtPin, repoHeaderForTarget } from '../lib/subrepoSave.js';
 import { resolveContainedPath } from '../lib/pathSafety.js';
-import { bytesAtPin } from '../lib/saveEngine.js';
 import { PATCHES_DIR, toPosix } from '../lib/syncEngine.js';
 import { checkTree, localPinShaOf } from '../lib/treeIdentity.js';
 const ID = '--id';
@@ -94,7 +95,7 @@ async function run(ctx) {
  * Step 1 of every form: the target exists, is upstream and can carry a marker -
  * or, for a new file, is absent from the pin and needs no marker form.
  */
-function locateTarget(treeDir, config, given, conventions, newFile = false) {
+function locateTarget(treeDir, config, type, given, conventions, newFile = false) {
     const target = treeRelativePath(given, treeDir);
     const absolute = join(treeDir, ...target.split('/'));
     // 1. The target: it exists, it is upstream, and it can carry a marker.
@@ -113,19 +114,23 @@ function locateTarget(treeDir, config, given, conventions, newFile = false) {
         throw ckError('FORBIDDEN-TARGET', `no marker form is defined for "${markerKeyOf(target)}" files, so this file cannot carry a codkit marker`, 'a target without a comment syntax belongs to the config-overlay or resource-file layer, not to a patch; ' +
             `a file the pin does not carry at all is a whole-file intervention: ${NEW_FILE}`, target);
     }
-    if (newFile && bytesAtPin(treeDir, localPinShaOf(treeDir, config), target) !== null) {
+    const repo = repoHeaderForTarget(treeDir, target, type);
+    const pinRepos = repo === ROOT_REPO ? type.layout.patchedRepos : [...(type.layout.patchedRepos ?? []), repo];
+    if (newFile && multiRepoBytesAtPin(treeDir, localPinShaOf(treeDir, config), target, pinRepos) !== null) {
         throw ckError('FORBIDDEN-TARGET', 'exists at the pin, so it is not a new file', `a file the pin carries is patched inside a marker block: run marker new without ${NEW_FILE}`, target);
     }
-    return { target, absolute, form };
+    return { target, absolute, form, repo };
 }
 function scaffold(ctx, treeDir, config, given, fields, newFile = false) {
-    const conventions = loadConventions(requireProjectType(ctx), ctx.patchesDir);
-    const { target, absolute, form } = locateTarget(treeDir, config, given, conventions, newFile);
+    const projectType = requireProjectType(ctx);
+    const conventions = loadConventions(projectType, ctx.patchesDir);
+    const { target, absolute, form, repo } = locateTarget(treeDir, config, projectType, given, conventions, newFile);
     // 2. The metadata: id shape, owner, type and category vocabularies.
     validateFields(ctx.patchesDir, fields, conventions);
     const header = {
         id: fields.id,
         layer: fields.layer,
+        ...(repo === ROOT_REPO ? {} : { repo }),
         type: fields.type,
         category: fields.category,
         owner: fields.owner,
@@ -236,8 +241,9 @@ function buildData(target, fields, at, draft, patchesDir) {
  * of a foreign intervention can never be opened here by mistake.
  */
 function addBlockTo(ctx, treeDir, config, given, fields) {
-    const conventions = loadConventions(requireProjectType(ctx), ctx.patchesDir);
-    const { target, absolute, form } = locateTarget(treeDir, config, given, conventions);
+    const projectType = requireProjectType(ctx);
+    const conventions = loadConventions(projectType, ctx.patchesDir);
+    const { target, absolute, form } = locateTarget(treeDir, config, projectType, given, conventions);
     if (form === null) {
         throw ckError('INTERNAL', `${target}: a located target carries a marker form`, undefined, target);
     }

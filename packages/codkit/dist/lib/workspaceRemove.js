@@ -1,12 +1,14 @@
 /** @scope spec://codkit/modules/codkit/PROP-020#WORKSPACE-REMOVE */
 // Removal keeps checkout guards through Git deletion and journals partial progress.
-import { lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { acquireLock } from './lock.js';
 import { runGit } from './gitx.js';
 import { ckError } from './messages.js';
 import { treeId } from './fingerprint.js';
 import { readTreeCache, treeCachePath } from './treeCache.js';
+import { SUBREPO_INDEX_PATH, subrepoIndexPath } from './subrepoIndex.js';
+import { findSavedByGclientBranches, readGitHeadSha, resolveGitDir } from './subrepoPin.js';
 import { readWorkspaceMaterials, verifyWorkspaceMaterials } from './workspaceMaterials.js';
 import { workspaceLogPaths } from './workspaceLogs.js';
 import { workspaceRuntimePaths } from './workspaceRuntime.js';
@@ -47,10 +49,11 @@ export function removeWorkspace(options) {
                 if (role === 'patchset')
                     extra.set(role, [
                         ...(extra.get(role) ?? []),
+                        ...(existsSync(subrepoIndexPath(record.patchset.path)) ? [SUBREPO_INDEX_PATH] : []),
                         ...workspaceLogPaths(options.registryRoot, record),
                         ...workspaceRuntimePaths(options.registryRoot, record)
                     ]);
-                check(record, role, locks.get(role), extra.get(role) ?? [], materials, options.registryRoot);
+                check(record, role, locks.get(role), extra.get(role) ?? [], materials, options.registryRoot, options.allowGitlinks === true);
             }
             for (const role of roles)
                 preserveHead(record, role);
@@ -60,7 +63,7 @@ export function removeWorkspace(options) {
                 const lock = locks.get(role);
                 if (lock === undefined)
                     continue;
-                check(record, role, lock, extra.get(role) ?? [], materials, options.registryRoot);
+                check(record, role, lock, extra.get(role) ?? [], materials, options.registryRoot, options.allowGitlinks === true);
                 if (process.platform === 'win32') {
                     if (removalRegistration(record, role) === undefined)
                         throw ckError('CONFIG', 'workspace Git registration disappeared before filesystem removal');
@@ -97,7 +100,7 @@ export function removeWorkspace(options) {
         }
     });
 }
-function check(record, role, lock, extra, materials, authority) {
+function check(record, role, lock, extra, materials, authority, allowGitlinks = false) {
     if (role === 'patchset') {
         workspaceLogPaths(authority, record);
         workspaceRuntimePaths(authority, record);
@@ -110,21 +113,29 @@ function check(record, role, lock, extra, materials, authority) {
     if (git(record[role].path, ['rev-parse', 'HEAD']).trim() !== finishedHead(record, role))
         throw ckError('DIRTY-TREE', 'workspace HEAD changed after finish; finish again before removal');
     const paths = new Set([...workspaceOwnedPaths(record[role].path, lock, allowed), '.git']);
+    const gitlinkDirs = new Map();
     const index = git(record[role].path, ['ls-files', '--stage', '-z']);
     for (const entry of index.split('\0').filter(Boolean)) {
-        if (entry.startsWith('160000 '))
-            throw ckError('CONFIG', 'workspace removal refuses submodule checkouts');
         const tab = entry.indexOf('\t');
         if (tab < 0)
             throw ckError('CONFIG', 'workspace index inventory is invalid');
-        paths.add(entry.slice(tab + 1));
+        const relPath = entry.slice(tab + 1);
+        if (entry.startsWith('160000 ')) {
+            if (!allowGitlinks || role !== 'fork') {
+                throw ckError('CONFIG', 'workspace removal refuses submodule checkouts');
+            }
+            const sha = entry.slice(0, tab).split(' ')[1] ?? '';
+            gitlinkDirs.set(relPath, sha);
+            continue;
+        }
+        paths.add(relPath);
     }
     const directories = new Set();
     if (role === 'fork')
         for (const material of materials)
             if (material.kind === 'empty-directory' || (material.kind === 'build-output' && material.entry === 'directory'))
                 directories.add(material.path);
-    for (const path of paths) {
+    for (const path of [...paths, ...gitlinkDirs.keys()]) {
         const parts = path.split('/');
         for (let count = 1; count < parts.length; count++)
             directories.add(parts.slice(0, count).join('/'));
@@ -132,6 +143,10 @@ function check(record, role, lock, extra, materials, authority) {
     const walk = (prefix) => {
         for (const entry of readdirSync(join(record[role].path, prefix), { withFileTypes: true })) {
             const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+            if (entry.isDirectory() && !entry.isSymbolicLink() && gitlinkDirs.has(path)) {
+                verifyCleanGitlinkDir(join(record[role].path, ...path.split('/')), path, gitlinkDirs.get(path));
+                continue;
+            }
             if (entry.isDirectory() && !entry.isSymbolicLink() && directories.has(path))
                 walk(path);
             else if (!entry.isDirectory() && (entry.isFile() || entry.isSymbolicLink()) && paths.has(path))
@@ -141,6 +156,27 @@ function check(record, role, lock, extra, materials, authority) {
         }
     };
     walk('');
+}
+function verifyCleanGitlinkDir(childDir, relPath, expectedSha) {
+    if (resolveGitDir(childDir) === null) {
+        const entries = readdirSync(childDir);
+        if (entries.length > 0) {
+            throw ckError('DIRTY-TREE', `workspace gitlink directory ${relPath} is not a git repository and is non-empty`);
+        }
+        return;
+    }
+    const saved = findSavedByGclientBranches(childDir);
+    if (saved.length > 0) {
+        throw ckError('DIRTY-TREE', `workspace sub-repository ${relPath} has unexpected gclient branches: ${saved.join(', ')}`);
+    }
+    const headSha = readGitHeadSha(childDir);
+    if (headSha !== expectedSha) {
+        throw ckError('DIRTY-TREE', `workspace sub-repository ${relPath} HEAD (${headSha?.slice(0, 8) ?? 'unknown'}) differs from recorded gitlink ${expectedSha.slice(0, 8)}`);
+    }
+    const status = runGit({ args: ['status', '--porcelain', '--ignore-submodules=all'], cwd: childDir });
+    if (status.status !== 0 || status.stdout.trim() !== '') {
+        throw ckError('DIRTY-TREE', `workspace sub-repository ${relPath} contains uncommitted changes`);
+    }
 }
 function finishedHead(record, role) {
     if (record.finished === undefined)
