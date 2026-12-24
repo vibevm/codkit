@@ -27,7 +27,15 @@
       "open": "// codkit:",
       "close": ""
     },
+    ".tsx": {
+      "open": "// codkit:",
+      "close": ""
+    },
     ".js": {
+      "open": "// codkit:",
+      "close": ""
+    },
+    ".jsx": {
       "open": "// codkit:",
       "close": ""
     },

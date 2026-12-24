@@ -25,7 +25,9 @@ Marker lines use the file's existing indentation. Content belongs between a matc
 | Extension | Begin line after indentation | End line after indentation |
 | --- | --- | --- |
 | `.ts` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.tsx` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.js` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
+| `.jsx` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.mjs` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.cjs` | `// codkit:begin <ID>` | `// codkit:end <ID>` |
 | `.jsonc` | `// codkit:begin <ID>` | `// codkit:end <ID>` |

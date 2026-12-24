@@ -9,7 +9,12 @@ import { STANDARD_IMAGE_CODECS } from '@codkit/type-api';
 import type { BrandImagesArea, ImageTargetPattern } from '@codkit/type-api';
 import type { BraveTypeConfig } from './configSchema.ts';
 
-const WORDMARK_EXCLUDE = ['product_logo_name_22.png', 'product_logo_name_22_white.png', 'product_logo_name_48.png'];
+const WORDMARK_EXCLUDE = [
+	'product_logo_name_22.png',
+	'product_logo_name_22_white.png',
+	'product_logo_name_48.png',
+	'product_logo_white.png'
+];
 
 function chromiumBaseTargets(): readonly ImageTargetPattern[] {
 	return [
@@ -189,6 +194,13 @@ function braveThemeTargets(braveDir: string, theme: 'brave' | 'brave_origin'): r
 			exclude: ['product_logo_22_mono.png']
 		},
 		{
+			family: 'icon',
+			path: `${braveDir}/app/theme/${theme}/product_logo*.svg`,
+			glob: true,
+			kind: 'svg',
+			role: `Cross-platform (${label}): vector product logo`
+		},
+		{
 			family: 'icon-mono',
 			path: `${braveDir}/app/theme/${theme}/product_logo_22_mono*.png`,
 			glob: true,
@@ -205,11 +217,41 @@ function braveThemeTargets(braveDir: string, theme: 'brave' | 'brave_origin'): r
 		},
 		{
 			family: 'icon',
+			path: `${braveDir}/app/theme/default_100_percent/${theme}/linux/product_logo_*.png`,
+			glob: true,
+			kind: 'png',
+			role: `Linux UI 1x (${label}): compact channel product logos`
+		},
+		{
+			family: 'icon',
 			path: `${braveDir}/app/theme/default_200_percent/${theme}/product_logo_*.png`,
 			glob: true,
 			kind: 'png',
 			role: `UI 2x (${label}): compact HiDPI product logos`,
 			exclude: WORDMARK_EXCLUDE
+		},
+		{
+			family: 'icon',
+			path: `${braveDir}/app/theme/default_200_percent/${theme}/linux/product_logo_*.png`,
+			glob: true,
+			kind: 'png',
+			role: `Linux UI 2x (${label}): compact HiDPI channel product logos`
+		},
+		{
+			family: 'wordmark',
+			path: `${braveDir}/app/theme/default_100_percent/${theme}/product_logo_white*.png`,
+			glob: true,
+			kind: 'png',
+			role: `UI 1x (${label}): dark-surface horizontal wordmark`,
+			artworkFromStem: { strip: '' }
+		},
+		{
+			family: 'wordmark',
+			path: `${braveDir}/app/theme/default_200_percent/${theme}/product_logo_white*.png`,
+			glob: true,
+			kind: 'png',
+			role: `UI 2x (${label}): dark-surface horizontal wordmark`,
+			artworkFromStem: { strip: '' }
 		},
 		{
 			family: 'wordmark',
@@ -242,32 +284,36 @@ export const familyNotes: readonly string[] = [
 function stagedComponentLogoTargets(): readonly ImageTargetPattern[] {
 	return [
 		{
-			family: 'icon',
+			family: 'wordmark',
 			path: 'components/resources/default_100_percent/chromium/product_logo.png',
 			glob: false,
 			kind: 'png',
-			role: 'UI 1x: about:version product logo'
+			role: 'UI 1x: about:version horizontal product wordmark',
+			artworkFromStem: { strip: '' }
 		},
 		{
-			family: 'icon',
+			family: 'wordmark',
 			path: 'components/resources/default_200_percent/chromium/product_logo.png',
 			glob: false,
 			kind: 'png',
-			role: 'UI 2x: about:version product logo'
+			role: 'UI 2x: about:version horizontal product wordmark',
+			artworkFromStem: { strip: '' }
 		},
 		{
-			family: 'icon',
+			family: 'wordmark',
 			path: 'components/resources/default_100_percent/chromium/product_logo_white.png',
 			glob: false,
 			kind: 'png',
-			role: 'UI 1x: dark-surface product logo'
+			role: 'UI 1x: dark-surface about:version horizontal product wordmark',
+			artworkFromStem: { strip: '' }
 		},
 		{
-			family: 'icon',
+			family: 'wordmark',
 			path: 'components/resources/default_200_percent/chromium/product_logo_white.png',
 			glob: false,
 			kind: 'png',
-			role: 'UI 2x: dark-surface product logo'
+			role: 'UI 2x: dark-surface about:version horizontal product wordmark',
+			artworkFromStem: { strip: '' }
 		},
 		{
 			family: 'icon',
@@ -282,6 +328,48 @@ function stagedComponentLogoTargets(): readonly ImageTargetPattern[] {
 			glob: false,
 			kind: 'png',
 			role: 'UI 2x: internal WebUI product favicon'
+		},
+		{
+			family: 'icon',
+			path: 'chrome/app/theme/default_100_percent/common/favicon_ntp.png',
+			glob: false,
+			kind: 'png',
+			role: 'UI 1x: New Tab Page favicon'
+		},
+		{
+			family: 'icon',
+			path: 'chrome/app/theme/default_200_percent/common/favicon_ntp.png',
+			glob: false,
+			kind: 'png',
+			role: 'UI 2x: New Tab Page favicon'
+		},
+		{
+			family: 'icon',
+			path: 'brave/components/resources/default_100_percent/favicon_ntp_dark.png',
+			glob: false,
+			kind: 'png',
+			role: 'UI 1x: Brave themed New Tab Page dark favicon'
+		},
+		{
+			family: 'icon',
+			path: 'brave/components/resources/default_100_percent/favicon_ntp_light.png',
+			glob: false,
+			kind: 'png',
+			role: 'UI 1x: Brave themed New Tab Page light favicon'
+		},
+		{
+			family: 'icon',
+			path: 'brave/components/resources/default_200_percent/favicon_ntp_dark.png',
+			glob: false,
+			kind: 'png',
+			role: 'UI 2x: Brave themed New Tab Page dark favicon'
+		},
+		{
+			family: 'icon',
+			path: 'brave/components/resources/default_200_percent/favicon_ntp_light.png',
+			glob: false,
+			kind: 'png',
+			role: 'UI 2x: Brave themed New Tab Page light favicon'
 		},
 		{
 			family: 'icon',

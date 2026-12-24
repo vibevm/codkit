@@ -915,7 +915,7 @@
         },
         {
           "path": "dist/brandImages.js",
-          "sha256": "24cb6120f34c816789e53e2a7132ff6d158f3fb8c99e180fbdb9574c2e5777cf"
+          "sha256": "c0c0d5fcee8db2293e0c1f4b737039ebee23c60d3a7b86549e8c13caf980d5d0"
         },
         {
           "path": "dist/braveBranding.js",
@@ -983,7 +983,7 @@
         },
         {
           "path": "src/brandImages.ts",
-          "sha256": "299b67f964c7327959b702d625ca52474ada30793aa0b235449f085e870e5484"
+          "sha256": "2953f5631652040a1399b0e35f5d7986a427bde15804af25e0cd9a8dfdedf3ac"
         },
         {
           "path": "src/braveBranding.ts",
