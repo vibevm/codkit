@@ -27,6 +27,20 @@ export type UpstreamBaseFileRewrite = {
 	readonly mode?: '100644' | '100755';
 };
 
+/** One batched non-patch file overlay streamed as a single deterministic commit. */
+export type UpstreamBaseFileBatch = {
+	/** Stable identifier recorded in `Codkit-Upstream-Layer:` trailer. */
+	readonly id: string;
+	/** Commit subject suffix (`"<layerName>: <subject>"`). */
+	readonly subject: string;
+	/** Files written by this batch commit in deterministic UTF-8 path order. */
+	readonly files: readonly {
+		readonly targetPath: string;
+		readonly bytes: Uint8Array;
+		readonly mode?: '100644' | '100755';
+	}[];
+};
+
 /** Per-repository upstream-base patches and explicit rewrites. */
 export type UpstreamBaseRepoSpec = {
 	/** Canonical repo prefix: `"//"` for root or `"//<rel>"` for a nested child repo. */
@@ -35,6 +49,8 @@ export type UpstreamBaseRepoSpec = {
 	readonly patches: readonly UpstreamBasePatchSpec[];
 	/** Optional explicit non-patch file rewrites streamed after `patches`. */
 	readonly fileRewrites?: readonly UpstreamBaseFileRewrite[];
+	/** Optional batched non-patch file overlays streamed after `fileRewrites` (1 commit per batch). */
+	readonly fileBatches?: readonly UpstreamBaseFileBatch[];
 };
 
 /** An excluded nested Git repository (not a `160000` gitlink in the root repo). */
@@ -75,6 +91,8 @@ export type UpstreamBaseContext = {
 	readonly rawPinSha: string;
 	/** Read raw blob bytes at `<ref>:<path>` from a Git repository (returns null if absent). */
 	readonly readGitFile: (repoDir: string, ref: string, path: string) => Uint8Array | null;
+	/** Optional batched blob reader (`<ref>:<path>`) avoiding per-file Git spawns; missing paths are omitted. */
+	readonly readGitFiles?: (repoDir: string, ref: string, paths: readonly string[]) => ReadonlyMap<string, Uint8Array>;
 	/** List file paths recursively at `<ref>` under optional prefix (sorted by UTF-8 bytes). */
 	readonly listGitTree: (repoDir: string, ref: string, prefix?: string) => readonly string[];
 };

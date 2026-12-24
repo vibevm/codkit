@@ -328,6 +328,25 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 			);
 		}
 	}
+	const maxTouchedSource = options.type.layout.maxTouchedSourceFiles;
+	if (maxTouchedSource !== undefined) {
+		const touchedSource = collectTouchedUpstreamFiles({
+			patchTargets: patches.map((entry) => entry.patch.targetPath),
+			ruleTargets: rules.map((rule) => rule.target),
+			overlayTargets: overlays.map((overlay) => overlay.target),
+			resourceTargets: [],
+			removedPaths: removed.entries.filter((entry) => entry.kind === 'file' || entry.kind === 'directory').map((entry) => entry.target)
+		});
+		if (touchedSource.length > maxTouchedSource) {
+			findings.push(
+				finding(
+					'PATCH-BUDGET',
+					`touched upstream source files ${touchedSource.length}/${maxTouchedSource} exceeds the configured budget`,
+					'move logic into delta/own or raise maxTouchedSourceFiles in typeConfig'
+				)
+			);
+		}
+	}
 
 	// (h3c) Family-specific own-code & upstream-base delta verification.
 	if (options.type.layers.verifyOwn !== undefined || options.type.upstreamBase?.verifyDelta !== undefined) {

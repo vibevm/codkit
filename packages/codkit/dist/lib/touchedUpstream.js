@@ -40,3 +40,18 @@ export function touchedUpstreamFilesOf(patchesDir, type) {
         removedPaths: removed.filter((entry) => entry.kind === 'file' || entry.kind === 'directory').map((entry) => entry.target)
     });
 }
+/** Distinct upstream source paths (patches, rules, overlays, removed), excluding resource replacements. */
+export function touchedUpstreamSourceFilesOf(patchesDir, type) {
+    const conventions = loadConventions(type, patchesDir);
+    const patches = loadPatches(patchesDir, conventions);
+    const rules = loadRules(patchesDir);
+    const overlays = loadOverlays(patchesDir, type);
+    const removed = loadRemoved(patchesDir).entries;
+    return collectTouchedUpstreamFiles({
+        patchTargets: patches.map((entry) => entry.patch.targetPath),
+        ruleTargets: rules.map((rule) => rule.target),
+        overlayTargets: overlays.map((overlay) => overlay.target),
+        resourceTargets: [],
+        removedPaths: removed.filter((entry) => entry.kind === 'file' || entry.kind === 'directory').map((entry) => entry.target)
+    });
+}

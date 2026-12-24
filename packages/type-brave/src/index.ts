@@ -100,4 +100,5 @@ export {
 	makeLicensing
 } from './licensing.ts';
 export { standards } from './standards.ts';
+export { planBraveBrandingBatch } from './braveBranding.ts';
 export { makeUpstreamBase, planBraveUpstreamBase, verifyBraveDelta, verifyBraveTree } from './upstreamBase.ts';

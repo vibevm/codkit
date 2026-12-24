@@ -77,6 +77,7 @@ export function createUpstreamBaseContext(treeDir: string, rawPinSha: string): U
 		treeDir,
 		rawPinSha,
 		readGitFile: (repoDir, ref, path) => readGitBlobBytes(repoDir, ref, path),
+		readGitFiles: (repoDir, ref, paths) => readGitBlobBytesBatch(repoDir, ref, paths),
 		listGitTree: (repoDir, ref, prefix) => listGitTreePaths(repoDir, ref, prefix)
 	};
 }
@@ -84,6 +85,47 @@ export function createUpstreamBaseContext(treeDir: string, rawPinSha: string): U
 export function readGitBlobBytes(repoDir: string, ref: string, path: string): Uint8Array | null {
 	const result = runGitBytes({ args: ['cat-file', 'blob', `${ref}:${path}`], cwd: repoDir });
 	return result.status === 0 ? result.stdout : null;
+}
+
+const CAT_FILE_BATCH_CHUNK = 500;
+const CAT_FILE_BATCH_BUFFER = 256 * 1024 * 1024;
+
+export function readGitBlobBytesBatch(repoDir: string, ref: string, paths: readonly string[]): ReadonlyMap<string, Uint8Array> {
+	const unique = [...new Set(paths)].filter((entry) => entry !== '' && !entry.includes('\n') && !entry.includes('\0'));
+	const blobs = new Map<string, Uint8Array>();
+	for (let index = 0; index < unique.length; index += CAT_FILE_BATCH_CHUNK) {
+		const chunk = unique.slice(index, index + CAT_FILE_BATCH_CHUNK);
+		const input = `${chunk.map((entry) => `${ref}:${entry}`).join('\n')}\n`;
+		const result = runGitBytes({ args: ['cat-file', '--batch'], cwd: repoDir, input, maxBuffer: CAT_FILE_BATCH_BUFFER });
+		if (result.status !== 0) {
+			for (const entry of chunk) {
+				const single = readGitBlobBytes(repoDir, ref, entry);
+				if (single !== null) blobs.set(entry, single);
+			}
+			continue;
+		}
+		const out = Buffer.from(result.stdout.buffer, result.stdout.byteOffset, result.stdout.byteLength);
+		let at = 0;
+		for (const entry of chunk) {
+			if (at >= out.length) break;
+			const eol = out.indexOf(0x0a, at);
+			if (eol === -1) break;
+			const header = out.toString('utf8', at, eol);
+			if (header.endsWith(' missing')) {
+				at = eol + 1;
+				continue;
+			}
+			const parts = header.split(' ');
+			const size = Number.parseInt(parts[2] ?? '', 10);
+			if (parts[1] !== 'blob' || !Number.isInteger(size) || size < 0) {
+				at = eol + 1;
+				continue;
+			}
+			blobs.set(entry, new Uint8Array(out.subarray(eol + 1, eol + 1 + size)));
+			at = eol + 1 + size + 1;
+		}
+	}
+	return blobs;
 }
 
 export function gitPathExistsAtRef(repoDir: string, ref: string, path: string): boolean {
@@ -301,6 +343,11 @@ export function readUpstreamBaseBlob(options: {
 	const spec = state.plan.repos.find((entry) => entry.repo === options.repo);
 	if (spec === undefined) return readGitBlobBytes(repoDir, rawPin, options.innerPath);
 
+	for (const batch of [...(spec.fileBatches ?? [])].reverse()) {
+		const found = batch.files.find((entry) => entry.targetPath === options.innerPath);
+		if (found !== undefined) return found.bytes;
+	}
+
 	const rewrite = [...(spec.fileRewrites ?? [])].reverse().find((entry) => entry.targetPath === options.innerPath);
 	if (rewrite !== undefined) return rewrite.bytes;
 
@@ -385,6 +432,18 @@ function buildRepoBaseBranch(options: {
 				`Codkit-Upstream-Base-Pin: ${options.plan.layerPin}`
 			].join('\n'),
 			changes: [{ path: rewrite.targetPath, mode: rewrite.mode ?? '100644', bytes: rewrite.bytes }]
+		});
+	}
+	for (const batch of options.spec.fileBatches ?? []) {
+		if (batch.files.length === 0) continue;
+		commits.push({
+			message: [
+				`${options.plan.layerName}: ${batch.subject}`,
+				'',
+				`Codkit-Upstream-Layer: ${batch.id}`,
+				`Codkit-Upstream-Base-Pin: ${options.plan.layerPin}`
+			].join('\n'),
+			changes: batch.files.map((entry) => ({ path: entry.targetPath, mode: entry.mode ?? '100644', bytes: entry.bytes }))
 		});
 	}
 	if (options.trailingCommit !== undefined) {

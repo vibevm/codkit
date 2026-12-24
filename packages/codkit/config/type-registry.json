@@ -780,7 +780,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "604133d48884595b27ad4b02ae1bc7902319531d53e70afbc6137153815da660"
+          "sha256": "eed131d1a2191faac93029611af9d38a9c49fe5148f6ae6ee187044825108e5a"
         },
         {
           "path": "dist/conventions.js",
@@ -804,7 +804,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "ec66c407319c5d4cfd58b976e504cbd506da82e39665989e92476a086aaf96a9"
+          "sha256": "ae86a6a0712684dd2be7f4d73237a7b0f9612eafa410a99b9191a5587bb62379"
         },
         {
           "path": "dist/licensing.js",
@@ -836,7 +836,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "d23189778ed4f665c2602e792f4f438545ac6f2e73b0fbe640e2d7e514f7c92c"
+          "sha256": "f4f070a1bd3ab7f4dd0bd2287ec3f290f759851059ea2910ad9475ab9bc59294"
         },
         {
           "path": "src/conventions.ts",
@@ -860,7 +860,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "98cdd9f6926de6acf0d8fd72fe0665782bffc5f632ecdfe99e7f7eef68478513"
+          "sha256": "be0414220f433f6c6bbc58beaff94dee91f3057a7d2c68f6b77d13d014f55b78"
         },
         {
           "path": "src/licensing.ts",
@@ -915,7 +915,11 @@
         },
         {
           "path": "dist/brandImages.js",
-          "sha256": "c608e87772b2232d401830aed44a9fec208343f38fa80eef024732821b877d89"
+          "sha256": "24cb6120f34c816789e53e2a7132ff6d158f3fb8c99e180fbdb9574c2e5777cf"
+        },
+        {
+          "path": "dist/braveBranding.js",
+          "sha256": "ed1b4288153daf6028a881ffd070e2624bb967f5fec86bda3ba789b45f6b6059"
         },
         {
           "path": "dist/bravePatches.js",
@@ -927,7 +931,7 @@
         },
         {
           "path": "dist/configSchema.js",
-          "sha256": "f8f200a381b364b6fa02ed9c6f08a56a101c99a26f5af4cb12e003a1f85e5d84"
+          "sha256": "473ddb0e01df70ffb1f15f2eaea6a665e7a31a60dd07f7e02b9dc721c76721db"
         },
         {
           "path": "dist/conventions.js",
@@ -943,7 +947,7 @@
         },
         {
           "path": "dist/index.js",
-          "sha256": "15580024c52786e876ddd1dadf25cefb7af103288ea0a04d7d25a8bf4ee015b7"
+          "sha256": "5e3be8ec5d3cde5c2e5a48775732c021777acc4450487e69ed873065865b962d"
         },
         {
           "path": "dist/layers.js",
@@ -951,7 +955,7 @@
         },
         {
           "path": "dist/layout.js",
-          "sha256": "110f577c136081b7de73ca5f6e53b9442739a06d9df85fb4e88791bcbe544392"
+          "sha256": "80ef9f25bd91491d0918db1f9fedf7f11d8f5f1e19c44c6075ff00117940b889"
         },
         {
           "path": "dist/licensing.js",
@@ -963,7 +967,7 @@
         },
         {
           "path": "dist/upstreamBase.js",
-          "sha256": "6b8db85312c54f898d24037a2fe51a98fc9468a4f1ccfed5f24e9c2f2e830063"
+          "sha256": "f7b30efb2e26d9d6b3bc4dd7b8c22a88dd3083a0a60f4e6a2d96c6037df63bf0"
         },
         {
           "path": "npm-shrinkwrap.json",
@@ -979,7 +983,11 @@
         },
         {
           "path": "src/brandImages.ts",
-          "sha256": "743f032412246f9ba395543d2e6853b4b3c1961186de3572f8f7eb31d0a1c3fe"
+          "sha256": "299b67f964c7327959b702d625ca52474ada30793aa0b235449f085e870e5484"
+        },
+        {
+          "path": "src/braveBranding.ts",
+          "sha256": "96253703a73dd1b405a73189f7824b5e88e2d0712164117553cb35619cb3e3a1"
         },
         {
           "path": "src/bravePatches.ts",
@@ -991,7 +999,7 @@
         },
         {
           "path": "src/configSchema.ts",
-          "sha256": "3c8ce386f7640233dbe3ec4091bed30333cf18a093917d9fd59fab440b1aeeee"
+          "sha256": "a5d645043f81c3e6a55ac92f2a27bb839d5beb58d87950b73244b88bdb33b90c"
         },
         {
           "path": "src/conventions.ts",
@@ -1007,7 +1015,7 @@
         },
         {
           "path": "src/index.ts",
-          "sha256": "b01672a4bafe7e6520b1b4c9135ff71dece9754d3b0e5503cb9ccdfb4c42687e"
+          "sha256": "782dfb2c3129dafaaa20f6e001aded976ad011176d29db9fd7272f1c821b0978"
         },
         {
           "path": "src/layers.ts",
@@ -1015,7 +1023,7 @@
         },
         {
           "path": "src/layout.ts",
-          "sha256": "6250a5895129982c698c0d40c778e77a06a269e33c6dbbf8cef1d7884a61b97c"
+          "sha256": "3501e4c8b2d6e93137c077b4617cae7de0254d5537289f01a571b2ca0dff3a85"
         },
         {
           "path": "src/licensing.ts",
@@ -1027,7 +1035,7 @@
         },
         {
           "path": "src/upstreamBase.ts",
-          "sha256": "4747ea2a8a7ea0cda905e8de31a091acad7adcd79dadc7599bcc96869bc1345c"
+          "sha256": "8ddeca881aba9561aa0a599b1dc07a8ae4f75d7c9c13f1483a59f079b1bad047"
         },
         {
           "path": "type-manifest.json",

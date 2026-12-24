@@ -13,6 +13,7 @@ import {
 	extractBraveGuardTestIds,
 	extractPatchTargetPath,
 	parseRepositoriesCfg,
+	planBraveBrandingBatch,
 	projectType,
 	projectTypeFor,
 	renderBraveChromeVersion
@@ -262,8 +263,8 @@ describe('Origin GN preset, build scripts, guard tests, and advisory readers', (
 				'/third_party/llvm-build/Release+Asserts/',
 				'/third_party/rust-toolchain/'
 			]);
-			expect(BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS.enable_brave_vpn_v1).toBe(false);
-			expect(BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS.enable_brave_vpn_v2).toBe(false);
+			expect(BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS['enable_brave_vpn_v1']).toBe(false);
+			expect(BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS['enable_brave_vpn_v2']).toBe(false);
 
 			const run = spawnSync(
 				process.execPath,
@@ -286,5 +287,49 @@ describe('Origin GN preset, build scripts, guard tests, and advisory readers', (
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
+	});
+
+	it('plans pure-Git Brave branding & l10n overlay batches and exposes maxTouchedSourceFiles', () => {
+		const parsed = configSchema.parse({
+			ownRoot: 'vibevm',
+			brave: { tag: 'v1.101.68', sha: SHA_A },
+			maxTouchedSourceFiles: 25
+		});
+		const configured = projectTypeFor(parsed);
+		expect(configured.layout.maxTouchedSourceFiles).toBe(25);
+
+		const braveBlobs = new Map<string, Uint8Array>([
+			['app/resources/locale_settings_linux.grd', Buffer.from('<grit>brave linux</grit>')],
+			['app/resources/brave_origin_strings_en-GB.xtb', Buffer.from('<translationbundle/>')],
+			['app/brave_origin_strings.grd', Buffer.from('<grit>origin</grit>')],
+			['app/theme/brave_origin/BRANDING', Buffer.from('PRODUCT_FULLNAME=Brave Origin\n')],
+			['app/theme/default_100_percent/brave_origin/product_logo_name_48.png', Buffer.from('PNG1')],
+			['build/chromium/resources/README.md', Buffer.from('ignore')],
+			['build/chromium/resources/chrome/app/theme/default_100_percent/common/save_card.png', Buffer.from('PNG2')]
+		]);
+		const chromiumBlobs = new Map<string, Uint8Array>([
+			['chrome/app/resources/locale_settings_linux.grd', Buffer.from('<grit><part file="extra.grdp"/></grit>')]
+		]);
+		const batch = planBraveBrandingBatch(
+			parsed,
+			{
+				treeDir: '/tmp/src',
+				rawPinSha: SHA_B,
+				readGitFile: (dir, _ref, path) => (dir.endsWith('/brave') ? (braveBlobs.get(path) ?? null) : (chromiumBlobs.get(path) ?? null)),
+				listGitTree: (_dir, _ref, prefix) =>
+					[...braveBlobs.keys()].filter((p) => prefix === undefined || p === prefix || p.startsWith(`${prefix}/`)).sort()
+			},
+			'/tmp/src/brave'
+		);
+		expect(batch).not.toBeNull();
+		expect(batch?.id).toBe('brave/branding-l10n');
+		const targets = batch?.files.map((f) => f.targetPath) ?? [];
+		expect(targets).toContain('chrome/app/resources/locale_settings_linux.grd');
+		expect(targets).toContain('chrome/app/resources/brave_origin_strings_en-GB.xtb');
+		expect(targets).toContain('chrome/app/brave_origin_strings.grd');
+		expect(targets).toContain('chrome/app/theme/brave_origin/BRANDING');
+		expect(targets).toContain('components/resources/default_100_percent/chromium/product_logo.png');
+		expect(targets).toContain('chrome/app/theme/default_100_percent/common/save_card.png');
+		expect(targets).not.toContain('README.md');
 	});
 });

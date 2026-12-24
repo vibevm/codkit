@@ -57,4 +57,5 @@ export { explainBravePath, makeLayers, shadowUpstreamPath, verifyShadowOverrides
 export { DEFAULT_CLEANUP_WHITELIST, FORBIDDEN_PATCH_TARGETS, makeLayout, ownRootProblem, RESERVED_UPSTREAM_TOP_LEVEL } from './layout.js';
 export { COMPONENT_LICENCE_DIRECTORY, DEFAULT_BRAVE_COMPONENT, DEFAULT_UPSTREAM_COMPONENT, DEFAULT_UPSTREAM_LICENCE_FILE, LICENCE_GUARD_PATH, makeLicensing } from './licensing.js';
 export { standards } from './standards.js';
+export { planBraveBrandingBatch } from './braveBranding.js';
 export { makeUpstreamBase, planBraveUpstreamBase, verifyBraveDelta, verifyBraveTree } from './upstreamBase.js';

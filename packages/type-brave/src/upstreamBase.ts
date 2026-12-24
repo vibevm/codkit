@@ -12,12 +12,14 @@ import type {
 	UpstreamBaseContext,
 	UpstreamBaseDeltaContext,
 	UpstreamBaseDeltaProblem,
+	UpstreamBaseFileBatch,
 	UpstreamBaseFileRewrite,
 	UpstreamBaseLayerRefContext,
 	UpstreamBasePatchSpec,
 	UpstreamBasePlan,
 	UpstreamBaseRepoSpec
 } from '@codkit/type-api';
+import { planBraveBrandingBatch } from './braveBranding.ts';
 import {
 	bravePlasterPathForTarget,
 	braveShadowPathForTarget,
@@ -66,6 +68,7 @@ export function planBraveUpstreamBase(config: BraveTypeConfig, ctx: UpstreamBase
 
 	const repos: UpstreamBaseRepoSpec[] = [];
 	const rootRewrites: UpstreamBaseFileRewrite[] = [];
+	const rootBatches: UpstreamBaseFileBatch[] = [];
 	if (config.brave.applyVersionUpdate !== false) {
 		const pkgBytes = ctx.readGitFile(braveDir, braveSha, 'package.json');
 		const rawChromeBytes = ctx.readGitFile(ctx.treeDir, ctx.rawPinSha, 'chrome/VERSION');
@@ -92,8 +95,13 @@ export function planBraveUpstreamBase(config: BraveTypeConfig, ctx: UpstreamBase
 			}
 		}
 	}
+	const brandingBatch = planBraveBrandingBatch(config, ctx, braveDir);
+	if (brandingBatch !== null) {
+		rootBatches.push(brandingBatch);
+	}
 
-	let rootIncluded = false;
+	const allDirectPatchPaths: string[] = [];
+	const repoDirectPatches = new Map<string, readonly string[]>();
 	for (const repo of listedRepos) {
 		const expectedDir = repo === '//' ? 'patches' : `patches/${repo.slice(2)}`;
 		const directPatches = allPatchFiles
@@ -103,11 +111,20 @@ export function planBraveUpstreamBase(config: BraveTypeConfig, ctx: UpstreamBase
 				return (slash < 0 ? '' : file.slice(0, slash)) === expectedDir;
 			})
 			.sort((left, right) => Buffer.from(left, 'utf8').compare(Buffer.from(right, 'utf8')));
+		repoDirectPatches.set(repo, directPatches);
+		for (const file of directPatches) allDirectPatchPaths.push(file);
+	}
+	const patchBlobMap =
+		ctx.readGitFiles !== undefined && allDirectPatchPaths.length > 0 ? ctx.readGitFiles(braveDir, braveSha, allDirectPatchPaths) : null;
+
+	let rootIncluded = false;
+	for (const repo of listedRepos) {
+		const directPatches = repoDirectPatches.get(repo) ?? [];
 
 		const patches: UpstreamBasePatchSpec[] = [];
 		hash.update(`repo:${repo}\0`);
 		for (const file of directPatches) {
-			const patchBytes = ctx.readGitFile(braveDir, braveSha, file);
+			const patchBytes = patchBlobMap !== null ? (patchBlobMap.get(file) ?? null) : ctx.readGitFile(braveDir, braveSha, file);
 			if (patchBytes === null) {
 				throw new Error(`cannot read ${config.brave.dir}/${file} at ${braveSha.slice(0, 12)}`);
 			}
@@ -117,24 +134,43 @@ export function planBraveUpstreamBase(config: BraveTypeConfig, ctx: UpstreamBase
 			hash.update(`patch:${id}\0${targetPath}\0${sha256Hex(patchBytes)}\0`);
 		}
 		const rewrites = repo === '//' ? rootRewrites : [];
+		const batches = repo === '//' ? rootBatches : [];
 		if (repo === '//') rootIncluded = true;
 		for (const rw of rewrites) {
 			hash.update(`rewrite:${rw.id}\0${rw.targetPath}\0${rw.mode ?? '100644'}\0${sha256Hex(rw.bytes)}\0`);
 		}
-		if (patches.length > 0 || rewrites.length > 0) {
+		for (const batch of batches) {
+			hash.update(`batch:${batch.id}\0${batch.subject}\0`);
+			for (const entry of batch.files) {
+				hash.update(`file:${entry.targetPath}\0${entry.mode ?? '100644'}\0${sha256Hex(entry.bytes)}\0`);
+			}
+		}
+		if (patches.length > 0 || rewrites.length > 0 || batches.length > 0) {
 			repos.push({
 				repo,
 				patches,
-				...(rewrites.length === 0 ? {} : { fileRewrites: rewrites })
+				...(rewrites.length === 0 ? {} : { fileRewrites: rewrites }),
+				...(batches.length === 0 ? {} : { fileBatches: batches })
 			});
 		}
 	}
-	if (!rootIncluded && rootRewrites.length > 0) {
+	if (!rootIncluded && (rootRewrites.length > 0 || rootBatches.length > 0)) {
 		hash.update('repo://\0');
 		for (const rw of rootRewrites) {
 			hash.update(`rewrite:${rw.id}\0${rw.targetPath}\0${rw.mode ?? '100644'}\0${sha256Hex(rw.bytes)}\0`);
 		}
-		repos.unshift({ repo: '//', patches: [], fileRewrites: rootRewrites });
+		for (const batch of rootBatches) {
+			hash.update(`batch:${batch.id}\0${batch.subject}\0`);
+			for (const entry of batch.files) {
+				hash.update(`file:${entry.targetPath}\0${entry.mode ?? '100644'}\0${sha256Hex(entry.bytes)}\0`);
+			}
+		}
+		repos.unshift({
+			repo: '//',
+			patches: [],
+			...(rootRewrites.length === 0 ? {} : { fileRewrites: rootRewrites }),
+			...(rootBatches.length === 0 ? {} : { fileBatches: rootBatches })
+		});
 	}
 
 	const externalRepos = [{ repo: `//${config.brave.dir}`, pinSha: braveSha }];

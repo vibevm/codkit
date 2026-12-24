@@ -230,10 +230,70 @@ export const familyNotes = [
     'wordmark: horizontal product wordmark variants (100% and 200% scale, light and dark surfaces)',
     'filetype: Windows shell icons for documents, PDFs, incognito windows and web apps'
 ];
+function stagedComponentLogoTargets() {
+    return [
+        {
+            family: 'icon',
+            path: 'components/resources/default_100_percent/chromium/product_logo.png',
+            glob: false,
+            kind: 'png',
+            role: 'UI 1x: about:version product logo'
+        },
+        {
+            family: 'icon',
+            path: 'components/resources/default_200_percent/chromium/product_logo.png',
+            glob: false,
+            kind: 'png',
+            role: 'UI 2x: about:version product logo'
+        },
+        {
+            family: 'icon',
+            path: 'components/resources/default_100_percent/chromium/product_logo_white.png',
+            glob: false,
+            kind: 'png',
+            role: 'UI 1x: dark-surface product logo'
+        },
+        {
+            family: 'icon',
+            path: 'components/resources/default_200_percent/chromium/product_logo_white.png',
+            glob: false,
+            kind: 'png',
+            role: 'UI 2x: dark-surface product logo'
+        },
+        {
+            family: 'icon',
+            path: 'components/resources/default_100_percent/chromium/favicon_product.png',
+            glob: false,
+            kind: 'png',
+            role: 'UI 1x: internal WebUI product favicon'
+        },
+        {
+            family: 'icon',
+            path: 'components/resources/default_200_percent/chromium/favicon_product.png',
+            glob: false,
+            kind: 'png',
+            role: 'UI 2x: internal WebUI product favicon'
+        },
+        {
+            family: 'icon',
+            path: 'ui/webui/resources/images/chrome_logo_dark.svg',
+            glob: false,
+            kind: 'svg',
+            role: 'WebUI: dark-mode product logo SVG'
+        }
+    ];
+}
 export function makeBrandImages(config) {
     const braveDir = config.brave.dir;
     return {
-        targets: [...chromiumBaseTargets(), ...braveThemeTargets(braveDir, 'brave'), ...braveThemeTargets(braveDir, 'brave_origin')],
+        targets: [
+            ...chromiumBaseTargets(),
+            ...braveThemeTargets(braveDir, 'brave'),
+            ...braveThemeTargets(braveDir, 'brave_origin'),
+            ...braveThemeTargets('chrome', 'brave'),
+            ...braveThemeTargets('chrome', 'brave_origin'),
+            ...stagedComponentLogoTargets()
+        ],
         codecs,
         familyNotes
     };

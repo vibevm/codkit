@@ -116,6 +116,13 @@ export function validateUpstreamBasePlan(plan) {
             if (pathErr !== null)
                 throw ckError('ARTIFACT-BROKEN', `invalid upstream-base rewrite target "${rewrite.targetPath}": ${pathErr}`);
         }
+        for (const batch of spec.fileBatches ?? []) {
+            for (const entry of batch.files) {
+                const pathErr = repoRelativePathProblem(entry.targetPath);
+                if (pathErr !== null)
+                    throw ckError('ARTIFACT-BROKEN', `invalid upstream-base batch target "${entry.targetPath}": ${pathErr}`);
+            }
+        }
     }
 }
 function readPinTargets(repoDir, rawPinSha, targets) {

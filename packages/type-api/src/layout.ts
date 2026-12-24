@@ -115,6 +115,13 @@ export type LayoutArea = {
 	 * exceeded (`CK-E-PATCH-BUDGET`).
 	 */
 	readonly maxTouchedUpstreamFiles?: number;
+	/**
+	 * Optional budget for distinct upstream source files touched across patches,
+	 * rules, overlays, and removed files (excluding `delta/resources` binary/brand
+	 * replacements and own code). Reported by `status` and enforced by `verify`
+	 * (`CK-E-PATCH-BUDGET`).
+	 */
+	readonly maxTouchedSourceFiles?: number;
 	/** Paths a patch may never target, over and above the overlay targets. */
 	readonly forbiddenPatchTargets: readonly string[];
 };

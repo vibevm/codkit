@@ -38,7 +38,7 @@ import { overlayMaterializationClassifier, overlayVarContext, pinCommitDate, pat
 import { readSyncTransaction } from '../lib/syncTransaction.js';
 import { classifyTargets, loadedFrom, loadedFromLabel, movedArtifactsOf } from '../lib/syncMerge.js';
 import { foreignCommits } from '../lib/treeCommits.js';
-import { touchedUpstreamFilesOf } from '../lib/touchedUpstream.js';
+import { touchedUpstreamFilesOf, touchedUpstreamSourceFilesOf } from '../lib/touchedUpstream.js';
 import { buildSubrepoFastPathChecks } from '../lib/subrepoSync.js';
 import { formatSubrepoIndexLine, scanDormantSubrepos } from '../lib/subrepoIndex.js';
 import { declaredChildRepos, isMultiRepoType, repoRelPath } from '../lib/subrepoMap.js';
@@ -231,6 +231,11 @@ async function run(ctx) {
     if (maxTouchedUpstreamFiles !== undefined && touchedUpstreamFiles !== undefined) {
         ctx.out.info(`touched upstream files: ${touchedUpstreamFiles}/${maxTouchedUpstreamFiles}`);
     }
+    const maxTouchedSourceFiles = requireProjectType(ctx).layout.maxTouchedSourceFiles;
+    const touchedUpstreamSourceFiles = maxTouchedSourceFiles === undefined ? undefined : touchedUpstreamSourceFilesOf(ctx.patchesDir, requireProjectType(ctx)).length;
+    if (maxTouchedSourceFiles !== undefined && touchedUpstreamSourceFiles !== undefined) {
+        ctx.out.info(`touched upstream source files: ${touchedUpstreamSourceFiles}/${maxTouchedSourceFiles}`);
+    }
     // 3a. Of the changed upstream files, the ones that are not somebody's edit at
     // all but the packaging state codkit itself writes (PROP-005
     // ##OVERLAY-KNOWN-MATERIALIZATION). `save` has nothing to do with such a
@@ -280,6 +285,9 @@ async function run(ctx) {
         ...(maxTouchedUpstreamFiles === undefined || touchedUpstreamFiles === undefined
             ? {}
             : { touchedUpstreamFiles, maxTouchedUpstreamFiles }),
+        ...(maxTouchedSourceFiles === undefined || touchedUpstreamSourceFiles === undefined
+            ? {}
+            : { touchedUpstreamSourceFiles, maxTouchedSourceFiles }),
         ...(subrepoReport !== null && subrepoReport.active
             ? {
                 subrepoIndex: {

@@ -97,6 +97,7 @@ export type {
 	UpstreamBaseDeltaContext,
 	UpstreamBaseDeltaProblem,
 	UpstreamBaseExternalRepo,
+	UpstreamBaseFileBatch,
 	UpstreamBaseFileRewrite,
 	UpstreamBaseLayerRefContext,
 	UpstreamBasePatchSpec,

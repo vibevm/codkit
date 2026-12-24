@@ -133,6 +133,7 @@ export function makeLayout(config) {
         protectNestedGitRepos: true,
         patchedRepos,
         ...(config.maxTouchedUpstreamFiles === undefined ? {} : { maxTouchedUpstreamFiles: config.maxTouchedUpstreamFiles }),
+        ...(config.maxTouchedSourceFiles === undefined ? {} : { maxTouchedSourceFiles: config.maxTouchedSourceFiles }),
         forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
     };
 }

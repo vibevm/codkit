@@ -143,7 +143,8 @@ describe('touched upstream file budget, verifyOwn, and pluggable extractGuardTes
 		const strictType = stubType({
 			layout: {
 				...stubProjectType.layout,
-				maxTouchedUpstreamFiles: 1
+				maxTouchedUpstreamFiles: 1,
+				maxTouchedSourceFiles: 1
 			},
 			layers: {
 				...stubProjectType.layers,
@@ -202,6 +203,9 @@ describe('touched upstream file budget, verifyOwn, and pluggable extractGuardTes
 		const data = statusOut.json(statusCode)['data'] as Record<string, unknown>;
 		expect(data['touchedUpstreamFiles']).toBe(touched.length);
 		expect(data['maxTouchedUpstreamFiles']).toBe(1);
+		expect(data['maxTouchedSourceFiles']).toBe(1);
+		expect(typeof data['touchedUpstreamSourceFiles']).toBe('number');
+		expect(data['touchedUpstreamSourceFiles'] as number).toBeLessThanOrEqual(touched.length);
 	});
 
 	it('delegates guard-test ID extraction to type.build.extractGuardTestIds with lazy binary-safe reading', () => {

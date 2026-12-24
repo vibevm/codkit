@@ -55,7 +55,7 @@ import { overlayMaterializationClassifier, overlayVarContext, pinCommitDate, pat
 import { readSyncTransaction } from '../lib/syncTransaction.ts';
 import { classifyTargets, loadedFrom, loadedFromLabel, movedArtifactsOf } from '../lib/syncMerge.ts';
 import { foreignCommits } from '../lib/treeCommits.ts';
-import { touchedUpstreamFilesOf } from '../lib/touchedUpstream.ts';
+import { touchedUpstreamFilesOf, touchedUpstreamSourceFilesOf } from '../lib/touchedUpstream.ts';
 import { buildSubrepoFastPathChecks } from '../lib/subrepoSync.ts';
 import { formatSubrepoIndexLine, scanDormantSubrepos } from '../lib/subrepoIndex.ts';
 import { declaredChildRepos, isMultiRepoType, repoRelPath } from '../lib/subrepoMap.ts';
@@ -294,6 +294,12 @@ async function run(ctx: CommandContext): Promise<number> {
 	if (maxTouchedUpstreamFiles !== undefined && touchedUpstreamFiles !== undefined) {
 		ctx.out.info(`touched upstream files: ${touchedUpstreamFiles}/${maxTouchedUpstreamFiles}`);
 	}
+	const maxTouchedSourceFiles = requireProjectType(ctx).layout.maxTouchedSourceFiles;
+	const touchedUpstreamSourceFiles =
+		maxTouchedSourceFiles === undefined ? undefined : touchedUpstreamSourceFilesOf(ctx.patchesDir, requireProjectType(ctx)).length;
+	if (maxTouchedSourceFiles !== undefined && touchedUpstreamSourceFiles !== undefined) {
+		ctx.out.info(`touched upstream source files: ${touchedUpstreamSourceFiles}/${maxTouchedSourceFiles}`);
+	}
 
 	// 3a. Of the changed upstream files, the ones that are not somebody's edit at
 	// all but the packaging state codkit itself writes (PROP-005
@@ -348,6 +354,9 @@ async function run(ctx: CommandContext): Promise<number> {
 		...(maxTouchedUpstreamFiles === undefined || touchedUpstreamFiles === undefined
 			? {}
 			: { touchedUpstreamFiles, maxTouchedUpstreamFiles }),
+		...(maxTouchedSourceFiles === undefined || touchedUpstreamSourceFiles === undefined
+			? {}
+			: { touchedUpstreamSourceFiles, maxTouchedSourceFiles }),
 		...(subrepoReport !== null && subrepoReport.active
 			? {
 					subrepoIndex: {

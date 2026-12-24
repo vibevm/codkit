@@ -110,6 +110,7 @@ export const configSchema = z
 		shadowRoot: safePath.optional(),
 		patchedRepos: z.array(gnRepoPrefix).optional(),
 		maxTouchedUpstreamFiles: z.number().int().positive().optional(),
+		maxTouchedSourceFiles: z.number().int().positive().optional(),
 		originProfile: z.boolean().default(true),
 		depotToolsDir: z.string().min(1).optional(),
 		gn: gnConfigSchema.optional(),

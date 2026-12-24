@@ -102,6 +102,7 @@ export function makeLayout(config: ChromiumTypeConfig): LayoutArea {
 		protectNestedGitRepos: true,
 		...(normalizedPatchedRepos === undefined ? {} : { patchedRepos: normalizedPatchedRepos }),
 		...(config.maxTouchedUpstreamFiles === undefined ? {} : { maxTouchedUpstreamFiles: config.maxTouchedUpstreamFiles }),
+		...(config.maxTouchedSourceFiles === undefined ? {} : { maxTouchedSourceFiles: config.maxTouchedSourceFiles }),
 		forbiddenPatchTargets: FORBIDDEN_PATCH_TARGETS
 	};
 }
