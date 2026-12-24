@@ -15,6 +15,7 @@ import { runGit } from './gitx.ts';
 import { ckError } from './messages.ts';
 import type { CycleRename } from './cycleState.ts';
 import type { ProjectType } from '@codkit/type-api';
+import { effectiveChildPinMap, ensureUpstreamBase } from './upstreamBase.ts';
 
 export type UpgradeAnalysisOptions = {
 	readonly patchesDir: string;
@@ -24,6 +25,8 @@ export type UpgradeAnalysisOptions = {
 	readonly type: ProjectType;
 	/** Exact 40-hex commit, never a movable branch or tag. */
 	readonly newRef: string;
+	/** Optional configured target project type carrying a target secondary-layer pin for fork-over-fork upgrades. */
+	readonly targetType?: ProjectType;
 	readonly similarity?: number;
 	readonly layerRuntime?: CycleLayerReadRuntime;
 	readonly mergeFile?: MergeFileRunner;
@@ -76,13 +79,38 @@ export function analyzeUpgrade(options: UpgradeAnalysisOptions): UpgradeAnalysis
 	assertAncestor(options.treeDir, options.config.pin.sha, options.newRef);
 
 	const expectedPin = `${pinKey(options.config.pin)}@${options.config.pin.sha}`;
+	const oldBase =
+		options.type.upstreamBase === undefined
+			? null
+			: ensureUpstreamBase({ treeDir: options.treeDir, rawPinSha: options.config.pin.sha, type: options.type, writeStamp: false });
+	const targetType = options.targetType ?? options.type;
+	const newBase =
+		targetType.upstreamBase === undefined
+			? null
+			: ensureUpstreamBase({ treeDir: options.treeDir, rawPinSha: options.newRef, type: targetType, writeStamp: false });
+	const oldPin = oldBase?.rootTip ?? options.config.pin.sha;
+	const newRef = newBase?.rootTip ?? options.newRef;
+	const oldChildPins = oldBase === null ? undefined : effectiveChildPinMap(oldBase);
+	const newChildPins = newBase === null ? undefined : effectiveChildPinMap(newBase);
+	const extraChildRepos = [
+		...new Set([
+			...(oldBase?.touchedChildRepos ?? []),
+			...(oldBase?.externalRepos ?? []),
+			...(newBase?.touchedChildRepos ?? []),
+			...(newBase?.externalRepos ?? [])
+		])
+	];
 	const classified = classifyUpgradeInventory({
 		patchesDir: options.patchesDir,
 		treeDir: options.treeDir,
 		type: options.type,
 		expectedPin,
-		oldPin: options.config.pin.sha,
-		newRef: options.newRef,
+		oldPin,
+		newRef,
+		...(extraChildRepos.length === 0 ? {} : { extraChildRepos }),
+		...(oldChildPins === undefined ? {} : { oldChildPins }),
+		...(newChildPins === undefined ? {} : { newChildPins }),
+		...(oldBase !== null || newBase !== null ? { allowNonAncestorCause: true } : {}),
 		...(options.similarity === undefined ? {} : { similarity: options.similarity }),
 		...(options.layerRuntime === undefined ? {} : { layerRuntime: options.layerRuntime }),
 		...(options.mergeFile === undefined ? {} : { mergeFile: options.mergeFile })

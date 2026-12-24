@@ -185,6 +185,8 @@ export type ClassifyInput = {
 	readonly roots: readonly OwnedRoot[];
 	/** Foreign commits of the HEAD line, oldest first: the replay's states. */
 	readonly commits: readonly TreeCommit[];
+	readonly extraRepos?: readonly string[] | undefined;
+	readonly effectiveChildPins?: ReadonlyMap<string, string> | undefined;
 };
 
 export function classifyTargets(input: ClassifyInput): TargetClasses {
@@ -224,7 +226,9 @@ export function classifyTargets(input: ClassifyInput): TargetClasses {
 		pinSha: input.pinSha,
 		state: { kind: 'worktree' },
 		roots: input.roots,
-		type: input.type
+		type: input.type,
+		...(input.extraRepos === undefined ? {} : { extraRepos: input.extraRepos }),
+		...(input.effectiveChildPins === undefined ? {} : { effectiveChildPins: input.effectiveChildPins })
 	})) {
 		if (change.path.endsWith('/')) continue;
 		targetByArtifact.set(`${PATCHES_DIR}/${encodePatchName(change.path)}`, change.path);
@@ -448,8 +452,15 @@ function reproducesTreeState(input: ClassifyInput, target: string, artifactPath:
 	let applied: Uint8Array;
 	try {
 		const parsed = parseCkpatch(bytes, loadConventions(input.type, input.patchesDir), artifactPath);
-		const repos = [...declaredChildRepos(input.type), ...(parsed.header.repoExplicit ? [parsed.header.repo] : [])];
-		applied = applyUnified(multiRepoBytesAtPin(input.treeDir, input.pinSha, target, repos) ?? new Uint8Array(0), parsed);
+		const repos = [
+			...declaredChildRepos(input.type),
+			...(input.extraRepos ?? []),
+			...(parsed.header.repoExplicit ? [parsed.header.repo] : [])
+		];
+		applied = applyUnified(
+			multiRepoBytesAtPin(input.treeDir, input.pinSha, target, repos, input.effectiveChildPins) ?? new Uint8Array(0),
+			parsed
+		);
 	} catch {
 		// An artifact that does not even apply against the pin is not a state
 		// this tree produced; whatever moved it, it moved.

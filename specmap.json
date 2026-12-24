@@ -662,6 +662,105 @@
     },
     {
       "anchor": "root",
+      "content_hash": "sha256:592c0dc9e8e3551a939ff202380ff8a01072321e9fb066bb7b59f618bf367886",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "brave PROP-001: The `brave` fork-over-fork project type",
+      "line": 3,
+      "uri": "spec://codkit/modules/brave/PROP-001#root"
+    },
+    {
+      "anchor": "overview",
+      "content_hash": "sha256:4948e1064146d1bf305adc4e331964d7fdfe7594dd3c15fe49df0e4a5b983d25",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "1. Purpose and capabilities",
+      "line": 5,
+      "uri": "spec://codkit/modules/brave/PROP-001#overview"
+    },
+    {
+      "anchor": "BRAVE-TYPE-ROLE",
+      "content_hash": "sha256:947e6a7f4a315ac19c882af679e58b82cfa7a96b054901419c64de3bf90011a9",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "`brave` (`@codkit/type-brave`) models fork-over-fork browser products built on top of Brave (`brave-core`) and Chromium Stable. It keeps the engine completely blind to Brave (`spec://codkit/modules/codkit/PROP-016#TYPE-ENGINE-IS-BLIND`) and applies Brave's upstream patches and `chrome/VERSION` update deterministically in pure Git without invoking Node, npm, or Python toolchains during `codkit load`. @status:impl/done",
+      "line": 6,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-TYPE-ROLE"
+    },
+    {
+      "anchor": "BRAVE-CAPABILITIES",
+      "content_hash": "sha256:f3464085f2c250945dea7a90c921c6311e8acbdeb5674fad89ba373932a4940a",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "Base capabilities: `licensing`, `upgrade-advisory`. Configurable capability: `build-channels`. Absences: `config-overlay`, `own-extensions`, `service-override`, `entry-module`, `dev-channel`, `brand-images`, `gen-brand`, `runtime-library`, `preview`, `bundles`. @status:impl/done",
+      "line": 7,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-CAPABILITIES"
+    },
+    {
+      "anchor": "contract-answers",
+      "content_hash": "sha256:5e86a38318aff9d5d094fcff2ca16e1ad753d9039f01cebe6db8d0ff454f4751",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "2. Contract answers",
+      "line": 9,
+      "uri": "spec://codkit/modules/brave/PROP-001#contract-answers"
+    },
+    {
+      "anchor": "BRAVE-IDENTITY",
+      "content_hash": "sha256:8c22b0893c1975043d9aa9351ec3e4650ee851fbc784403ebee645b902d0724e",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "**Identity & dual-pin verification:** primary pin uses Chromium's 4-part Stable tag pattern `^\\d+\\.\\d+\\.\\d+\\.\\d+$` (`chrome/VERSION`, `DEPS`, `.gn`, `BUILD.gn`, `chrome`); secondary pin is declared under `typeConfig.brave` (`dir` default `\"brave\"`, `tag`, 40-hex `sha`, optional `anchorCommit`, `applyVersionUpdate` default `true`, optional `baseKey`). `UpstreamBaseArea.verifyTree` checks that `src/<brave.dir>` contains `brave.sha` (and `anchorCommit` if configured), parses `package.json#config.projects.chrome.tag` at `brave.sha`, reads `chrome/VERSION` at the raw Chromium pin SHA via `ctx.readGitFile` (never from disk, so post-`load` `chrome/VERSION` rewrites never fail `check-tree`), verifies exact version equality, and validates `patches/.repositories.cfg`. @status:impl/done",
+      "line": 11,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-IDENTITY"
+    },
+    {
+      "anchor": "BRAVE-UPSTREAM-BASE",
+      "content_hash": "sha256:458ce22ae74d38d51d744696485c75c672ab25be9c62b72459c1ba9e649c5304",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "**Pure-Git `upstream-base` planning:** `UpstreamBaseArea.plan` parses `patches/.repositories.cfg` at `brave.sha` (refusing `..`, duplicates, or missing `//`), scans `patches/` to emit explicit warnings for every unlisted patch directory (such as `patches/third_party/tflite/src`, never silently skipped), reads every `.patch` in `.repositories.cfg` order (byte-sorted per repo), extracts canonical single-file target paths, and (when `applyVersionUpdate !== false`) emits an explicit `brave/version-update` file rewrite keeping `chrome/VERSION` strictly numeric (`MAJOR` from Chromium, `MINOR`/`BUILD`/`PATCH` from `brave/package.json#version`). Declares `//<brave.dir>` as an excluded nested repository (`externalRepos`) so `src/brave` is patchable via `# repo: //brave` while staying in `src/.git/info/exclude` with no `160000` gitlink. @status:impl/done",
+      "line": 12,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-UPSTREAM-BASE"
+    },
+    {
+      "anchor": "BRAVE-LAYOUT",
+      "content_hash": "sha256:6a5acbd0456997acbc5b024b811caf88921c7b92c8ab970fa86ca2ec0a925aec",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "**Layout:** single owned directory at `typeConfig.ownRoot` (refusing reserved Chromium/Brave/tool top-level directories including `brave`, `chrome`, `content`, `v8`, `third_party`, `out`, `.git`), `protectNestedGitRepos: true`, automatic inclusion of `//<brave.dir>` in `patchedRepos` alongside any declared DEPS repos, cleanup whitelist preserving `/brave/`, `/out/`, `/out*/`, `/.gclient*`, `/.cipd/`, `/.depot_tools/`, `/build/util/LASTCHANGE*`, `forbiddenPatchTargets: [\"chrome/VERSION\", \".gclient\", \".gclient_entries\"]`, and optional `maxTouchedUpstreamFiles` budget. @status:impl/done",
+      "line": 13,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-LAYOUT"
+    },
+    {
+      "anchor": "BRAVE-COLLISION-GUARDS",
+      "content_hash": "sha256:0cd6d3b3966d0e7016ee00a79b00ac3da3f90bf8834e1c5bc1820a4f4857c4f6",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "**Collision guards & layered `explain`:** `UpstreamBaseArea.verifyDelta` refuses hand-patching Plaster-owned `.patch` files under `<brave.dir>/patches/` when a matching `<brave.dir>/rewrite/<target>.yaml` exists (`BRAVE-PLASTER-COLLISION`) and refuses `delta/own/<shadowRoot>/<target>` overrides that collide with an existing `<brave.dir>/chromium_src/<target>` (`BRAVE-SHADOW-COLLISION`). `LayersArea.explainPath` inspects `src/<brave.dir>` offline at `brave.sha` to report `upstream-patch`, `upstream-plaster`, `upstream-shadow`, and product `shadow-override` layers. @status:impl/done",
+      "line": 14,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-COLLISION-GUARDS"
+    },
+    {
+      "anchor": "BRAVE-ORIGIN-BUILD",
+      "content_hash": "sha256:59619f9fa571e04189bf16387dac929f6f5adc249b5d29125295a7a5a340334d",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "**Origin-first decommercialization & build helpers:** exports `BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS` (`is_brave_origin_branded = true` plus 16 commercial feature toggles disabled) merged by default under `typeConfig.gn.args` when `originProfile !== false`. Ships `bin/write-args-gn.mjs` (atomic write-if-changed `args.gn`) and `bin/brave-gclient-sync.mjs` (writes two-solution `managed: False` `.gclient` covering `src` and `src/<brave.dir>`, refuses dirty trees across `src`, `src/<brave.dir>`, and children, detaches `src` and `--detach-repo` children while leaving `src/<brave.dir>` untouched, and fails loudly on any `saved-by-gclient-*` branch). Supports `typeConfig.gn.cycleGates` and multi-language C++ GoogleTest / Python / TS guard-test extraction. @status:impl/done",
+      "line": 15,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-ORIGIN-BUILD"
+    },
+    {
+      "anchor": "BRAVE-ADVISORY-LICENSING",
+      "content_hash": "sha256:ea9e409ca413e79a4ab71b3230668bfe729edf192b4234d0a1d6aee5ebfb235f",
+      "doc_path": "modules/brave/PROP-001",
+      "file": "vibevm/vibespecs/modules/brave/PROP-001-brave-type.xml",
+      "heading": "**Upgrade advisory & dual-upstream licensing:** 8 advisory readers — `chrome-version`, `v8-revision`, `clang-revision`, `rust-revision`, `brave-version` (`brave/package.json`), `brave-origin-flags` (`brave/components/brave_origin/buildflags/buildflags.gni`), `brave-repositories-cfg` (`brave/patches/.repositories.cfg`), and `brave-network-endpoints` (`brave/browser/net/brave_network_audit_allowed_lists.h`). Licensing declares both Chromium (`LICENSE`, `BSD-3-Clause`) and `brave-core` (`brave/LICENSE`, `MPL-2.0`) upstream licences with full `upstreamPreserving` support. @status:impl/done",
+      "line": 16,
+      "uri": "spec://codkit/modules/brave/PROP-001#BRAVE-ADVISORY-LICENSING"
+    },
+    {
+      "anchor": "root",
       "content_hash": "sha256:d7af0f83755a1c19986c0df5547abc2ec2956be2cbc80ecfafe4f52b0547924c",
       "doc_path": "modules/chromium/PROP-001",
       "file": "vibevm/vibespecs/modules/chromium/PROP-001-chromium-type.xml",
@@ -5477,7 +5576,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:b7776ff484c461c45f30dede97f40c348f0f3945e92f40b8c282c2ded6681fb2",
+      "content_hash": "sha256:d2ee490988bee71f5634068a1e7f9418c80fd1a171fd0803e13789ec56fe8dbb",
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "codkit PROP-006: Apply metadata, locking, inventory",
@@ -5486,7 +5585,7 @@
     },
     {
       "anchor": "apply-metadata",
-      "content_hash": "sha256:f7046af187f33a6e7d821983c5b484474698dfcf66eadac295abe23614e84341",
+      "content_hash": "sha256:d3e2d07e0e97a02b2929a4584a298f7177a288d4f98daf71f9613833b92a3293",
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "1. Apply metadata: the cache + the mark (the truth is the tree itself)",
@@ -5531,12 +5630,21 @@
     },
     {
       "anchor": "TREE-MARK",
-      "content_hash": "sha256:0a8f849afeaf8750acaf6914bb9115f9a9d53b530b6588f3da8486eedd90cb94",
+      "content_hash": "sha256:f5ea8d4068eec80ca0acfd287bb3f1f999a70f8dc94c998d94933975588381fd",
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
-      "heading": "**The mark in the tree** is the file `codkit/applied.json` in the per-worktree git directory (`git rev-parse --absolute-git-dir`; in an ordinary tree — `<tree>/.git/codkit/applied.json`, in a linked worktree — the per-worktree directory, not the common dir: every worktree has a mark of its own; it survives `clean -fdx` and is invisible to status): `{\"codkitTreeMark\":1,\"pinSha\":…,\"deltaFingerprint\":…,\"branchTip\":…,\"ownFingerprint\":…}`. The fields `ownFingerprint` (the hash of the own subtree at the moment of the `load`) and `ownFiles` (a map `path → sha256` of the own files at the moment of the `load`; added by the M0 implementation) are needed by the guard to tell apart, file by file, «the patch set was edited» / «the tree was edited» / «both sides were edited» (`##PATCHSET-SIDE-EDIT-RULE` PROP-008 §4). The fields of Phase 7 of the TREE-COMMITS-SAVE campaign (decisions D16/D17, S0.9): `artifacts` — a map `path → sha256` of all the `delta/` files outside `delta/own/**` at the moment of the load (one traversal shared with the fingerprint — `deltaFiles()`; excluding own is the single filter `deltaArtifactMap`, and the writer of the mark and the reader of the check both go through it) — and `patchSetCommit`, the patch-set commit the load represented (`sha` | `dirty` | `none`; the value is the same one the `Codkit-Patchset-Commit` trailer of the built commits carries — the mark answers the case of an empty patch set, where there is no trailer). Both are `.optional()` in the schema: a mark written before them is read without them, and the shift check then honestly answers «unknown» (R13, PROP-008 `##PATCHSET-MOVED-RULE`); every write of the mark writes both. For multi-repository trees (`LayoutArea.patchedRepos` non-empty), the mark also carries an optional `subrepos` map (`\"//<rel>\" → {pinSha, branchTip}`) recording each active child repository's resolved `160000` pin SHA and generated branch tip; single-repository trees omit `subrepos` completely so mark bytes remain unchanged. On a read-only mounted tree the mark is not written (a write error into `.git` is not fatal, the warning `CK-W-MARK-RO`). @status:impl/done",
+      "heading": "**The mark in the tree** is the file `codkit/applied.json` in the per-worktree git directory (`git rev-parse --absolute-git-dir`; in an ordinary tree — `<tree>/.git/codkit/applied.json`, in a linked worktree — the per-worktree directory, not the common dir: every worktree has a mark of its own; it survives `clean -fdx` and is invisible to status): `{\"codkitTreeMark\":1,\"pinSha\":…,\"deltaFingerprint\":…,\"branchTip\":…,\"ownFingerprint\":…}`. The fields `ownFingerprint` (the hash of the own subtree at the moment of the `load`) and `ownFiles` (a map `path → sha256` of the own files at the moment of the `load`; added by the M0 implementation) are needed by the guard to tell apart, file by file, «the patch set was edited» / «the tree was edited» / «both sides were edited» (`##PATCHSET-SIDE-EDIT-RULE` PROP-008 §4). The fields of Phase 7 of the TREE-COMMITS-SAVE campaign (decisions D16/D17, S0.9): `artifacts` — a map `path → sha256` of all the `delta/` files outside `delta/own/**` at the moment of the load (one traversal shared with the fingerprint — `deltaFiles()`; excluding own is the single filter `deltaArtifactMap`, and the writer of the mark and the reader of the check both go through it) — and `patchSetCommit`, the patch-set commit the load represented (`sha` | `dirty` | `none`; the value is the same one the `Codkit-Patchset-Commit` trailer of the built commits carries — the mark answers the case of an empty patch set, where there is no trailer). Both are `.optional()` in the schema: a mark written before them is read without them, and the shift check then honestly answers «unknown» (R13, PROP-008 `##PATCHSET-MOVED-RULE`); every write of the mark writes both. For multi-repository trees (`LayoutArea.patchedRepos` non-empty), the mark also carries an optional `subrepos` map (`\"//<rel>\" → {pinSha, branchTip}`) recording each active child repository's resolved `160000` pin SHA and generated branch tip; single-repository trees omit `subrepos` completely so mark bytes remain unchanged. When a project type declares an `UpstreamBaseArea`, both `TreeCache` and `TreeMark` also carry an optional `upstreamBaseSha` (omitted when absent so single-layer types remain byte-identical). On a read-only mounted tree the mark is not written (a write error into `.git` is not fatal, the warning `CK-W-MARK-RO`). @status:impl/done",
       "line": 11,
       "uri": "spec://codkit/modules/codkit/PROP-006#TREE-MARK"
+    },
+    {
+      "anchor": "UPSTREAM-BASE-STAMP",
+      "content_hash": "sha256:1d395b0213eb1a8559b833922d7c7b141fc15aa4de9d9103a0d5d49067b8fd9d",
+      "doc_path": "modules/codkit/PROP-006",
+      "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
+      "heading": "**The upstream-base stamp** is the disposable cache file `codkit/upstream-base.json` in the per-worktree git directory of the fork tree (`{\"codkitUpstreamBase\": 1, \"baseKey\": \"<key>\", \"rawPinSha\": \"<sha40>\", \"layerPin\": \"<pin>\", \"planDigest\": \"<sha256>\", \"rootTip\": \"<sha40>\", \"childTips\": {\"//<rel>\": \"<sha40>\"}}`). It enables O(1) reuse of `refs/heads/codkit/upstream-base/<baseKey>` when `(baseKey, rawPinSha, planDigest, rootTip, childTips)` all match live Git refs; deleting it or moving the secondary layer pin merely triggers a deterministic rebuild without losing any work. Historical tip builders (`ci --effective-diff`) pass `writeStamp: false` so the live stamp is never overwritten. @status:impl/done",
+      "line": 12,
+      "uri": "spec://codkit/modules/codkit/PROP-006#UPSTREAM-BASE-STAMP"
     },
     {
       "anchor": "SUBREPO-INDEX",
@@ -5544,7 +5652,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The progressive dormant sub-repository index** is the disposable, never-committed file `.codkit/cache/subrepo-index.json` in the patch set (`{\"codkitSubrepoIndex\": 1, \"treeId\": \"<hex16>\", \"pinSha\": \"<sha40>\", \"lastFullSweepAt\": \"<ISO>|null\", \"repos\": {\"<rel>\": {\"headSha\": \"<sha40>|null\", \"indexMtimeMs\": <number>, \"indexSize\": <number>, \"lastScannedAt\": \"<ISO>\", \"clean\": <bool>, \"dirtyPaths\": [\"...\"]}}}`). It tracks dormant DEPS child repositories (present `160000` gitlinks outside `LayoutArea.patchedRepos`) using a pure-FS Tier 1 pre-filter (`HEAD` + `.git/index` mtime/size) followed by a time-budgeted Tier 2 `git status --porcelain=v1 -z` sweep (`<= 200 ms` by default in `status`, unbounded under `status --deep` and `ci`). There is no background daemon; deleting `.codkit/cache/subrepo-index.json` merely triggers a fresh rebuild on the next run. A partial sweep never prints as clean and directs the operator to `codkit status --deep`. @status:impl/done",
-      "line": 12,
+      "line": 13,
       "uri": "spec://codkit/modules/codkit/PROP-006#SUBREPO-INDEX"
     },
     {
@@ -5553,7 +5661,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The stamp of the inputs** is the file `codkit/inputs.json` in the per-worktree git directory of the tree, beside the mark: `{\"codkitInputs\": 1, \"inputs\": [{\"name\", \"to\", \"mode\": \"working|pinned\", \"commit\": \"<sha40>|null\", \"stamp\": \"<sha256>\", \"files\": {\"<path under from>\": \"<blob id>\"}}]}`, the inputs in the order of the declaration and the files in the byte order of their paths, rewritten by every `load` that delivers inputs (PROP-008 `INPUTS-LOAD`). `stamp` is the sha256 of what the input takes - its commands, dependency roots, variables and `from`, never its location or `to` - and of its source: every file of a working tree with its blob id, or the pinned commit and its tree. A build is skipped when the stamp of an input in this run equals the recorded stamp of the same name and mode and the object database of the tree still holds every recorded blob: the recorded files are then the output (PROP-007 `INPUTS-BUILD`). The blobs stay unreferenced in the object database; a `git gc` that prunes them makes the next load build again. A stamp that does not read is a warning, and every input is built again: it is a record of codkit's own writing, never a source of truth. @status:impl/done",
-      "line": 13,
+      "line": 14,
       "uri": "spec://codkit/modules/codkit/PROP-006#INPUTS-STAMP"
     },
     {
@@ -5562,7 +5670,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The stamp of the bundles** is the file `codkit/bundles.json` in the per-worktree git directory of the tree, beside the stamp of the inputs: `{\"codkitBundles\": 1, \"bundles\": [{\"name\", \"version\", \"sha256\", \"cachePath\", \"target\"?, \"archiveBytes\", \"archiveMtimeMs\", \"unpacker\"}]}` - `target` names the target whose archive was unpacked, for a unit built per target, so a run for another target unpacks its own archive over it, the bundles in the order of the declaration, rewritten by every run that provisions bundles (PROP-008 `BUNDLES-LOAD`, PROP-007 `CMD-PACKAGE-BUNDLES`). It says which unit codkit unpacked where and from what: an archive whose size and mtime did not change is not hashed again, a cache whose recorded hash is the entry's is not unpacked again, and a withdrawn or switched-off bundle is removed exactly where codkit wrote it and nowhere else. `unpacker` is the version of the unpacking that wrote the cache, 2 since a file the archive marks executable keeps its bit (PROP-008 `BUNDLES-LOAD`); an entry without it, or with another, is not current: its unit is unpacked again from the archive, and without the archive `load` says so and keeps the entry, so the cache stays codkit's to replace or withdraw, and `package` refuses (finding of 2026-11-02 on a Linux host: a cache unpacked before the executable bit was kept stayed `unchanged` under the next codkit, and the package shipped the programs of the unit with the mode 644). A stamp that does not read is a warning, and every bundle is provisioned again: it is a record of codkit's own writing, never a source of truth. @status:impl/done",
-      "line": 14,
+      "line": 15,
       "uri": "spec://codkit/modules/codkit/PROP-006#BUNDLES-STAMP"
     },
     {
@@ -5571,7 +5679,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The consumed tree commits** — `refs/codkit/consumed/<UTC yyyymmddThhmmssZ>-<short7>` → the former HEAD of the tree: the write `recordConsumedRef` (the module `lib/treeCommits.ts`, the TREE-COMMITS-SAVE campaign, decision D6) is performed under the lock of the common repository — the refs are shared by all the worktrees of the repository (PROP-008 `##GENERATED-REF-WORKTREE-PREFLIGHT`). They are created when the tree commits are consumed by an extraction (the `save` of the later phases) or discarded explicitly (`load --discard`). The refs are diagnostics, not the truth (`##TREE-IS-TRUTH`): only `gc` cleans them (decision D22), they are never touched by hand; they are reachable from any worktree of the repository. @status:impl/done",
-      "line": 15,
+      "line": 16,
       "uri": "spec://codkit/modules/codkit/PROP-006#CONSUMED-REFS"
     },
     {
@@ -5580,7 +5688,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The transaction file of the two-way `sync`** is `.codkit/sync-transaction.json` in the root of the patch set (the TREE-COMMITS-SAVE campaign, Phase 8, decision D20; the module `lib/syncTransaction.ts`, the algorithm is PROP-008 §5a `##SYNC-TRANSACTION`). It is written by `writeContainedFileExclusive` before the first mutation of the run (a second start over a live record is impossible by construction), atomically rewritten after every atom (a patch-set commit — with the trailer `Codkit-Sync-Transaction: <id>` — and the consumed ref are appended to the record) and removed after the last one. It carries: both HEADs, `markSnapshot` (the mark as it was found), `dirtyBefore`, the `hash-object -w` snapshots of everything the run will overwrite, `patchsetCommits`, `consumedRef`, `conflicts` — `[{path, materialized}]` (Phase 8b: the sha256 of the written markers, or `null` — the merge did not reach the file; `status` prints `conflicts: N` from this field and `--continue` checks completeness against it). While the file exists: `load`/`save`/`sync` (step 0 of every call of the engines) refuse with `CK-E-SYNC-IN-PROGRESS` (exit 1) and `status` prints `sync in progress: <id>, conflicts: N`. The ownership protocol is its own (F24): it is touched neither by hand nor by `gc` (D22 lists it and explains why); a refusal without a single write removes the file itself (the proof is a comparison of the snapshots and of HEAD, not a guess), while a refusal or a crash after a write leaves it for the recovery by `--abort`/`--continue` (Phase 8b, D21; the audit of `--abort` and the restoration from the snapshots are PROP-008 §5a). A broken or foreign file is fail closed: a refusal, not a guess. @status:impl/done",
-      "line": 16,
+      "line": 17,
       "uri": "spec://codkit/modules/codkit/PROP-006#SYNC-TRANSACTION-FILE"
     },
     {
@@ -5589,7 +5697,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The classes of `codkit gc`** (the TREE-COMMITS-SAVE campaign, Phase 9, decision D22; the module `lib/gc.ts`, the command is PROP-007 `##CMD-GC`). gc takes the lock of the tree, prints the plan — every candidate with its class and its remove/keep action, the kept ones included — and removes **only** a closed list of classes: `refs/codkit/consumed/*` older than N days beyond the last n (`--keep-consumed n`, default 5; `--older-than days`, default 30; the refs are shared by all the worktrees, hence the removal under the lock of the common repository); `.codkit/tmp/*` — the scratch of runs whose `finally` did not execute (a per-tree scratch `<treeId>.index|.blob` whose lock owner is alive stays); a tree lock with a dead owner (the pid in the file is not alive; the release goes through the acquisition protocol with a choice of generation, not a bare unlink; a stale lock of **its own** tree is released by the acquisition itself, as it is today — ##LOCK-MECHANISM §2, and gc names that release in the plan); a `.codkit/trees/<id>.json` whose `treePath` does not exist; `.codkit/out/*`. **It never touches**: `.codkit/locks/daemon-*` and `.codkit/build/*` (their own protocol of a provable owner, REPAIR-011; the cleanup of the daemon logs is DEF-9), the transactions and the receipts — `.codkit/sync-transaction.json` (##SYNC-TRANSACTION-FILE), `.codkit/rename-transaction.json`, `.codkit/rename-completions/`, `.codkit/rebase-onto-pin/` — and `.codkit/pending/*`: gc only lists them with an explanation of why they are kept. It does not touch the Git objects of the tree (a `git gc` on the tree is a human decision). `--dry-run` prints the same plan without removing anything; `--json` gives `data.plan`, `data.removed`, `data.kept`. Directories are not cleaned blindly: every entry is classified by its name and removed one at a time. @status:impl/done",
-      "line": 18,
+      "line": 19,
       "uri": "spec://codkit/modules/codkit/PROP-006#GC-CLASSES"
     },
     {
@@ -5598,7 +5706,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "**The comparison rule (a fast no-op `load`)** — it is allowed only when ALL of the conditions are true: the cache exists ∧ the `pinSha`/`deltaFingerprint` of the cache equal the current ones ∧ the branch `codkit/applied/<pin.tag>` exists in the tree ∧ its tip == the `branchTip` of the cache ∧ the HEAD of the tree points at it ∧ (the mark is absent ∨ the mark matches). Any mismatch → a full bring-up from scratch. A stale cache cannot be taken for the truth by construction. @status:spec/done",
-      "line": 19,
+      "line": 20,
       "uri": "spec://codkit/modules/codkit/PROP-006#FAST-PATH-RULE"
     },
     {
@@ -5607,7 +5715,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "Multiple trees are supported: the cache records are keyed by `treeId`; concurrent access is protected by the lock (§2); a tree swapped under a live cache must lead to a full re-application (scenario S15 of FEAT-002). @status:spec/done",
-      "line": 20,
+      "line": 21,
       "uri": "spec://codkit/modules/codkit/PROP-006#MULTI-TREE-SUPPORT"
     },
     {
@@ -5616,7 +5724,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "2. Locking",
-      "line": 22,
+      "line": 23,
       "uri": "spec://codkit/modules/codkit/PROP-006#lock"
     },
     {
@@ -5625,7 +5733,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The file `.codkit/locks/<treeId>.lock` in the patch set is created with `O_CREAT|O_EXCL` and holds `{pid, startedAt, command}`. Every writing command takes it; `status`/`where`/`inventory` work without the lock (the read-only path). A stale lock (the process with that pid does not exist) is released automatically with a warning. A second process gets exit 2 `CK-E-LOCKED` with the pid and a hint. `EACCES`/`EPERM`/`EROFS` while creating the lock is an environment refusal 2 `CK-E-TREE-READONLY` that demands a separate writable `.codkit` mount; the source patch set may stay read-only in that case. A shared tree in CI is additionally protected by the fingerprint (a mark mismatch → a full re-application). @status:spec/done",
-      "line": 23,
+      "line": 24,
       "uri": "spec://codkit/modules/codkit/PROP-006#LOCK-MECHANISM"
     },
     {
@@ -5634,7 +5742,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "3. The inventory",
-      "line": 25,
+      "line": 26,
       "uri": "spec://codkit/modules/codkit/PROP-006#inventory"
     },
     {
@@ -5643,7 +5751,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The inventory is **generated** by the tool from the `delta/**` artifacts and the marker annotation; it is not kept by hand and is not committed as a source of truth. The output is `.codkit/out/inventory.json` (+ `--md` for a human); the generated version and its diff between two states are published into the CI artifacts and for the review (we review the changes of the inventory, not the patch files). @status:spec/done",
-      "line": 26,
+      "line": 27,
       "uri": "spec://codkit/modules/codkit/PROP-006#INVENTORY-IS-GENERATED"
     },
     {
@@ -5652,7 +5760,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The schema (`codkitInventory: 2`): @status:spec/done",
-      "line": 27,
+      "line": 28,
       "uri": "spec://codkit/modules/codkit/PROP-006#inventory-schema-sample"
     },
     {
@@ -5661,7 +5769,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "`entries` are sorted by `id`; the metrics are derived; the serialization is deterministic. @status:spec/done",
-      "line": 43,
+      "line": 44,
       "uri": "spec://codkit/modules/codkit/PROP-006#INVENTORY-SORTED"
     },
     {
@@ -5670,7 +5778,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The main metric is `patchAndRuleCount` per subsystem (rewrite-rule + patch). Every completed cycle writes a snapshot of the metrics into its committed journal; the aggregated time series is a derived report and requires no separate CSV in the tool repository. @status:spec/done",
-      "line": 44,
+      "line": 45,
       "uri": "spec://codkit/modules/codkit/PROP-006#INVENTORY-METRIC-TARGET"
     },
     {
@@ -5679,7 +5787,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "Routing: the subsystem of an intervention → the set of tests and the owner (the owners map) — from the inventory; the review checklist of the cycle is generated from it as well (it is not hard-coded). @status:spec/done",
-      "line": 45,
+      "line": 46,
       "uri": "spec://codkit/modules/codkit/PROP-006#INVENTORY-ROUTING"
     },
     {
@@ -5688,7 +5796,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "4. Building the inventory",
-      "line": 48,
+      "line": 49,
       "uri": "spec://codkit/modules/codkit/PROP-006#inventory-build"
     },
     {
@@ -5697,7 +5805,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "Read and validate against the schemas: all the `.ckpatch` (their headers), the overlays, the resource map, the rules, `patchset.delta.json`, `removed.json`, `owners.json`. @status:spec/done",
-      "line": 50,
+      "line": 51,
       "uri": "spec://codkit/modules/codkit/PROP-006#IB-READ-ARTIFACTS"
     },
     {
@@ -5706,7 +5814,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "For every artifact — an inventory entry: `subsystem` = the second component of the id; `files` = the target or targets of the artifact; `artifact` = the path of the artifact file. @status:spec/done",
-      "line": 51,
+      "line": 52,
       "uri": "spec://codkit/modules/codkit/PROP-006#IB-MAKE-ENTRIES"
     },
     {
@@ -5715,7 +5823,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The metrics are aggregates over the entries; the serialization is deterministic (the entries are sorted by id). @status:spec/done",
-      "line": 52,
+      "line": 53,
       "uri": "spec://codkit/modules/codkit/PROP-006#IB-METRICS"
     },
     {
@@ -5724,7 +5832,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The speed requirement: a build over the full volume takes seconds; the patches are parsed without touching the tree; the tree is needed only by the cross-checks (§5–6). @status:spec/done",
-      "line": 54,
+      "line": 55,
       "uri": "spec://codkit/modules/codkit/PROP-006#IB-SPEED"
     },
     {
@@ -5733,7 +5841,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "5. «Every hunk inside a marker» — the matching",
-      "line": 56,
+      "line": 57,
       "uri": "spec://codkit/modules/codkit/PROP-006#hunks-in-markers"
     },
     {
@@ -5742,7 +5850,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The input: the patch P of the file F; the content of F in the **target state** (the pin + P — computed by applying P to the content of the pin in memory with our own implementation of `applyUnified` with an exact context match: there are no shifts on our own pin — by construction the patch is regenerated against the pin). @status:spec/done",
-      "line": 57,
+      "line": 58,
       "uri": "spec://codkit/modules/codkit/PROP-006#him-io"
     },
     {
@@ -5751,7 +5859,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The consistency «marker ↔ artifact»: the id of every block in the target state of the file = the id of the patch of that file (for entry-module — an id from the list of the patches of the layer); the id of the patch must be present among the blocks. A violation is `CK-E-MARKER-ARTIFACT-MISMATCH`. @status:spec/done",
-      "line": 73,
+      "line": 74,
       "uri": "spec://codkit/modules/codkit/PROP-006#MARKER-ARTIFACT-CONSISTENCY"
     },
     {
@@ -5760,7 +5868,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "An add-file patch (the whole file consists of added lines) is not subject to the «every hunk inside a marker» check — there are no upstream lines to protect; only the validity of the markers of the file and the consistency «block ↔ artifact id» apply to it (a clarification of M0). A new file whose extension has no marker form carries no block, and that is a legal state of it, not the refusal a patched upstream file without a comment syntax gets: the locale manifests of an extension are JSON (decision of 2026-11-01; `save --allow-new-file` and `verify` read such a file as block-free). @status:impl/done",
-      "line": 74,
+      "line": 75,
       "uri": "spec://codkit/modules/codkit/PROP-006#ADD-FILE-EXEMPTION"
     },
     {
@@ -5769,7 +5877,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "A licence surface of PROP-019 `GEN-LICENSING` - the licence file, a component licence, a rendering - is a document the product ships verbatim, and its add-file patch carries no marker block whatever the marker form of its extension (decision of 2026-11-01, found when the first `.md` licence file met the rule above): `VERIFY-LICENSING` compares the body of the patch with the canonical text byte for byte and the guard checks the digest of the licence file in the tree, so a block inside the document would corrupt the very text it protected. The paths of the surfaces follow from the type's licensing area and the declaration's `product.licenseFile` alone - never from the trusted store - so `verify` and `save` read such an add-file patch as block-free on every machine and attribute it to its artifact by path; a patch set without the area or without a declaration has no surfaces, and nothing changes for it. The patch of an exclusion of the distributable (`GEN-LICENSING` (6)) is not a document: it adds one line to an upstream ignore file inside a marker block of its own and is read like every other patch. @status:impl/done",
-      "line": 75,
+      "line": 76,
       "uri": "spec://codkit/modules/codkit/PROP-006#LICENCE-DOCUMENT-EXEMPTION"
     },
     {
@@ -5778,7 +5886,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "Clarifications of the «neutralization by commenting out» (the M0 implementation): the comment wrapper is an ORDINARY comment of the language (the marker form minus the word `codkit:`: `// `, `/* … */`, `<!-- … -->`, `# `), and the closing half is mandatory for CSS/HTML; the comparison of the text trims the leading spaces and tabs on both sides and the trailing ones on the wrapper; the commented-out copy must lie in the SAME hunk as the removal. A `-`/`+` pair that edits an upstream line in place (rather than commenting it out) is `CK-E-DELETES-UPSTREAM-LINE` by construction (the rule `##MR-FUNCTIONAL-ONLY` of PROP-004: upstream lines are commented out, not edited) — the most frequent expected signal of this check, and not a false one. @status:impl/done",
-      "line": 76,
+      "line": 77,
       "uri": "spec://codkit/modules/codkit/PROP-006#NEUTRALIZATION-DETAILS"
     },
     {
@@ -5787,7 +5895,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The semantics of `\\ No newline at end of file` in `applyUnified`: after a `-` line the marker asserts the state of the pin (a mismatch is the refusal `CK-E-ARTIFACT-BROKEN`), after a `+` line it sets the state of the result, and after a context line it does both. @status:impl/done",
-      "line": 77,
+      "line": 78,
       "uri": "spec://codkit/modules/codkit/PROP-006#NO-NEWLINE-MARKER-SEMANTICS"
     },
     {
@@ -5796,7 +5904,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "6. «No interventions outside the inventory» (completeness)",
-      "line": 79,
+      "line": 80,
       "uri": "spec://codkit/modules/codkit/PROP-006#completeness"
     },
     {
@@ -5805,7 +5913,7 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The input: the tree in the applied state (the tip of the generated branch) and the pin. The algorithm: `git diff --name-status <pin.sha> <branchTip>` → the list of the changed paths. Every path must be explained by exactly one source: the own directory (`src/vs/<ownDirName>/**` — only in the CI/publish mode, locally own is not in the commits), a patch with that target path, an overlay target, a resource-map target. An unexplained path → `CK-E-UNTRACKED-INTERVENTION`. Conversely: an artifact whose target is not changed in the diff → `CK-E-STALE-ARTIFACT` (an empty patch, for instance) — with the M1 reservation for overlays: a local `load` materializes an overlay through the dev channel only, so overlay targets DO explain a changed path but are NOT obliged to be present in the diff. In multi-repository trees (`LayoutArea.patchedRepos` non-empty), completeness collects diffs across `src` (with `--ignore-submodules=all`, treating updated `160000` gitlink mounts and enclosing parent gitlink chains as explained by their active child repositories) AND across every active child repository's `codkit/applied/<pin>` branch mapped back to `src`-relative paths. The absence of the generated branch is not a failure of completeness but a skipped check with the warning «run codkit load first» (verify works otherwise). @status:spec/done",
-      "line": 80,
+      "line": 81,
       "uri": "spec://codkit/modules/codkit/PROP-006#COMPLETENESS-CHECK"
     },
     {
@@ -5814,12 +5922,12 @@
       "doc_path": "modules/codkit/PROP-006",
       "file": "vibevm/vibespecs/modules/codkit/PROP-006-state-and-inventory.xml",
       "heading": "The entries of the removed registry are NOT inventory entries (the kind is not a layer): they do not enter `entries`, but they do enter the requirements of the guard coverage (`contractCoverage.requiredTotal` may exceed the number of guard-obliged entries) and are checked by verify (a clarification of M1). @status:impl/done",
-      "line": 81,
+      "line": 82,
       "uri": "spec://codkit/modules/codkit/PROP-006#REMOVED-NOT-AN-ENTRY"
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:799635597ad975c0e726955d5e3d68d1a2148e26db6884a39642deb788232b38",
+      "content_hash": "sha256:9027c100ad2e300764b964520125a3fa3ea41caf4eea1a01ef28634f39e6f09e",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "codkit PROP-007: CLI commands - contracts",
@@ -7727,7 +7835,7 @@
     },
     {
       "anchor": "cmd-explain",
-      "content_hash": "sha256:24b9cdd6e67dca0475de19dca69fa218b5dcd4f3d43b957be12e5d650f3fc48d",
+      "content_hash": "sha256:f969eb36ca29e4af11b58fe06dec0a86b96eb011e3903e85fa9d515c0795ab73",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
       "heading": "31. codkit explain <upstream-path> [--no-blame]",
@@ -7736,10 +7844,10 @@
     },
     {
       "anchor": "CMD-EXPLAIN",
-      "content_hash": "sha256:83a1ff5423fe58aceac84e8ff51f899454f04f6dd22d76d73902d4d66f630128",
+      "content_hash": "sha256:66782aa7e8cb4ebbbb357c002d08c68980ec0e01b79d104f26e8495f8c97c52f",
       "doc_path": "modules/codkit/PROP-007",
       "file": "vibevm/vibespecs/modules/codkit/PROP-007-cli.xml",
-      "heading": "`codkit explain <upstream-path> [--no-blame]` is read-only and works offline. It lists every delta layer touching `<upstream-path>` in application order (`removed`, `patch` / `entry-module`, `rewrite-rule`, `config-overlay`, `resource-file`, `own`, plus family-specific layers returned by `LayersArea.explainPath`, such as Chromium `shadow-override`). In multi-repository trees it routes `<upstream-path>` through `patchedRepos` (`repo: \"//\"` or `\"//<subrepo>\"`) and runs offline `git blame --porcelain HEAD -- <inner-path>` inside the owning repository against that repository's local pin commit, attributing every commit above the local pin by its generated-branch layer and every pin/ancestor commit to `upstream`, grouped into `{startLine, endLine, commit, layer, summary}` ranges. `--json` returns `{path, repo, layers, blameAvailable, blameReason, blameRanges}`. @status:impl/done",
+      "heading": "`codkit explain <upstream-path> [--no-blame]` is read-only and works offline. It lists every delta layer touching `<upstream-path>` in application order (`removed`, `patch` / `entry-module`, `rewrite-rule`, `config-overlay`, `resource-file`, `own`, plus type-supplied layers returned by `LayersArea.explainPath` with read-only Git access, such as `upstream-patch`, `upstream-plaster`, `upstream-shadow`, and `shadow-override`). In multi-repository and fork-over-fork trees it routes `<upstream-path>` through `patchedRepos` and `externalRepos` (`repo: \"//\"` or `\"//<subrepo>\"`) and runs offline `git blame --porcelain HEAD -- <inner-path>` inside the owning repository, attributing every raw-pin/ancestor commit to `upstream`, every upstream-base layer commit (`rawPin..effectiveBase` or carrying `Codkit-Upstream-Layer:`) to `upstream-layer`, and every generated commit above the effective base by its `Codkit-Artifact:` trailer or layer subject (`patch`, `config-overlay`, `resource-file`, `rewrite-rule`), grouped into `{startLine, endLine, commit, layer, summary}` ranges. `--json` returns `{path, repo, layers, blameAvailable, blameReason, blameRanges}`. @status:impl/done",
       "line": 499,
       "uri": "spec://codkit/modules/codkit/PROP-007#CMD-EXPLAIN"
     },
@@ -7754,7 +7862,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:92f956bffb0179a28e2d6515717378b68deeb38a0cf2ff7a33ea0cb646242598",
+      "content_hash": "sha256:2506f564ba7f040c05ee8311de9cabf39b66c1336d780d3163372f3d1edf2def",
       "doc_path": "modules/codkit/PROP-008",
       "file": "vibevm/vibespecs/modules/codkit/PROP-008-engines.xml",
       "heading": "codkit PROP-008: The engines — the resolver, identity, load, save, 3-way, renames, the cause",
@@ -8231,7 +8339,7 @@
     },
     {
       "anchor": "cause",
-      "content_hash": "sha256:d6a044e33c043706aa2858dd0c412789b2d5a4414beb48ae9808ea4f151d427c",
+      "content_hash": "sha256:4667168d45e0b83a2e23d72f13a505309725a009f024b8db43d2077b3dfa60d5",
       "doc_path": "modules/codkit/PROP-008",
       "file": "vibevm/vibespecs/modules/codkit/PROP-008-engines.xml",
       "heading": "7. Finding the cause commit",
@@ -8309,6 +8417,15 @@
       "heading": "When a project type declares `LayoutArea.patchedRepos` (canonical `\"//<rel>\"` DEPS sub-repositories, up to 3 nested `160000` gitlink levels), the engine resolves each child's upstream pin SHA directly from its enclosing `160000` gitlink tree chain (`subrepoPin`), checks `saved-by-gclient-*` branches before mutation (refusing loudly with `CK-E-DIRTY-TREE`), and builds a deterministic `codkit/applied/<pin>` generated branch inside each touched child repository followed by a `codkit: update subrepo gitlinks` commit on `src` (and intermediate enclosing gitlink parents) updating the `160000` entries so `git status` is clean across every touched repository. Single-repository patch sets (`patchedRepos` absent/empty) bypass the multi-repo path completely and produce byte-identical generated commit SHAs. `marker new`, `save`, `verify`, `explain`, `ci --effective-diff` (unified `src`-relative patch without `Subproject commit` noise), `forecast`, and `cycle` (`classify`/`materialize`/`resolve`) route targets by longest-prefix match against `patchedRepos`; `save` on a path inside a dormant DEPS child promotes that child into `codkit.json#typeConfig.patchedRepos` in O(1) without touching unrelated sub-repositories. During `forecast` and `cycle`, a shallow child repository whose history cannot reach the old child pin degrades `cause` gracefully to `null` rather than failing with `CK-E-INTERNAL`. In `ci`, a full dormant sub-repository sweep runs before verification and blocks the run if any dormant child has uncommitted edits. `workspace finish` and `workspace remove` preserve clean `160000` gitlinks (refusing dirty child repos or `saved-by-gclient-*` branches) and tolerate `.codkit/cache/subrepo-index.json`. @status:impl/done",
       "line": 264,
       "uri": "spec://codkit/modules/codkit/PROP-008#MULTI-REPO-SUBREPOS"
+    },
+    {
+      "anchor": "UPSTREAM-BASE-LAYER",
+      "content_hash": "sha256:16cc2da73b07bca4cfda4ed9afeb0ad499249ff5a61a705419d269d3710d9a94",
+      "doc_path": "modules/codkit/PROP-008",
+      "file": "vibevm/vibespecs/modules/codkit/PROP-008-engines.xml",
+      "heading": "When a project type implements `ProjectType.upstreamBase` (`spec://codkit/modules/codkit/PROP-016#TYPE-AREA-UPSTREAM-BASE`), the engine materializes a deterministic secondary upstream layer (`refs/heads/codkit/upstream-base/<baseKey>`) in pure Git without invoking external toolchains. `ensureUpstreamBase` validates the plan, initializes a fenced `git init --quiet` scratch directory, applies each repo's unified patches with `git apply --ignore-space-change --ignore-whitespace` (handling add/delete/mode/binary patches, C-quoted and timestamped headers, duplicate target refusal, and multi-file refusal), and streams one commit per patch plus explicit `fileRewrites` (with `Codkit-Upstream-Layer:` and `Codkit-Upstream-Base-Pin:` trailers and zero `Change-Id:`) via `git fast-import`, updating touched `160000` child repos before root and caching the result in `codkit/upstream-base.json` (`spec://codkit/modules/codkit/PROP-006#UPSTREAM-BASE-STAMP`). Excluded nested repositories (`externalRepos`) are written into root `info/exclude`, resolved via `externalPins`, skipped from `160000` gitlink commits, and otherwise patched like `patchedRepos`. Read-only commands (`load --dry-run`, `verify`, `runStagedFast`, `forecast`) use `readUpstreamBaseBlob` to inspect effective base bytes without creating refs or stamps. `treeCommits` recognizes `Codkit-Upstream-Base-Pin:` commits as generated base history so secondary-layer bumps on the same primary pin reload cleanly without false `CK-E-TREE-HEAD` anomalies, while `fastPathConditions` invalidates whenever `upstreamBaseSha` moves or becomes stale. `analyzeUpgrade` / `forecast` / `cycle` accept optional `targetType` and allow non-ancestor effective-base cause fallback (`{sha: newEffectivePin, approx: true}`). Single-layer types (`upstreamBase === undefined`) bypass the layer completely with byte-identical generated SHAs. @status:impl/done",
+      "line": 265,
+      "uri": "spec://codkit/modules/codkit/PROP-008#UPSTREAM-BASE-LAYER"
     },
     {
       "anchor": "root",
@@ -11552,7 +11669,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:e7c9652a600c584db1ef829d46e502a00df5a5f1c73d016369e2d8d7bbb6703f",
+      "content_hash": "sha256:cf5072e563bec88cb19c6eaa6a89af1ddc7bfb35a1f8ba633cf56a96452521da",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "codkit PROP-016: Project types",
@@ -11606,7 +11723,7 @@
     },
     {
       "anchor": "contract",
-      "content_hash": "sha256:ea69f7630062930ecf81e50cbb8cdd5c073207fb7582b74243b2b10ed40b731c",
+      "content_hash": "sha256:28f1d6b890cd79aeec23e23f2ad550eb3dce62efc0bcc875f732ec47c6bd3d69",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "2. The contract: eleven questions a type answers",
@@ -11803,12 +11920,21 @@
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-INPUT-PLACEMENT"
     },
     {
+      "anchor": "TYPE-AREA-UPSTREAM-BASE",
+      "content_hash": "sha256:526d7994f2f4c37edcc41ac09db01d9540766e00ee876dc42ec7aa2e7d22092f",
+      "doc_path": "modules/codkit/PROP-016",
+      "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
+      "heading": "**Upstream-base layer** (optional `ProjectType.upstreamBase?: UpstreamBaseArea`, backward-compatible with `contractVersion: 1`, added 2026-12-24 for fork-over-fork families). Answers three pure read-only hooks: `plan(ctx)` returns a deterministic `UpstreamBasePlan` (`baseKey`, `layerName`, `authorName`, `authorEmail`, `layerPin`, `planDigest`, excluded nested `externalRepos`, ordered per-repo `patches` and `fileRewrites`, and non-fatal `warnings`); optional `verifyTree(ctx)` supplies secondary-upstream identity checks run by `check-tree` after family fingerprints; optional `verifyDelta(ctx)` checks upstream-layer collisions during `codkit verify`. `LayersArea.explainPath` optionally receives read-only `treeDir`, `readGitFile`, and `gitPathExists` hooks so a type can report secondary-upstream layers offline. @status:impl/done",
+      "line": 36,
+      "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-AREA-UPSTREAM-BASE"
+    },
+    {
       "anchor": "TYPE-CONFIGURED",
       "content_hash": "sha256:1ca58df790d2d538ec1e87d6b77443df91850bb3864bed790a2aba858f6017f7",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**A type whose answers are a function of its own configuration.** Most types answer the same thing for every patch set and state their areas as constants. A type of a family with no product model cannot: which JSON files an overlay may target, what installs and tests the tree, whether there are compile channels at all is knowledge only the patch set has (`TYPE-GENERIC`). Such a type answers one more member of the interface, `configure(typeConfig)`, and the engine calls it exactly once - after `configSchema` has accepted the section and before any engine is asked anything - and hands the RESULT to every engine below, so that no module of the CLI package ever learns that a type has a configuration. The result is a project type in its own right: `projectTypeProblems` holds it to the same shape, it keeps the identifier of the type that built it, and it may declare only capabilities the unconfigured type named in `capabilities` or in the new `configurableCapabilities` - otherwise `codkit types`, which runs with no patch set in reach, would print a matrix the tool does not keep. `codkit types` prints both sets and carries both in `--json` (`CMD-TYPES`). Where the boundaries of a watch pass are is the one answer that used to be a path into the type's package and cannot be for a configured type; `BuildArea` therefore takes `watchProfilePath: string | null` beside an optional `watchProfile` carrying the same document as data, and the engine validates the data with the schema it applies to the file (PROP-010 `PASS-BOUNDARIES-ARE-DATA`). Added on 2026-09-09 with the second official type, by the rule of `DECISION-TYPE-CONTRACT-FROM-MEASUREMENT`. @status:spec/done",
-      "line": 37,
+      "line": 38,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-CONFIGURED"
     },
     {
@@ -11817,7 +11943,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**What the engine never knows.** No module of the CLI package names a type's fact: no `product.json`, no `src/vs/`, no `extensions/`, no `registerSingleton`, no `npm run hygiene`, no icon table. The graft budget, the marker grammar, the drift guard's predicate, the sacrifice by name of `--discard`, the licence carriers, the generated branch, the cycle's transactions and the standards protocol belong to the engine and are forbidden to consult the type. A grep of the CLI package for the VS Code tokens of DESIGN-001 §1 is a gate of phase P2 and prints zero. The gate is **executable and part of the floor**: the dictionary and the scan live in the engine's own suite, because the one constant that slipped past the hand-run gate (##TYPE-DEPENDENCY-ROOTS) slipped past it precisely by not being in a list anybody could re-read. The list may only grow. @status:spec/done",
-      "line": 38,
+      "line": 39,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-ENGINE-IS-BLIND"
     },
     {
@@ -11826,7 +11952,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "3. Types are packages",
-      "line": 40,
+      "line": 41,
       "uri": "spec://codkit/modules/codkit/PROP-016#packaging"
     },
     {
@@ -11835,7 +11961,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Workspace layout of the tool repository: `packages/codkit` (the CLI and the engine; the binary `codkit`), `packages/type-api` (the contract), `packages/type-vscode`, `packages/type-generic`, `packages/type-theia`. Each package has its own `package.json`, tests and licence carriers; the floor runs over the workspace. The split happens once, in phase P2, and every later type is born as a package. @status:spec/done",
-      "line": 42,
+      "line": 43,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-PACKAGES"
     },
     {
@@ -11844,7 +11970,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The engine holds a **registry of the package names it will load**, keyed by type identifier (`vscode` → `@codkit/type-vscode`). A type is resolved by a dynamic import of that package from the CLI package's own dependencies; the official types are regular dependencies of the CLI package. No module is loaded from a patch set or from an arbitrary path: determinism, the air-gapped circuit and the clean room all want the set of loadable code fixed by the tool's own release. Adding a type is publishing its package and adding its name to the registry. @status:spec/done",
-      "line": 43,
+      "line": 44,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-REGISTRY"
     },
     {
@@ -11853,7 +11979,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "A `type` the registry does not know, or whose package is not installed, is `CK-E-TYPE-UNKNOWN`, exit 2, naming the identifier and the package the registry expected; no command proceeds without a type. @status:spec/done",
-      "line": 44,
+      "line": 45,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-UNKNOWN"
     },
     {
@@ -11862,7 +11988,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The air-gapped supply kit (PROP-011) carries the CLI package and every official type package as tarballs; `npm pack` of the workspace produces them; the kit's manifest lists them with their versions and hashes. @status:spec/done",
-      "line": 45,
+      "line": 46,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SUPPLY-KIT"
     },
     {
@@ -11871,7 +11997,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The P2-4 implementation: `npm run kit` (`tools/build-supply-kit.mjs`) packs every published package of the workspace into `target/supply-kit/` and writes `kit-manifest.json` beside them - `codkitSupplyKit: 1`, the version of the CLI package, and one row per tarball with the package name, its version, the type identifier it implements (from the registry), its role (`cli`, `contract`, `type`), the file name, the size and the sha256; the build refuses when the registry names a type package the workspace does not publish, so a registered type can never be missing from a kit. The kit is installed as ONE unit - the manifest carries the exact command, `npm install --offline --prefix . ./codkit-<version>.tgz ./codkit-type-*-<version>.tgz …` in an empty directory - because the type tarballs are what the CLI package's dependencies on them resolve against with no registry in reach; installing the CLI tarball alone asks the registry for `@codkit/type-api` and fails. `--prefix .` holds the install to that directory: a directory without a `package.json` is not where npm installs - it climbs to the nearest directory above that holds a `package.json` or `node_modules` - so without the flag a kit unpacked inside a project would land in that project's `node_modules` and be written into its `package.json`. `bundleDependencies` was tried and does not apply: npm does not bundle a workspace dependency, which is a symlink at pack time. The tarballs carry `npm-shrinkwrap.json` for the THIRD-PARTY closure only (`codkit`, `@codkit/type-api`, `@codkit/type-vscode`); the sibling `@codkit/*` packages are deliberately absent from those files, since a resolved registry URL for them would send an air-gapped install out of the circuit, and the kit manifest is what pins them instead. The third-party half of the delivery is unchanged (PROP-011 ##SK-CODKIT-NPM): an internal registry or a pre-filled npm cache; with neither, the offline install stops at the first third-party package with npm's `ENOTCACHED`. @status:impl/done",
-      "line": 46,
+      "line": 47,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SUPPLY-KIT-IMPL"
     },
     {
@@ -11880,7 +12006,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`@codkit/type-api` is the only import a type package may take from the tool; the CLI package imports the type only through the interface. A change of the interface is a change of every official type in the same commit of the workspace (the workspace is one repository precisely so that this stays atomic). The contract package is not purely declarative: it carries the codec of its own payload format (PNG, the language of `ImagePayload`) and the shape of a refusal, because one implementation must serve the engine and every type alike; a container codec of one upstream family (ICNS, ICO) belongs to that family's type. Decision of 2026-09-09 after the extraction; a fourth package for shared pixels was considered and rejected as a package for one file. @status:spec/done",
-      "line": 47,
+      "line": 48,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-API-STABILITY"
     },
     {
@@ -11889,7 +12015,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "4. Configuration",
-      "line": 50,
+      "line": 51,
       "uri": "spec://codkit/modules/codkit/PROP-016#configuration"
     },
     {
@@ -11898,7 +12024,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`codkit.json` schema 2 has `\"type\": \"<identifier>\"` and `\"typeConfig\": { ... }`. The engine validates the universal fields; the type validates `typeConfig` with its own schema and refuses with `CK-E-CONFIG` naming the field. One patch set, one type. @status:spec/done",
-      "line": 52,
+      "line": 53,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-CONFIG-FIELD"
     },
     {
@@ -11907,7 +12033,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Schema 2 is the only schema: a `codkit.json` without `type` (schema 1) is refused with `CK-E-CONFIG` that names the two fields to add (`type`, `typeConfig.ownRoot`) and nothing else; no command reads schema 1 and no code path infers a type. There is one consumer of the tool today and it is migrated in the campaign (phase P2: its `codkit.json` gets `\"type\": \"vscode\"` and `\"typeConfig\": {\"ownRoot\": \"src/vs/patchset\"}`, and its gates - `verify`, `status`, `ci --profile build`, the static proof, the dev and package UI proofs - run on the migrated configuration). Owner ruling of 2026-09-09. @status:spec/done",
-      "line": 53,
+      "line": 54,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SCHEMA-2-REQUIRED"
     },
     {
@@ -11916,7 +12042,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The own root is a **full path from the tree root** in `typeConfig.ownRoot`; the field is required, the type supplies its constraints (VS Code: under `src/vs/`; Theia: a workspace package directory) and refuses a root outside them with `CK-E-CONFIG`. The engine treats the own root as an opaque directory: mirrored by content, excluded from the drift guard, named in the inventory. `typeConfig.ownRoot` is the first of the owned directories; a type that owns more names the others in its own `typeConfig` fields (Theia: `applicationRoot`), and the engine treats every owned directory the same way. @status:spec/done",
-      "line": 54,
+      "line": 55,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-OWN-ROOT"
     },
     {
@@ -11925,7 +12051,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Several forks are several patch sets, each bound to its own fork tree per command (`--patches-dir`, `--fork-dir`, the local config), exactly as today (`GOAL-ANY-FORK`). Two forks of one upstream are two patch sets of one type; forks of different upstreams are patch sets of different types. Sharing between forks travels through packages (standards, runtime, skills), never through the tool's configuration. A workspace file naming several patch sets is a later convenience and is not part of phases P1-P5. @status:spec/done",
-      "line": 55,
+      "line": 56,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-MANY-FORKS"
     },
     {
@@ -11934,7 +12060,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "5. CLI",
-      "line": 58,
+      "line": 59,
       "uri": "spec://codkit/modules/codkit/PROP-016#cli"
     },
     {
@@ -11943,7 +12069,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The verbs of the roster (PROP-007 `COMMAND-ROSTER`) are universal and keep their names, flags and exit codes. Their output names the type where it matters: `where` prints it, the JSON envelope carries `codkit.type`. @status:spec/done",
-      "line": 60,
+      "line": 61,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-VERBS-UNIVERSAL"
     },
     {
@@ -11952,7 +12078,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "A verb that needs a capability the type does not declare refuses with `CK-E-TYPE-CAPABILITY`, exit 2, naming the type and the capability, before any write; no verb silently does something else. The verbs that need one: `imageset *` (`brand-images`), `gen brand` (`gen-brand`), `build *` (`build-channels`), `runtime load|check` (`runtime-library`), `preview` (`preview`), and `verify` over an artifact of a layer the type does not provide. @status:spec/done",
-      "line": 61,
+      "line": 62,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-CAPABILITY-REFUSAL"
     },
     {
@@ -11961,7 +12087,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`codkit types` - print the registered types, their package and version, and the capability matrix; `--json`: `data: {types: [{id, package, version, installed, capabilities, configurableCapabilities}]}`. `configurableCapabilities` is the abilities a type declares only for a patch set whose `typeConfig` asks for them (`TYPE-CONFIGURED`); it is empty for a type that answers the same thing for every patch set, and the human output prints it as a `from typeConfig:` line under the declared ones. Read-only, no patch set required. @status:spec/done",
-      "line": 62,
+      "line": 63,
       "uri": "spec://codkit/modules/codkit/PROP-016#CMD-TYPES"
     },
     {
@@ -11970,16 +12096,16 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "New codes: `CK-E-TYPE-UNKNOWN` (type not registered or package not installed), `CK-E-TYPE-CAPABILITY` (verb or layer outside the type's capabilities). A type may add codes only under its own prefix (`CK-E-VSCODE-…`) for facts the engine cannot state; every code has an FAQ entry (PROP-012). @status:spec/done",
-      "line": 63,
+      "line": 64,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-ERROR-CODES"
     },
     {
       "anchor": "types",
-      "content_hash": "sha256:dfb1dde8a46e6ab5a50c7a6117eacb87ecf94b8e39a8fb8289721dd80c82764b",
+      "content_hash": "sha256:c73a133cfb6efacd9475c688fc7d1603e65e10365086d44db897e93a503cd726",
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "6. The official types",
-      "line": 66,
+      "line": 67,
       "uri": "spec://codkit/modules/codkit/PROP-016#types"
     },
     {
@@ -11988,7 +12114,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`vscode` - today's behaviour, extracted without change: the specification module `modules/vscode` holds its answers (layout `src/vs/<own>` and `extensions/`, the `product.json` overlay with the `product.overrides.json` dev channel, built-in extensions, `registerSingleton`, `workbench.common.main`, `npm ci`/hygiene/eslint/watch channels/`test-node`, the package build and its stamps, the advisory readers, the brand image set, the runtime library, the seam catalogue, the conventions). The product's gates - `verify`, `status`, `ci --profile build`, its static proof and UI proofs - are the regression net of the extraction. @status:spec/plan",
-      "line": 68,
+      "line": 69,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-VSCODE"
     },
     {
@@ -11997,7 +12123,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`generic` - a plain git upstream with no product model: no extensions, no service overrides, no entry module, no dev channel, no brand images, no runtime library; the install, lint, compile and test commands are declared in `typeConfig`; the own root is a configured directory. It carries `own`, `patch`, `resource-file`, `rewrite-rule` and `config-overlay` over declared JSON targets without a dev channel, so that `load|save|verify|cycle|publish|ci` run over any upstream before its own type exists. Its polygon is a **synthetic repository** in the fixtures (owner ruling). @status:spec/done",
-      "line": 69,
+      "line": 70,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-GENERIC"
     },
     {
@@ -12006,7 +12132,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The P3 implementation of `TYPE-GENERIC`: `@codkit/type-generic`, whose whole knowledge is the section `typeConfig` of the patch set that declares it - `ownRoot` (any directory of the tree; only a path that is not repository-relative POSIX is refused), `commands.install` and `commands.lint` (argv, written as a string split on whitespace or as the words themselves), `commands.compile` (the watch channels: the npm script of each and where a pass begins and ends in its output), `commands.test` (`{command, ownGlobArg?}`, run over the glob `<ownRoot>/**/*.test.*`), `overlayTargets` (the JSON files an overlay may touch, never with a development channel), `cleanupWhitelist` and `identity.manifest` (`{path, nameField?}`, the fingerprint of a healthy tree). The unconfigured type declares NO capability and names `config-overlay` and `build-channels` as configurable; `configure` declares `config-overlay` when a target was declared and `build-channels` when a channel was, so `imageset`, `gen brand`, `runtime load|check` always refuse with `CK-E-TYPE-CAPABILITY`, and `build *` refuses until compile channels are declared. The channels carry their pass boundaries because the engine's profile schema requires them and the tool never guesses them (PROP-010 `PASS-BOUNDARIES-ARE-DATA`): a bare list of script names would produce a profile that recognizes no pass. The type ships no data file, delivers no standards package, declares no advisory reader - the cycle's advisory then reports the two pins and no semantic change - and its feature skeleton is identifiers, feature and test inside one directory with no composition root to register into. @status:impl/done",
-      "line": 70,
+      "line": 71,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-GENERIC-IMPL"
     },
     {
@@ -12015,7 +12141,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`theia` - the second real type, designed from the facts of Theia master (`research/theia-facts-<version>`) and specified in `modules/theia`: the own root as a workspace package, the application manifest as the overlay target, inversify `rebind` as the service override, the application's module list as the entry module, yarn/lerna build and watch, its test runner, electron-builder packaging, its advisory readers. It is proved by a real product of the owner built on it, in that product's own repository, the way the VS Code product was built. @status:spec/done",
-      "line": 71,
+      "line": 72,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-THEIA"
     },
     {
@@ -12024,7 +12150,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The P5 implementation: `@codkit/type-theia`, a **configured** type (##TYPE-CONFIGURED) whose section carries the three answers upstream cannot give - `ownRoot` (a workspace package directory under `packages/*`, `dev-packages/*` or `examples/*`), `ownPackageName` (what `lerna run <script> --scope` selects) and `applicationRoot` (the application whose `package.json` is the overlay target), plus the optional names of the two root npm scripts that are its watch channels. Its capabilities are the same for every patch set - `config-overlay`, `service-override`, `build-channels`, `upgrade-advisory` - so `codkit types` prints a true matrix with no configuration in reach, and `configurableCapabilities` is empty. Four capabilities of the roster are absent and each absence is an answer: no `entry-module` (own code is included by one line of the application's `dependencies`), no `own-extensions` (a Theia extension **is** own code), no `brand-images` (upstream has no icon target table), no `gen-brand` (identity is a manifest key, not a string funnel), no `dev-channel` and no `runtime-library` yet. Two things the second type measured and the contract grew for it: `TreeFingerprint.contentProblem`, because this family is proved by what two manifests say and not only by their presence (`spec://codkit/modules/codkit/PROP-008#ID-CHECK-FINGERPRINTS`), and `ServiceOverrideVerifier.overrideProblems`, because a `rebind` wins only when the own package depends on the package that binds the service and the engine cannot state that edge itself. Both are optional members: the first two types are unchanged by them. @status:impl/done",
-      "line": 72,
+      "line": 73,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-THEIA-IMPL"
     },
     {
@@ -12033,7 +12159,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`npm-package` (`@codkit/type-npm-package`, specified in `modules/npm-package/PROP-001-npm-package-type.xml`) - models an arbitrary npm package or workspace monorepo upstream with declarative overlays, packaging, upgrade advisory, and both replacement and upstream-preserving additive-copyright licensing. @status:impl/done",
-      "line": 73,
+      "line": 74,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-NPM-PACKAGE"
     },
     {
@@ -12042,8 +12168,17 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`chromium` (`@codkit/type-chromium`, specified in `modules/chromium/PROP-001-chromium-type.xml`) - models Chromium-family browser forks with 4-part release tags (`<major>.<minor>.<build>.<patch>`), nested Git repository protection (`LayoutArea.protectNestedGitRepos`), touched-upstream file budgets (`LayoutArea.maxTouchedUpstreamFiles`), opt-in `shadowRoot` verification and explanation (`LayersArea.verifyOwn`, `LayersArea.explainPath`), pluggable multi-language guard-test extraction (`BuildArea.extractGuardTestIds`), GN/gclient orchestration helpers, and Chromium toolchain upgrade advisory readers. All five new contract members are optional so the five prior types remain unchanged. @status:impl/done",
-      "line": 74,
+      "line": 75,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-CHROMIUM"
+    },
+    {
+      "anchor": "TYPE-BRAVE",
+      "content_hash": "sha256:8c9dabafac39c0e200563374319c4d2d4daac3af41d97a2fa3fdbf627b967728",
+      "doc_path": "modules/codkit/PROP-016",
+      "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
+      "heading": "`brave` (`@codkit/type-brave`, specified in `modules/brave/PROP-001-brave-type.xml`) - models fork-over-fork browser products built on top of Brave (`brave-core`) and Chromium Stable using `UpstreamBaseArea` for deterministic pure-Git per-file `upstream-base` materialization, excluded `//brave` nested repository patching, Origin-first decommercialization GN flags (`BRAVE_ORIGIN_DECOMMERCIALIZE_ARGS`), Plaster and `brave/chromium_src` collision guards, offline layered `explain`, two-solution `gclient` handshake, 8 Chromium + Brave upgrade advisory readers, and dual-upstream `BSD-3-Clause` + `MPL-2.0` licensing. @status:impl/done",
+      "line": 76,
+      "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-BRAVE"
     },
     {
       "anchor": "testing",
@@ -12051,7 +12186,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "7. Testing",
-      "line": 77,
+      "line": 79,
       "uri": "spec://codkit/modules/codkit/PROP-016#testing"
     },
     {
@@ -12060,7 +12195,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The engine's tests run against a **stub type** in the fixtures that answers the contract with the smallest possible layout, and the pseudo-upstream is shaped by that stub's layout (`spec://codkit/modules/codkit/PROP-013#FIXTURE-UPSTREAM`); the e2e suites, which drive the real CLI, reach it through `TYPE-TEST-SEAM`. They never import an official type, with one kind of exception that is an answer rather than a gap: a suite about a payload the tool ships for one family - its runtime library, its brand images, its vibe packages - and the suite of the registry itself are that family's polygon inside the engine's tree, and each such file says so in its own header. Each type package has its own suites and its own polygon; FEAT-001 becomes two polygons - the VS Code-shaped one it is today and the synthetic generic one. @status:spec/done",
-      "line": 79,
+      "line": 81,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-ENGINE-TESTS"
     },
     {
@@ -12069,7 +12204,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The engine's e2e suites run the real CLI as a subprocess, and that subprocess resolves a type only through the registry of `TYPE-REGISTRY`; a stub type living in the test tree is therefore unreachable to it. The test build alone (the build condition `codkit-test`, modelled on `CODKIT_TEST_STANDARDS_SOURCE`, `CODKIT_TEST_RUNTIME_SOURCE` and `CODKIT_TEST_CRASH_AT`) honours the env `CODKIT_TEST_TYPE_PACKAGE=<id>=<absolute path of a module exporting projectType>`, which adds that one type to the registry for the lifetime of the process; the module must answer the contract the way any package does, and the row never appears in `codkit types` of a production build. Without the build condition the variable is ignored and the same `type` is `CK-E-TYPE-UNKNOWN`, and a test proves that the seam does not leak, the way S33 proves it for the standards source. The production registry is unchanged: nothing is ever loaded from a patch set or from a path named in `codkit.json`. @status:spec/done",
-      "line": 80,
+      "line": 82,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-TEST-SEAM"
     },
     {
@@ -12078,7 +12213,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Acceptance scenarios (FEAT-002): a schema-1 patch set is refused with `CK-E-CONFIG` naming `type` and `typeConfig.ownRoot`; the migrated VS Code patch set behaves exactly as before; `codkit types` lists the official types; `imageset` over a `generic` patch set refuses with `CK-E-TYPE-CAPABILITY`; a `type` the registry does not know refuses with `CK-E-TYPE-UNKNOWN`; the generic polygon passes `load`, `save`, `verify`, `cycle` and `ci --profile verify` end to end; the VS Code polygon passes every scenario it passed before the split. @status:spec/plan",
-      "line": 81,
+      "line": 83,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SCENARIOS"
     },
     {
@@ -12087,7 +12222,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "8. Specifications: the split",
-      "line": 84,
+      "line": 86,
       "uri": "spec://codkit/modules/codkit/PROP-016#specs"
     },
     {
@@ -12096,7 +12231,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`modules/codkit` specifies the engine and this contract; `modules/vscode` specifies the `vscode` type; `modules/theia` will specify the `theia` type; `common/*` states the vision without naming an upstream. A fact that is a type's answer moves to the type's module; a fact about the engine stays. @status:spec/plan",
-      "line": 86,
+      "line": 88,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SPEC-MODULES"
     },
     {
@@ -12105,7 +12240,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Anchors are immutable: a moved fact leaves a tombstone at its old address naming the new one (`NEVER-RENAME-OR-DELETE-A-CITED-ANCHOR`), and every `##ANCHOR` citation in code is re-pointed in the same commit; `trace:check` and the spec map are the gates. The unit count of the two modules together equals the count before the split plus the tombstones and the new facts of this document. @status:spec/plan",
-      "line": 87,
+      "line": 89,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SPEC-TOMBSTONES"
     },
     {
@@ -12114,7 +12249,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The type modules of the tool are English like the rest of the tool's specifications (`SPEC-LANGUAGE-IS-ENGLISH`); a product's specifications keep the product's own rule. @status:spec/plan",
-      "line": 88,
+      "line": 90,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-SPEC-LANGUAGE"
     },
     {
@@ -12123,7 +12258,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Installation registry integrity",
-      "line": 91,
+      "line": 93,
       "uri": "spec://codkit/modules/codkit/PROP-016#registry-integrity"
     },
     {
@@ -12132,7 +12267,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The published installation owns config/type-registry.json, schema codkitTypeRegistry:1. Entries pin id, npm package/version, contractVersion, manifestSha256, literal integrityRoots and path/sha256 receipts for every npm-packed type file. The reader rejects malformed/duplicate registrations and reads no registry from cwd, patchset or environment. Every non-test type validates identity and manifest digest, proves each approved file through contained I/O, and refuses unapproved additions under its publication roots before dynamic adapter import. Dependencies outside the type package remain the separately supplied installation closure; this is not a sandbox for trusted executable code or a defence against a concurrent trusted-root writer. @status:impl/done",
-      "line": 92,
+      "line": 94,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-REGISTRY-INTEGRITY"
     },
     {
@@ -12141,7 +12276,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "A source developer explicitly approves byte updates through npm run types:refresh; runtime:build refreshes the receipts after deterministic compilation. types:check recomputes npm's publication list without lifecycle scripts and fails stale receipts without rewriting them. It preserves registry entry order and never adds a package implicitly. Runtime cannot refresh approvals. External administrator overlays and signature custody remain the external-type supply stage; this shipped registry does not load arbitrary modules or weaken that boundary. @status:impl/done",
-      "line": 93,
+      "line": 95,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-REGISTRY-REFRESH"
     },
     {
@@ -12150,7 +12285,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Declarative type handshake",
-      "line": 95,
+      "line": 97,
       "uri": "spec://codkit/modules/codkit/PROP-016#manifest"
     },
     {
@@ -12159,7 +12294,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Every installed type exports `./type-manifest.json`: strict JSON data with `typeManifestVersion`, `contractVersion`, `id`, npm `package` and `version`, `engineRange` (`min` inclusive, `maxExclusive` exclusive), `capabilities` and `configurableCapabilities`. Manifest and contract version 1 are required independently of package version. Package identity agrees with its installed package.json, capability names are closed and unique, and the stable engine version lies in a non-empty interval. A malformed, unsupported or foreign declaration refuses with CK-E-TYPE-UNKNOWN and expected/actual context before dynamic adapter import. Stable three-component versions are the supported interval vocabulary; prerelease negotiation requires an explicit future contract. @status:impl/done",
-      "line": 96,
+      "line": 98,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-MANIFEST-HANDSHAKE"
     },
     {
@@ -12168,7 +12303,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "`codkit types` reads declarative manifests without evaluating adapters. Its rows add `manifestVersion`, `contractVersion`, `manifestSha256`, `source` and `problem` to the existing fields. `installed` reports a compatible installed declaration, not functional adapter conformance. `source` is installation or test-seam. Manifest sha256 is an inspection identity only; adapter-content integrity is a separate trusted-registry obligation. First executable resolution checks the adapter's functional contract and both capability sets against its declaration. @status:impl/done",
-      "line": 97,
+      "line": 99,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-MANIFEST-INSPECTION"
     },
     {
@@ -12177,7 +12312,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "An authorized test module has a strict declaration at `<module-path>.manifest.json`, with fixture identity @codkit/test-stub version 1.0.0. It passes the same version/engine/capability validator as installation packages. The existing codkit-test condition remains mandatory; production never widens its registry through environment input. @status:impl/done",
-      "line": 98,
+      "line": 100,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-MANIFEST-TEST-SEAM"
     },
     {
@@ -12186,7 +12321,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "The contract package ships `codkit-type-conform <type-package-directory>` for a separate type repository. It reads manifest data first, then executes the operator-selected ESM exports[\".\"].import adapter contained in that package and checks functional answers and declaration consistency. This authoring tool is distinct from read-only registry inspection and does not authorize patchset-controlled executable supply. @status:impl/done",
-      "line": 99,
+      "line": 101,
       "uri": "spec://codkit/modules/codkit/PROP-016#TYPE-MANIFEST-CONFORMANCE"
     },
     {
@@ -12195,7 +12330,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "Decision: use an explicit stable-version interval for engine compatibility. Why: all current packages use stable 1.0.0; an inclusive lower/exclusive upper interval is enough for the measured handshake and avoids introducing unneeded range syntax. Considered and rejected: a permissive arbitrary version string (cannot enforce compatibility), a full range-language dependency before a prerelease consumer exists (adds unsupported semantics). When to revisit: a released type needs prerelease engines or multiple disjoint supported ranges. @status:impl/done",
-      "line": 100,
+      "line": 102,
       "uri": "spec://codkit/modules/codkit/PROP-016#DECISION-TYPE-MANIFEST-RANGE"
     },
     {
@@ -12204,7 +12339,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "9. Decisions",
-      "line": 102,
+      "line": 104,
       "uri": "spec://codkit/modules/codkit/PROP-016#decisions"
     },
     {
@@ -12213,7 +12348,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**Decision:** a type is a separate npm package from the first day, resolved through a registry of names. **Why:** the owner's ruling - the procedure of splitting is done once; a package boundary that exists only in a directory drifts back into the engine. **Considered and rejected:** in-tree directories under one package (cheaper now, a second split later); arbitrary plugin loading from a patch set (breaks determinism, the air-gapped kit and the clean room). **When to revisit:** a third party ships a type - then the registry becomes a declared list in the tool's configuration rather than a constant. @status:spec/done",
-      "line": 103,
+      "line": 105,
       "uri": "spec://codkit/modules/codkit/PROP-016#DECISION-TYPE-IS-A-PACKAGE"
     },
     {
@@ -12222,7 +12357,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**Decision:** no compatibility layer for the old configuration schema: schema 2 is required, schema 1 is refused with a migration hint. **Why:** the owner's ruling of 2026-09-09 - the tool has one consumer, and fixing it is cheaper than building a compatibility layer and maintaining it afterwards; the consumer is migrated inside the campaign with its gates as the proof. **Considered and rejected:** reading schema 1 as `vscode` (a second code path, a second set of tests, and a rule that would outlive its only reason). **When to revisit:** never for schema 1; a future schema change gets the same treatment while the consumers can be counted on one hand. @status:spec/done",
-      "line": 104,
+      "line": 106,
       "uri": "spec://codkit/modules/codkit/PROP-016#DECISION-NO-COMPATIBILITY-LAYER"
     },
     {
@@ -12231,7 +12366,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**Decision:** the contract's areas are the measured variation points and nothing else. **Why:** an interface designed for one real type fits that type; the `generic` type and the Theia type are the two forces that keep it honest, and each new question is added when a type needs it. **Considered and rejected:** a general \"hooks everywhere\" plugin API (speculative surface, untestable). **When to revisit:** a third real type that needs a tenth question. @status:spec/plan",
-      "line": 105,
+      "line": 107,
       "uri": "spec://codkit/modules/codkit/PROP-016#DECISION-TYPE-CONTRACT-FROM-MEASUREMENT"
     },
     {
@@ -12240,7 +12375,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**Decision:** showing a person the product is an area of the contract and a verb of the engine (`preview`), not a command of one type and not a script of a patch set. **Why:** the owner asked for it on 2026-11-01 as a deliberate exception to the tool's hands-off posture, for a family whose whole feedback loop is an editor running the extension; the same question has an answer for the fork of the editor (its own build) and for the application (its backend), and what surrounds the answer - the isolated profile, the record, the lock, the restore of the overlay targets - is the same for all of them and is exactly what a script in every patch set would get wrong in a different way. **Considered and rejected:** a type-specific verb (the roster is universal, `TYPE-VERBS-UNIVERSAL`); running the upstream's own launcher where one exists (it is the specimen's, not the family's, and it is not isolated by default); leaving it to the human protocol (the protocol already does, and the owner called the cost out). **When to revisit:** a family whose preview needs a readiness protocol - a URL to open once a backend answers - observed as a type that cannot express its launch as one detached process; then the recipe gains an optional readiness probe. @status:spec/done",
-      "line": 106,
+      "line": 108,
       "uri": "spec://codkit/modules/codkit/PROP-016#DECISION-PREVIEW-IS-A-CONTRACT-AREA"
     },
     {
@@ -12249,7 +12384,7 @@
       "doc_path": "modules/codkit/PROP-016",
       "file": "vibevm/vibespecs/modules/codkit/PROP-016-project-types.xml",
       "heading": "**Decision:** the layout area answers with a list of owned directories and with the build outputs inside them, not with one own root. **Why:** measured on the second real type (P5, 2026-09-09): a Theia package compiles `src/` to `lib/` inside itself, so the engine that treats the whole owned directory as source read a build as a change of own code and refused to load; and the product's application is a second owned directory the engine mirrored nothing of. **Considered and rejected:** compiling own code elsewhere (fights the family's own tools and lint); listing the outputs in the cleanup whitelist only (they would still count as changed own code). **When to revisit:** a family whose outputs are interleaved with sources file by file rather than by directory. @status:spec/done",
-      "line": 107,
+      "line": 109,
       "uri": "spec://codkit/modules/codkit/PROP-016#DECISION-OWNED-DIRECTORIES-AND-BUILD-OUTPUTS"
     },
     {

@@ -33,6 +33,7 @@ import { readTreeMark, revParse } from './treeCache.js';
 import { foreignCommits, treeHeadError } from './treeCommits.js';
 import { changesSince } from './treeState.js';
 import { checkTree, localPinShaOf } from './treeIdentity.js';
+import { resolveEffectivePinContext } from './upstreamBase.js';
 import { assertGeneratedRefExclusive } from './worktrees.js';
 export const NO_CLASSES = { treeOnly: [], patchsetOnly: [], both: [], unknown: true, fingerprintMatches: false };
 export function ok(status, classes, treeCommitCount, parts = {}) {
@@ -276,7 +277,8 @@ function continueStoppedSync(input, record) {
     // conflicts are exempt from the both-sides refusal, because their
     // resolution in the tree file IS the answer.
     const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
-    const treeState = foreignCommits(tree, localPinSha, branch);
+    const pinCtx = resolveEffectivePinContext(tree, localPinSha, input.type);
+    const treeState = foreignCommits(tree, pinCtx.effectiveRootPin, branch);
     const head = treeHeadError(treeState, branch);
     if (head !== null) {
         out.addError(head.toPayload());
@@ -285,7 +287,7 @@ function continueStoppedSync(input, record) {
     const mark = readTreeMark(tree, (text) => {
         out.warn(text);
     });
-    const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
+    const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: pinCtx.effectiveRootPin, mark });
     if (loaded.kind === 'sha' && !checkLineage(patchesDir, loaded.sha).ok) {
         out.addError(patchsetMovedError({
             loaded,
@@ -420,15 +422,18 @@ export function runSyncRecovery(input, mode) {
 /** The classification of the resumed run, or its refusal (a mark without the map, R13). */
 function classifySides(input, mark, treeState) {
     const localPinSha = localPinShaOf(input.resolution.path, input.config);
+    const pinCtx = resolveEffectivePinContext(input.resolution.path, localPinSha, input.type);
     const classes = classifyTargets({
         patchesDir: input.patchesDir,
         treeDir: input.resolution.path,
-        pinSha: localPinSha,
+        pinSha: pinCtx.effectiveRootPin,
         type: input.type,
         base: treeState.base,
         mark,
         roots: ownedRootsOf(input.type, input.config.typeConfig, { treeDir: input.resolution.path, pinSha: localPinSha }),
-        commits: treeState.commits
+        commits: treeState.commits,
+        extraRepos: pinCtx.extraChildRepos,
+        effectiveChildPins: pinCtx.effectiveChildPins
     });
     if (classes.unknown) {
         return {

@@ -173,7 +173,8 @@ type LineWalk = {
  * split on NUL. `%ae` is the recorded author the generated check reads; `%aN`
  * and `%aE` are the names the record shows a human.
  */
-const REV_LIST_FORMAT = '%H%x00%ae%x00%(trailers:key=Codkit-Upstream-Pin,valueonly)%x00%aN%x00%aE%x00%aI%x00%s';
+const REV_LIST_FORMAT =
+	'%H%x00%ae%x00%(trailers:key=Codkit-Upstream-Pin,valueonly)%x00%aN%x00%aE%x00%aI%x00%s%x00%(trailers:key=Codkit-Upstream-Base-Pin,valueonly)';
 
 const REV_LIST_SEPARATOR = /^commit ([0-9a-f]{40})\n/m;
 
@@ -183,6 +184,8 @@ export type RevListRecord = {
 	readonly recordedAuthorEmail: string;
 	/** Value of the Codkit-Upstream-Pin trailer; empty when the commit has none. */
 	readonly pinTrailer: string;
+	/** Value of the Codkit-Upstream-Base-Pin trailer for upstream-base layer commits. */
+	readonly upstreamBasePinTrailer?: string;
 	readonly authorName: string;
 	readonly authorEmail: string;
 	readonly authorDate: string;
@@ -231,15 +234,17 @@ export function parseRevListRecords(stdout: string): readonly RevListRecord[] {
 			continue;
 		}
 		// fields[0] is %H again - the separator already carried the sha - so the
-		// record reads the remaining six: %ae, trailer, %aN, %aE, %aI, %s.
+		// record reads the remaining fields: %ae, pin trailer, %aN, %aE, %aI, %s[, upstream-base pin trailer].
 		const fields = body.split('\0');
-		if (fields.length !== 7) {
+		if (fields.length !== 7 && fields.length !== 8) {
 			throw ckError('INTERNAL', `malformed git rev-list record for ${sha}: ${fields.length} field(s)`, 're-run with --verbose');
 		}
+		const upstreamBasePinTrailer = fields.length === 8 ? stripTrailingNewlines(fields[7] ?? '') : '';
 		records.push({
 			sha,
 			recordedAuthorEmail: fields[1] ?? '',
 			pinTrailer: stripTrailingNewlines(fields[2] ?? ''),
+			...(upstreamBasePinTrailer === '' ? {} : { upstreamBasePinTrailer }),
 			authorName: fields[3] ?? '',
 			authorEmail: fields[4] ?? '',
 			authorDate: fields[5] ?? '',
@@ -249,9 +254,12 @@ export function parseRevListRecords(stdout: string): readonly RevListRecord[] {
 	return records;
 }
 
-/** Generated means both markers of F13: the fixed author and the pin trailer. */
+/** Generated means either F13 generated commit or a deterministic upstream-base layer commit. */
 function isGenerated(record: RevListRecord): boolean {
-	return record.recordedAuthorEmail === COMMIT_AUTHOR_EMAIL && record.pinTrailer.trim() !== '';
+	return (
+		(record.recordedAuthorEmail === COMMIT_AUTHOR_EMAIL && record.pinTrailer.trim() !== '') ||
+		(record.upstreamBasePinTrailer !== undefined && record.upstreamBasePinTrailer.trim() !== '')
+	);
 }
 
 function toTreeCommit(record: RevListRecord): TreeCommit {

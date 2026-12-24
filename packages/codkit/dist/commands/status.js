@@ -45,6 +45,7 @@ import { declaredChildRepos, isMultiRepoType, repoRelPath } from '../lib/subrepo
 import { resolveGitDir } from '../lib/subrepoPin.js';
 import { fastPathConditions, readTreeCache, readTreeMark, revParse } from '../lib/treeCache.js';
 import { checkTree } from '../lib/treeIdentity.js';
+import { resolveEffectivePinContext } from '../lib/upstreamBase.js';
 /** How many paths are listed before the rest is summarized. */
 const LIST_LIMIT = 20;
 async function run(ctx) {
@@ -87,8 +88,12 @@ async function run(ctx) {
     // commits are reported instead.
     const mark = readTreeMark(tree);
     const projectType = requireProjectType(ctx);
-    const childRepos = declaredChildRepos(projectType);
-    const subrepoChecks = buildSubrepoFastPathChecks(tree, localPinSha, branch, mark, childRepos);
+    const pinCtx = resolveEffectivePinContext(tree, localPinSha, projectType);
+    for (const warning of pinCtx.state.warnings) {
+        ctx.out.warn(warning);
+    }
+    const childRepos = [...new Set([...declaredChildRepos(projectType), ...pinCtx.extraChildRepos])].sort((a, b) => Buffer.from(a, 'utf8').compare(Buffer.from(b, 'utf8')));
+    const subrepoChecks = buildSubrepoFastPathChecks(tree, localPinSha, branch, mark, childRepos, pinCtx.effectiveChildPins);
     const conditions = fastPathConditions({
         treeDir: tree,
         branch,
@@ -96,12 +101,13 @@ async function run(ctx) {
         mark,
         pinSha: localPinSha,
         deltaFingerprint: deltaFingerprint(ctx.patchesDir, config.pin.sha, declaredDiscipline(config)),
-        ...(subrepoChecks.length === 0 ? {} : { subrepoChecks })
+        ...(subrepoChecks.length === 0 ? {} : { subrepoChecks }),
+        ...(pinCtx.state.active ? { expectedUpstreamBaseSha: pinCtx.state.fresh ? pinCtx.state.rootTip : null } : {})
     });
     const met = conditions.filter((condition) => condition.ok).length;
     const upToDate = met === conditions.length;
     const tip = revParse(tree, `refs/heads/${branch}`);
-    const treeCommits = foreignCommits(tree, localPinSha, branch);
+    const treeCommits = foreignCommits(tree, pinCtx.effectiveRootPin, branch);
     ctx.out.info(`branch ${branch}: ${tip === null ? 'not created yet' : tip.slice(0, 8)}`);
     if (treeCommits.commits.length > 0) {
         ctx.out.info(`tree commits not in patchset: ${treeCommits.commits.length}`);
@@ -123,17 +129,19 @@ async function run(ctx) {
     // CK-E-PATCHSET-MOVED works from, so it belongs in the report even while
     // the tree itself is clean.
     const roots = ownedRootsOf(requireProjectType(ctx), config.typeConfig, { treeDir: tree, pinSha: localPinSha });
-    const loaded = loadedFrom({ treeDir: tree, base: treeCommits.base, pinSha: localPinSha, mark });
+    const loaded = loadedFrom({ treeDir: tree, base: treeCommits.base, pinSha: pinCtx.effectiveRootPin, mark });
     ctx.out.info(`loaded from patchset commit: ${loadedFromLabel(loaded)}`);
     const movedArtifacts = movedArtifactsOf(classifyTargets({
         patchesDir: ctx.patchesDir,
         treeDir: tree,
-        pinSha: localPinSha,
+        pinSha: pinCtx.effectiveRootPin,
         type: requireProjectType(ctx),
         base: treeCommits.base,
         mark,
         roots,
-        commits: treeCommits.commits
+        commits: treeCommits.commits,
+        extraRepos: pinCtx.extraChildRepos,
+        effectiveChildPins: pinCtx.effectiveChildPins
     }));
     if (movedArtifacts.length > 0) {
         ctx.out.info(`patchset moved since load: ${movedArtifacts.length} artifact(s)`);
@@ -189,11 +197,11 @@ async function run(ctx) {
         ? scanDormantSubrepos({
             patchesDir: ctx.patchesDir,
             treeDir: tree,
-            patchedRepos: projectType.layout.patchedRepos,
+            patchedRepos: childRepos,
             deep
         })
         : null;
-    const upstream = upstreamFiles(tree, roots, conventions, materializer === null ? [] : ownExtensionTreePrefixes(materializer, declared), projectType, subrepoReport?.dirtyPaths ?? []);
+    const upstream = upstreamFiles(tree, roots, conventions, materializer === null ? [] : ownExtensionTreePrefixes(materializer, declared), projectType, subrepoReport?.dirtyPaths ?? [], childRepos);
     const blocks = upstream.reduce((sum, file) => sum + file.blocks, 0);
     const markerErrors = upstream.reduce((sum, file) => sum + file.markerErrors, 0);
     ctx.out.info(`upstream files: ${upstream.length} changed, ${blocks} marker block(s) in them, ${markerErrors} marker error(s)`);
@@ -512,8 +520,8 @@ function countKinds(own) {
     return counts;
 }
 /** Changed upstream files, with the marker verdict of each readable one. */
-function upstreamFiles(treeDir, roots, conventions, ownedPrefixes, type, dormantDirtyPaths = []) {
-    const childRepos = declaredChildRepos(type);
+function upstreamFiles(treeDir, roots, conventions, ownedPrefixes, type, dormantDirtyPaths = [], activeChildReposList) {
+    const childRepos = activeChildReposList ?? declaredChildRepos(type);
     const multiRepo = isMultiRepoType(type) || childRepos.length > 0;
     const status = runGit({
         args: ['status', '--porcelain', '-z', ...(multiRepo ? ['--ignore-submodules=all'] : [])],

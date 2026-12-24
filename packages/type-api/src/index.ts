@@ -68,5 +68,17 @@ export type {
 } from './generators.ts';
 export { OPTIONAL_AREAS, projectTypeProblems } from './projectType.ts';
 export type { ProjectType } from './projectType.ts';
+export type {
+	UpstreamBaseArea,
+	UpstreamBaseCheck,
+	UpstreamBaseContext,
+	UpstreamBaseDeltaContext,
+	UpstreamBaseDeltaProblem,
+	UpstreamBaseExternalRepo,
+	UpstreamBaseFileRewrite,
+	UpstreamBasePatchSpec,
+	UpstreamBasePlan,
+	UpstreamBaseRepoSpec
+} from './upstreamBase.ts';
 export { TYPE_MANIFEST_VERSION, TYPE_CONTRACT_VERSION, typeManifestSchema, validateTypeManifest } from './typeManifest.ts';
 export type { TypeManifest, TypeManifestExpectation, TypeManifestProblem, TypeManifestResult } from './typeManifest.ts';

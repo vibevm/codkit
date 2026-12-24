@@ -202,5 +202,8 @@ export function projectTypeProblems(type) {
                 problems.push(`${type.id}: the image target ${target.path} needs a codec for ${target.kind}`);
         }
     }
+    if (type.upstreamBase !== undefined && typeof type.upstreamBase.plan !== 'function') {
+        problems.push(`${type.id}: upstreamBase must provide a plan(ctx) function`);
+    }
     return problems;
 }

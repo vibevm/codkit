@@ -22,12 +22,12 @@ import { restoreDeltaBytes } from './workTreeBytes.js';
  * `# repo:` patch headers, plus intermediate parent repos along nested gitlink
  * chains). Returns `[]` for single-repo projects.
  */
-export function collectPlanChildRepos(treeDir, type, plan) {
+export function collectPlanChildRepos(treeDir, type, plan, extraChildRepos = []) {
     const patchRepos = plan
         .filter((item) => item.kind === 'patch')
         .map((item) => item.patch.header.repo)
         .filter((repo) => repo !== ROOT_REPO);
-    const initial = activeChildRepos(type, patchRepos);
+    const initial = activeChildRepos(type, [...patchRepos, ...extraChildRepos]);
     if (initial.length === 0) {
         return [];
     }
@@ -43,7 +43,7 @@ export function collectPlanChildRepos(treeDir, type, plan) {
 }
 /** Build deterministic commit histories for every touched child repo (deepest-first). */
 export function buildSubrepoBranches(options) {
-    const childRepos = collectPlanChildRepos(options.treeDir, options.type, options.plan);
+    const childRepos = collectPlanChildRepos(options.treeDir, options.type, options.plan, options.extraChildRepos);
     if (childRepos.length === 0) {
         return { rootArtifacts: options.plan, children: [], rootGitlinkUpdates: [], subrepoTips: {}, markSubrepos: {} };
     }
@@ -65,7 +65,7 @@ export function buildSubrepoBranches(options) {
         if (resolveGitDir(childDir) === null) {
             throw ckError('PIN-UNREACHABLE', `sub-repository ${repo} is not hydrated at ${childDir}`, 'run gclient sync (or clone the nested sub-repository) before running codkit load');
         }
-        const childPinSha = resolveChildPinSha(options.treeDir, options.localPinSha, rel);
+        const childPinSha = resolveChildPinSha(options.treeDir, options.localPinSha, rel, options.effectiveChildBaseShas);
         if (revParse(childDir, childPinSha) === null) {
             throw ckError('PIN-UNREACHABLE', `sub-repository ${repo} does not contain pinned commit ${childPinSha.slice(0, 8)}`, 'run gclient sync to fetch the pinned commit for this sub-repository');
         }
@@ -109,9 +109,9 @@ export function buildSubrepoBranches(options) {
             existingPaths.add(inner);
             deltaInnerTargets.push(inner);
         }
-        // Cascade gitlink updates for any immediate nested sub-children built earlier.
+        // Cascade gitlink updates for any immediate nested sub-children built earlier (never external excluded repos).
         const subGitlinkUpdates = children
-            .filter((sub) => immediateParentRepo(sub.repo, allRepos) === repo && sub.tipSha !== sub.pinSha)
+            .filter((sub) => !options.externalRepos?.has(sub.repo) && immediateParentRepo(sub.repo, allRepos) === repo && sub.tipSha !== sub.pinSha)
             .map((sub) => ({ path: stripPrefix(sub.rel, rel), repo: sub.repo, oid: sub.tipSha }))
             .filter((update) => pinEntries.get(update.path)?.mode === '160000')
             .sort((left, right) => Buffer.from(left.path, 'utf8').compare(Buffer.from(right.path, 'utf8')));
@@ -146,7 +146,7 @@ export function buildSubrepoBranches(options) {
         markSubrepos[repo] = { pinSha: childPinSha, branchTip: tipSha };
     }
     const rootGitlinkUpdates = children
-        .filter((child) => immediateParentRepo(child.repo, allRepos) === ROOT_REPO && child.tipSha !== child.pinSha)
+        .filter((child) => !options.externalRepos?.has(child.repo) && immediateParentRepo(child.repo, allRepos) === ROOT_REPO && child.tipSha !== child.pinSha)
         .map((child) => ({ path: child.rel, repo: child.repo, oid: child.tipSha }))
         .sort((left, right) => Buffer.from(left.path, 'utf8').compare(Buffer.from(right.path, 'utf8')));
     return {
@@ -201,7 +201,7 @@ export function dryRunChildArtifact(options) {
     if (resolveGitDir(childDir) === null) {
         throw ckError('ARTIFACT-BROKEN', `${options.artifact.artifactPath}: sub-repository ${options.repo} is not hydrated`, 'run gclient sync');
     }
-    const childPinSha = resolveChildPinSha(options.treeDir, options.localPinSha, rel);
+    const childPinSha = resolveChildPinSha(options.treeDir, options.localPinSha, rel, options.effectiveChildBaseShas);
     const inner = stripPrefix(options.artifact.target, rel);
     if (options.artifact.kind === 'removed') {
         const entries = readTreeEntries(childDir, childPinSha);
@@ -211,13 +211,21 @@ export function dryRunChildArtifact(options) {
         }
         return;
     }
+    const overrideBytes = options.readBaseBytes?.(inner);
     const entries = readTreeEntries(childDir, childPinSha);
     const entry = entries.get(inner);
-    const blobs = entry === undefined ? new Map() : readBlobs(childDir, [entry.oid]);
-    materializeChildArtifact(options.artifact, childDir, childPinSha, inner, options.patchesDir, options.config, options.context, entries, blobs);
+    const blobs = overrideBytes !== undefined && overrideBytes !== null
+        ? new Map([[entry?.oid ?? 'override', overrideBytes]])
+        : entry === undefined
+            ? new Map()
+            : readBlobs(childDir, [entry.oid]);
+    const effectiveEntries = overrideBytes !== undefined && overrideBytes !== null && entry === undefined
+        ? new Map([...entries, [inner, { mode: '100644', oid: 'override' }]])
+        : entries;
+    materializeChildArtifact(options.artifact, childDir, childPinSha, inner, options.patchesDir, options.config, options.context, effectiveEntries, blobs);
 }
 /** Build fast-path verification entries for all active child repos (`load` & `status`). */
-export function buildSubrepoFastPathChecks(treeDir, localPinSha, branch, mark, childRepos) {
+export function buildSubrepoFastPathChecks(treeDir, localPinSha, branch, mark, childRepos, effectiveChildBaseShas) {
     if (childRepos.length === 0) {
         return [];
     }
@@ -232,7 +240,7 @@ export function buildSubrepoFastPathChecks(treeDir, localPinSha, branch, mark, c
         if (resolveGitDir(childDir) === null) {
             return { repo, ok: false, reason: `sub-repository ${repo} is not hydrated at ${childDir}` };
         }
-        const currentPin = tryResolveChildPinSha(treeDir, localPinSha, rel);
+        const currentPin = tryResolveChildPinSha(treeDir, localPinSha, rel, effectiveChildBaseShas);
         if (currentPin === null || currentPin !== recorded.pinSha) {
             return { repo, ok: false, reason: `sub-repository ${repo} upstream pin changed; reload needed` };
         }

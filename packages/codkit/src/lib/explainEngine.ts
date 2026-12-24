@@ -21,6 +21,7 @@ import { repoRelativePathProblem } from './pathSafety.ts';
 import { activeChildRepos, discoverEnclosingChildRepo, ROOT_REPO, routeTargetPath } from './subrepoMap.ts';
 import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.ts';
 import { resolveTreePin } from './treeIdentity.ts';
+import { gitPathExistsAtRef, readGitBlobBytes, resolveEffectivePinContext } from './upstreamBase.ts';
 
 export type ExplainBlameRange = {
 	readonly startLine: number;
@@ -143,18 +144,29 @@ export function explainUpstreamPath(options: ExplainOptions): ExplainResult {
 		}
 	}
 
-	// 7. Family-specific layers (e.g. Chromium shadowRoot overrides)
+	// 7. Type-supplied layers (upstream-base patches, shadow overrides, etc.)
 	if (options.type.layers.explainPath !== undefined) {
 		const extra = options.type.layers.explainPath({
 			path: targetPath,
 			ownFiles,
-			ownRoot: options.config.typeConfig.ownRoot
+			ownRoot: options.config.typeConfig.ownRoot,
+			treeDir: options.treeDir,
+			readGitFile: readGitBlobBytes,
+			gitPathExists: gitPathExistsAtRef
 		});
 		layers.push(...extra);
 	}
 
+	const localRootPin =
+		options.treeDir !== null && existsSync(options.treeDir)
+			? (resolveTreePin(options.treeDir, options.config)?.localSha ?? options.config.pin.sha)
+			: options.config.pin.sha;
+	const pinCtx =
+		options.treeDir !== null && existsSync(options.treeDir)
+			? resolveEffectivePinContext(options.treeDir, localRootPin, options.type)
+			: null;
 	const patchRepos = patches.map((entry) => entry.patch.header.repo).filter((repo) => repo !== ROOT_REPO);
-	const knownChildRepos = activeChildRepos(options.type, patchRepos);
+	const knownChildRepos = activeChildRepos(options.type, [...patchRepos, ...(pinCtx?.extraChildRepos ?? [])]);
 	const routed =
 		options.treeDir === null
 			? routeTargetPath('', targetPath, knownChildRepos)
@@ -166,14 +178,26 @@ export function explainUpstreamPath(options: ExplainOptions): ExplainResult {
 					}
 					return matched;
 				})();
-	const repoPinSha =
+	const rawRepoPinSha =
 		options.treeDir === null || !existsSync(options.treeDir)
 			? null
-			: (() => {
-					const resolved = resolveTreePin(options.treeDir, options.config);
-					const localPin = resolved?.localSha ?? options.config.pin.sha;
-					return routed.isChild ? tryResolveChildPinSha(options.treeDir, localPin, routed.repoRelPath) : localPin;
-				})();
+			: routed.isChild
+				? tryResolveChildPinSha(options.treeDir, localRootPin, routed.repoRelPath, pinCtx?.state.externalPins)
+				: localRootPin;
+	const effectiveRepoBaseSha =
+		options.treeDir === null || !existsSync(options.treeDir)
+			? null
+			: routed.isChild
+				? tryResolveChildPinSha(options.treeDir, localRootPin, routed.repoRelPath, pinCtx?.effectiveChildPins)
+				: (pinCtx?.effectiveRootPin ?? localRootPin);
+	const repoPinSha = rawRepoPinSha ?? effectiveRepoBaseSha;
+
+	const artifactLayerById = new Map<string, string>();
+	for (const entry of patches) artifactLayerById.set(entry.patch.header.id, entry.patch.header.layer);
+	for (const rule of rules) artifactLayerById.set(rule.id, 'rewrite-rule');
+	for (const overlay of overlays) artifactLayerById.set(overlay.id, 'config-overlay');
+	for (const resource of resources) artifactLayerById.set(resource.id, 'resource-file');
+	for (const entry of removed) artifactLayerById.set(entry.id, 'removed');
 
 	if (options.noBlame === true) {
 		return {
@@ -209,7 +233,13 @@ export function explainUpstreamPath(options: ExplainOptions): ExplainResult {
 		};
 	}
 
-	const blame = computeBlameRanges(routed.repoDir, repoPinSha ?? options.config.pin.sha, routed.innerPath);
+	const blame = computeBlameRanges(
+		routed.repoDir,
+		rawRepoPinSha ?? options.config.pin.sha,
+		effectiveRepoBaseSha ?? rawRepoPinSha ?? options.config.pin.sha,
+		routed.innerPath,
+		artifactLayerById
+	);
 	return {
 		path: targetPath,
 		repo: routed.repo,
@@ -223,8 +253,10 @@ export function explainUpstreamPath(options: ExplainOptions): ExplainResult {
 
 function computeBlameRanges(
 	treeDir: string,
-	localPinSha: string,
-	targetPath: string
+	rawPinSha: string,
+	effectiveBaseSha: string,
+	targetPath: string,
+	artifactLayerById: ReadonlyMap<string, string>
 ): { readonly available: boolean; readonly reason: string | null; readonly ranges: readonly ExplainBlameRange[] } {
 	const headCheck = runGit({ args: ['rev-parse', '--verify', 'HEAD^{commit}'], cwd: treeDir });
 	if (headCheck.status !== 0) {
@@ -240,23 +272,46 @@ function computeBlameRanges(
 		};
 	}
 
+	const baseLayerCommits = new Set<string>();
+	if (effectiveBaseSha !== rawPinSha) {
+		const baseWalk = runGit({ args: ['rev-list', `${rawPinSha}..${effectiveBaseSha}`], cwd: treeDir });
+		if (baseWalk.status === 0) {
+			for (const sha of baseWalk.stdout.split('\n')) {
+				if (sha !== '') baseLayerCommits.add(sha);
+			}
+		}
+	}
+
 	const generatedCommits = new Map<string, { readonly layer: string; readonly summary: string }>();
 	const abovePin = runGit({
-		args: ['log', '--format=%H%x00%s', `${localPinSha}..HEAD`],
+		args: [
+			'log',
+			'--format=%H%x00%s%x00%(trailers:key=Codkit-Artifact,valueonly=true,separator=,)%x00%(trailers:key=Codkit-Upstream-Layer,valueonly=true,separator=,)',
+			`${rawPinSha}..HEAD`
+		],
 		cwd: treeDir
 	});
 	if (abovePin.status === 0) {
 		for (const line of abovePin.stdout.split('\n')) {
-			const sep = line.indexOf('\0');
-			if (sep <= 0) continue;
-			const sha = line.slice(0, sep);
-			const subject = line.slice(sep + 1);
-			generatedCommits.set(sha, { layer: classifyGeneratedSubject(subject), summary: subject });
+			const parts = line.split('\0');
+			const sha = parts[0] ?? '';
+			const subject = parts[1] ?? '';
+			const artifactIds = (parts[2] ?? '').trim();
+			const upstreamLayer = (parts[3] ?? '').trim();
+			if (sha === '') continue;
+			let layer: string;
+			if (upstreamLayer !== '' || baseLayerCommits.has(sha)) {
+				layer = 'upstream-layer';
+			} else {
+				const firstId = artifactIds.split(',')[0]?.trim() ?? '';
+				layer = (firstId !== '' ? artifactLayerById.get(firstId) : undefined) ?? classifyGeneratedSubject(subject);
+			}
+			generatedCommits.set(sha, { layer, summary: subject });
 		}
 	}
 
-	const isAncestor = runGit({ args: ['merge-base', '--is-ancestor', localPinSha, 'HEAD'], cwd: treeDir }).status === 0;
-	const blameRev = isAncestor ? `${localPinSha}..HEAD` : 'HEAD';
+	const isAncestor = runGit({ args: ['merge-base', '--is-ancestor', rawPinSha, 'HEAD'], cwd: treeDir }).status === 0;
+	const blameRev = isAncestor ? `${rawPinSha}..HEAD` : 'HEAD';
 	const blameResult = runGit({
 		args: ['blame', '--porcelain', blameRev, '--', targetPath],
 		cwd: treeDir

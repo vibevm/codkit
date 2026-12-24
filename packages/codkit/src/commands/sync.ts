@@ -63,6 +63,7 @@ import type { SyncTestCrashStage, SyncTransaction } from '../lib/syncTransaction
 import { readTreeMark, revParse } from '../lib/treeCache.ts';
 import type { TreeMark } from '../lib/treeCache.ts';
 import { foreignCommits, treeHeadError } from '../lib/treeCommits.ts';
+import { resolveEffectivePinContext } from '../lib/upstreamBase.ts';
 import type { TreeCommits } from '../lib/treeCommits.ts';
 import { changesSince } from '../lib/treeState.ts';
 import type { StateChange } from '../lib/treeState.ts';
@@ -206,11 +207,13 @@ function runTwoWay(input: TwoWayInput): TwoWayResult {
 	}
 
 	const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
+	const pinCtx = resolveEffectivePinContext(tree, localPinSha, type);
+	const effectivePinSha = pinCtx.effectiveRootPin;
 	const roots = ownedRootsOf(type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
 
 	// 2. Commits made in the tree are work, and the wrong line is a position
 	// to correct, not a fact to extract from (D8).
-	const treeState = foreignCommits(tree, localPinSha, branch);
+	const treeState = foreignCommits(tree, effectivePinSha, branch);
 	const head = treeHeadError(treeState, branch);
 	if (head !== null) {
 		out.addError(head.toPayload());
@@ -223,7 +226,7 @@ function runTwoWay(input: TwoWayInput): TwoWayResult {
 	const mark = readTreeMark(tree, (text) => {
 		out.warn(text);
 	});
-	const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
+	const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: effectivePinSha, mark });
 	const patchsetHead = revParse(patchesDir, 'HEAD') ?? 'HEAD';
 	const restoreRef = loaded.kind === 'sha' ? loaded.sha : patchsetHead;
 	if (loaded.kind === 'sha') {
@@ -246,12 +249,14 @@ function runTwoWay(input: TwoWayInput): TwoWayResult {
 	const classes = classifyTargets({
 		patchesDir,
 		treeDir: tree,
-		pinSha: localPinSha,
+		pinSha: effectivePinSha,
 		type: type,
 		base: treeState.base,
 		mark,
 		roots,
-		commits: treeState.commits
+		commits: treeState.commits,
+		extraRepos: pinCtx.extraChildRepos,
+		effectiveChildPins: pinCtx.effectiveChildPins
 	});
 	if (classes.unknown) {
 		out.addError(

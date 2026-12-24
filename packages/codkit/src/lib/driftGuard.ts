@@ -178,6 +178,8 @@ export type DriftOptions = DriftBaseOptions & {
 	 * business running a two-halves guard and staying silent about commits.
 	 */
 	readonly generated: { readonly pinSha: string; readonly branch: string };
+	/** Optional per-child effective base / external repo pins (`"//repo" -> sha`). */
+	readonly effectiveChildBaseShas?: ReadonlyMap<string, string> | undefined;
 };
 
 export function driftDirty(
@@ -206,7 +208,7 @@ export function driftDirty(
 	for (const rel of childRels) {
 		const childDir = join(treeDir, ...rel.split('/'));
 		if (resolveGitDir(childDir) === null) continue;
-		const childPin = tryResolveChildPinSha(treeDir, options.generated.pinSha, rel);
+		const childPin = tryResolveChildPinSha(treeDir, options.generated.pinSha, rel, options.effectiveChildBaseShas);
 		if (childPin === null) continue;
 		const sub = foreignCommits(childDir, childPin, options.generated.branch);
 		for (const commit of sub.commits) {

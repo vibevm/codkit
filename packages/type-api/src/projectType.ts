@@ -30,6 +30,7 @@ import type { LicensingArea } from './licensing.ts';
 import type { PreviewArea } from './preview.ts';
 import type { RuntimeArea } from './runtime.ts';
 import type { StandardsArea } from './standards.ts';
+import type { UpstreamBaseArea } from './upstreamBase.ts';
 
 export type ProjectType = {
 	/** The identifier a patch set declares in `codkit.json`, e.g. `vscode`. */
@@ -66,6 +67,8 @@ export type ProjectType = {
 	readonly standards: StandardsArea;
 	readonly conventions: ConventionsArea;
 	readonly generators: GeneratorsArea;
+	/** Optional fork-over-fork deterministic upstream-base layer (PROP-016 ##TYPE-AREA-UPSTREAM-BASE). */
+	readonly upstreamBase?: UpstreamBaseArea;
 	/**
 	 * ##TYPE-CONFIGURED: a type whose answers depend on its own section of the
 	 * configuration returns the specialized type here, once, after the section
@@ -256,6 +259,9 @@ export function projectTypeProblems(type: ProjectType): readonly string[] {
 		for (const target of images.targets) {
 			if (!kinds.has(target.kind)) problems.push(`${type.id}: the image target ${target.path} needs a codec for ${target.kind}`);
 		}
+	}
+	if (type.upstreamBase !== undefined && typeof type.upstreamBase.plan !== 'function') {
+		problems.push(`${type.id}: upstreamBase must provide a plan(ctx) function`);
 	}
 	return problems;
 }

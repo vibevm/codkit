@@ -29,7 +29,8 @@ const treeCacheSchema = z.object({
     pinSha: z.string().min(1),
     deltaFingerprint: z.string().min(1),
     branchTip: z.string().min(1),
-    updatedAt: z.string().min(1)
+    updatedAt: z.string().min(1),
+    upstreamBaseSha: z.string().min(1).optional()
 });
 const treeMarkSchema = z.object({
     codkitTreeMark: z.literal(TREE_MARK_SCHEMA_VERSION),
@@ -41,7 +42,8 @@ const treeMarkSchema = z.object({
     ownRootFiles: z.record(z.string(), z.record(z.string(), z.string().min(1))).optional(),
     artifacts: z.record(z.string(), z.string().min(1)).optional(),
     patchSetCommit: z.string().min(1).optional(),
-    subrepos: z.record(z.string(), z.object({ pinSha: z.string().min(1), branchTip: z.string().min(1) })).optional()
+    subrepos: z.record(z.string(), z.object({ pinSha: z.string().min(1), branchTip: z.string().min(1) })).optional(),
+    upstreamBaseSha: z.string().min(1).optional()
 });
 export function treeCachePath(patchesDir, treeId) {
     return join(patchesDir, ...TREES_DIR.split('/'), `${treeId}.json`);
@@ -177,9 +179,25 @@ export function fastPathConditions(input) {
     const ref = `refs/heads/${input.branch}`;
     const tip = revParse(input.treeDir, ref);
     const head = symbolicHead(input.treeDir);
+    const baseRequired = input.expectedUpstreamBaseSha !== undefined;
+    const baseFresh = !baseRequired ||
+        (input.expectedUpstreamBaseSha !== null &&
+            cache !== null &&
+            cache.upstreamBaseSha === input.expectedUpstreamBaseSha &&
+            mark !== null &&
+            mark.upstreamBaseSha === input.expectedUpstreamBaseSha);
+    const baseReason = input.expectedUpstreamBaseSha === null
+        ? 'upstream base is not materialized or is stale; reload needed'
+        : 'upstream base changed since the last apply; reload needed';
     const conditions = [
         condition('cache', cache !== null, noCache),
-        condition('pin', cache !== null && cache.pinSha === input.pinSha, cache === null ? noCache : `the cache was written for pin ${cache.pinSha}, the config now pins ${input.pinSha}`),
+        condition('pin', cache !== null &&
+            cache.pinSha === input.pinSha &&
+            (!baseRequired || (input.expectedUpstreamBaseSha !== null && cache.upstreamBaseSha === input.expectedUpstreamBaseSha)), cache === null
+            ? noCache
+            : cache.pinSha !== input.pinSha
+                ? `the cache was written for pin ${cache.pinSha}, the config now pins ${input.pinSha}`
+                : baseReason),
         condition('fingerprint', cache !== null && cache.deltaFingerprint === input.deltaFingerprint, cache === null ? noCache : 'the delta fingerprint changed since the last apply'),
         condition('branch', tip !== null, `branch ${input.branch} does not exist in the tree`),
         condition('tip', cache !== null && tip !== null && tip === cache.branchTip, cache === null
@@ -188,15 +206,19 @@ export function fastPathConditions(input) {
                 ? `branch ${input.branch} does not exist in the tree`
                 : `branch ${input.branch} is at ${short(tip)}, the cache recorded ${short(cache.branchTip)}`),
         condition('head', head === ref, head === null ? `HEAD of the tree is detached, not on ${input.branch}` : `HEAD of the tree is on ${head}, not on ${ref}`),
-        condition('mark', input.subrepoChecks !== undefined && input.subrepoChecks.length > 0
-            ? mark !== null &&
-                mark.pinSha === input.pinSha &&
-                mark.deltaFingerprint === input.deltaFingerprint &&
-                mark.branchTip === cache?.branchTip &&
-                input.subrepoChecks.every((entry) => entry.ok)
-            : mark === null ||
-                (mark.pinSha === input.pinSha && mark.deltaFingerprint === input.deltaFingerprint && mark.branchTip === cache?.branchTip), input.subrepoChecks?.find((entry) => !entry.ok)?.reason ??
-            'the mark inside the tree disagrees with the cache; the tree was changed by something else')
+        condition('mark', !baseFresh
+            ? false
+            : input.subrepoChecks !== undefined && input.subrepoChecks.length > 0
+                ? mark !== null &&
+                    mark.pinSha === input.pinSha &&
+                    mark.deltaFingerprint === input.deltaFingerprint &&
+                    mark.branchTip === cache?.branchTip &&
+                    input.subrepoChecks.every((entry) => entry.ok)
+                : mark === null ||
+                    (mark.pinSha === input.pinSha && mark.deltaFingerprint === input.deltaFingerprint && mark.branchTip === cache?.branchTip), !baseFresh
+            ? baseReason
+            : (input.subrepoChecks?.find((entry) => !entry.ok)?.reason ??
+                'the mark inside the tree disagrees with the cache; the tree was changed by something else'))
     ];
     return conditions;
 }

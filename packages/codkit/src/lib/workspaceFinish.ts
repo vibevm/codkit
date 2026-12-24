@@ -22,6 +22,7 @@ import { ownedRootsOf } from './ownedRoots.ts';
 import { materializerOf } from './layers/ownExtensions.ts';
 import { foreignCommits } from './treeCommits.ts';
 import { localPinShaOf } from './treeIdentity.ts';
+import { resolveEffectivePinContext } from './upstreamBase.ts';
 import { readRecordState } from './buildRuntime.ts';
 import { repoRelativePathProblem, resolveContainedPath } from './pathSafety.ts';
 import { runGit } from './gitx.ts';
@@ -79,6 +80,7 @@ export function finishWorkspace(options: {
 					throw ckError('CONFIG', 'workspace contains unextracted fork commits without a generated mark');
 			} else {
 				const localPinSha = localPinShaOf(record.fork.path, config);
+				const pinCtx = resolveEffectivePinContext(record.fork.path, localPinSha, options.type);
 				const cache = readTreeCache(record.patchset.path, treeId(record.fork.path));
 				fingerprint = deltaFingerprint(record.patchset.path, config.pin.sha, declaredDiscipline(config));
 				if (
@@ -87,12 +89,14 @@ export function finishWorkspace(options: {
 					cache.deltaFingerprint !== fingerprint ||
 					mark.deltaFingerprint !== fingerprint ||
 					mark.branchTip !== forkHead ||
-					cache.branchTip !== forkHead
+					cache.branchTip !== forkHead ||
+					(pinCtx.state.active &&
+						(!pinCtx.state.fresh || cache.upstreamBaseSha !== pinCtx.state.rootTip || mark.upstreamBaseSha !== pinCtx.state.rootTip))
 				)
 					throw ckError('CONFIG', 'workspace save/apply evidence is stale; save and reload before finish');
 				const commits = foreignCommits(
 					record.fork.path,
-					localPinSha,
+					pinCtx.effectiveRootPin,
 					`${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}`
 				);
 				if (commits.commits.length > 0 || commits.anomaly !== null) throw ckError('CONFIG', 'workspace contains unextracted fork history');
@@ -110,9 +114,13 @@ export function finishWorkspace(options: {
 								materials.map((file) => file.path)
 							)
 						],
-						patchedRepos: options.type.layout.patchedRepos,
+						patchedRepos: [...(options.type.layout.patchedRepos ?? []), ...pinCtx.extraChildRepos],
 						protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
-						generated: { pinSha: localPinSha, branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}` }
+						effectiveChildBaseShas: pinCtx.effectiveChildPins,
+						generated: {
+							pinSha: pinCtx.effectiveRootPin,
+							branch: `${workspaceRefPrefixes(record.id).generatedBranchPrefix}${pinKey(config.pin)}`
+						}
 					}
 				);
 				if (drift.dirty) throw ckError('DIRTY-TREE', 'workspace own/upstream work is not saved to its patchset');

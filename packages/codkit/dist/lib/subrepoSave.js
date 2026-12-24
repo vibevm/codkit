@@ -18,7 +18,7 @@ import { configureProjectType } from '../types/configure.js';
  * Read a file at the pin, routing through its owning child repository when
  * `targetPath` sits under a declared or discovered child repo.
  */
-export function multiRepoBytesAtPin(treeDir, localPinSha, targetPath, patchedRepos) {
+export function multiRepoBytesAtPin(treeDir, localPinSha, targetPath, patchedRepos, effectiveChildPins) {
     const routed = routeTargetPath(treeDir, targetPath, patchedRepos);
     if (!routed.isChild) {
         return bytesAtPin(treeDir, localPinSha, targetPath);
@@ -26,14 +26,14 @@ export function multiRepoBytesAtPin(treeDir, localPinSha, targetPath, patchedRep
     if (resolveGitDir(routed.repoDir) === null) {
         return null;
     }
-    const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath);
+    const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath, effectiveChildPins);
     if (childPin === null) {
         return null;
     }
     return bytesAtPin(routed.repoDir, childPin, routed.innerPath);
 }
 /** Check whether an upstream path exists at the pin across root or patched child repos. */
-export function multiRepoUpstreamExists(treeDir, localPinSha, targetPath, patchedRepos) {
+export function multiRepoUpstreamExists(treeDir, localPinSha, targetPath, patchedRepos, effectiveChildPins) {
     const routed = routeTargetPath(treeDir, targetPath, patchedRepos);
     if (!routed.isChild) {
         return runGit({ args: ['cat-file', '-e', `${localPinSha}:${targetPath}`], cwd: treeDir }).status === 0;
@@ -41,7 +41,7 @@ export function multiRepoUpstreamExists(treeDir, localPinSha, targetPath, patche
     if (resolveGitDir(routed.repoDir) === null) {
         return false;
     }
-    const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath);
+    const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath, effectiveChildPins);
     if (childPin === null) {
         return false;
     }
@@ -69,7 +69,7 @@ export function multiRepoChangesSince(options) {
         const childDir = join(options.treeDir, ...rel.split('/'));
         if (resolveGitDir(childDir) === null)
             continue;
-        const childPin = tryResolveChildPinSha(options.treeDir, options.pinSha, rel);
+        const childPin = tryResolveChildPinSha(options.treeDir, options.pinSha, rel, options.effectiveChildPins);
         const childBase = childPin !== null && options.branch !== undefined
             ? foreignCommits(childDir, childPin, options.branch).base
             : (revParse(childDir, 'HEAD') ?? childPin);
@@ -166,9 +166,11 @@ export function repoHeaderForTarget(treeDir, targetPath, type, extraRepos = []) 
  * and return both `<rel>/<innerPath>` changes and the set of updated child
  * gitlink paths in `src` (exempted from `UNTRACKED-INTERVENTION`).
  */
-export function collectSubrepoBranchChanges(treeDir, localPinSha, branch, childRepos) {
+export function collectSubrepoBranchChanges(treeDir, localPinSha, branch, childRepos, effectiveChildPins, externalRepos) {
     const expanded = new Set(childRepos);
     for (const repo of childRepos) {
+        if (externalRepos?.has(repo))
+            continue;
         for (const ancestorRel of enclosingRepoChain(treeDir, repoRelPath(repo))) {
             if (ancestorRel !== '')
                 expanded.add(repoPrefixFromRelPath(ancestorRel));
@@ -181,11 +183,11 @@ export function collectSubrepoBranchChanges(treeDir, localPinSha, branch, childR
         const childDir = join(treeDir, ...rel.split('/'));
         if (resolveGitDir(childDir) === null)
             continue;
-        const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel);
+        const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel, effectiveChildPins);
         const childTip = revParse(childDir, `refs/heads/${branch}`);
         if (childPin === null || childTip === null)
             continue;
-        if (childTip !== childPin) {
+        if (childTip !== childPin && !externalRepos?.has(repo)) {
             updatedGitlinks.add(rel);
         }
         const diff = runGit({ args: ['diff', '--name-only', '-z', '--ignore-submodules=all', childPin, childTip], cwd: childDir });

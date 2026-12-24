@@ -1256,6 +1256,26 @@
       ]
     },
     {
+      "id": "upstream-base",
+      "field": "codkitUpstreamBase",
+      "version": 1,
+      "observedVersions": [
+        1
+      ],
+      "versionSymbol": "UPSTREAM_BASE_STAMP_VERSION",
+      "source": "packages/codkit/src/lib/upstreamBase.ts",
+      "owner": "Codkit engine",
+      "trustBoundary": "Persisted disposable stamp in the per-worktree git directory crosses a strict validator and live-ref equality check before reusing codkit/upstream-base/*.",
+      "compatibility": "Strict version 1 only; malformed, missing, stale, or future records trigger a deterministic pure-Git rebuild.",
+      "migration": "Disposable cache; rebuild through load or delete codkit/upstream-base.json without data loss.",
+      "fingerprint": "Not a delta/generated-history fingerprint input; binds baseKey, rawPinSha, layerPin, planDigest, rootTip, and childTips.",
+      "contract": "spec://codkit/modules/codkit/PROP-006#UPSTREAM-BASE-STAMP",
+      "tests": [
+        "packages/codkit/test/unit/upstreamBase.test.ts",
+        "packages/codkit/test/e2e/braveForkOverFork.test.ts"
+      ]
+    },
+    {
       "id": "workspace-checkout",
       "field": "codkitWorkspaceCheckout",
       "version": 1,

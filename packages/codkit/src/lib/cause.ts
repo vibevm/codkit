@@ -29,6 +29,8 @@ export type FindCauseOptions = {
 	readonly ranges: readonly CauseRange[];
 	/** Known lifecycle outcome from classification/rename detection. */
 	readonly lifecycle?: { readonly outcome: 'target-deleted' } | { readonly outcome: 'target-renamed'; readonly newTarget: string };
+	/** Allow an approximate fallback to `newPin` when oldPin and newPin are generated bases without shared ancestry. */
+	readonly allowNonAncestorFallback?: boolean;
 };
 
 export type CauseGitRunner = (options: RunGitOptions) => GitResult;
@@ -64,6 +66,9 @@ export function findCause(options: FindCauseOptions, git: CauseGitRunner = runGi
 	const fileCommits = uniqueShas(fileLog.stdout);
 
 	if (fileCommits.length === 0) {
+		if (options.allowNonAncestorFallback === true) {
+			return { sha: options.newPin, approx: true };
+		}
 		throw ckError(
 			'ARTIFACT-BROKEN',
 			`cannot find a cause for ${options.target}: no commits touched it in ${revisionRange}`,
@@ -159,6 +164,9 @@ function findLifecycleCause(options: FindCauseOptions, revisionRange: string, gi
 	}
 	const cause = uniqueShas(lifecycleLog.stdout)[0];
 	if (cause === undefined) {
+		if (options.allowNonAncestorFallback === true) {
+			return { sha: options.newPin, approx: true };
+		}
 		throw ckError(
 			'ARTIFACT-BROKEN',
 			`cannot find the ${lifecycle.outcome === 'target-renamed' ? 'rename' : 'deletion'} commit for ${target} in ${revisionRange}`,

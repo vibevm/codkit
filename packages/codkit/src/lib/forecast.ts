@@ -20,6 +20,7 @@ export type ForecastOptions = {
 	/** The project type of the patch set; the engines below are handed it. */
 	readonly type: ProjectType;
 	readonly ref?: string | null;
+	readonly targetType?: ProjectType;
 	readonly similarity?: number;
 	readonly layerRuntime?: CycleLayerReadRuntime;
 	readonly mergeFile?: MergeFileRunner;
@@ -58,6 +59,7 @@ export function forecastUpgrade(options: ForecastOptions): ForecastResult {
 		config: options.config,
 		type: options.type,
 		newRef: sha,
+		...(options.targetType === undefined ? {} : { targetType: options.targetType }),
 		...(options.similarity === undefined ? {} : { similarity: options.similarity }),
 		...(options.layerRuntime === undefined ? {} : { layerRuntime: options.layerRuntime }),
 		...(options.mergeFile === undefined ? {} : { mergeFile: options.mergeFile })
@@ -66,7 +68,7 @@ export function forecastUpgrade(options: ForecastOptions): ForecastResult {
 		const artifacts = analysis.artifacts
 			.filter((artifact) => artifact.owner === group.owner && artifact.outcome !== 'clean')
 			.map((artifact): ForecastArtifact => {
-				if (artifact.cause === null || artifact.outcome === 'clean') {
+				if (artifact.outcome === 'clean') {
 					throw ckError('INTERNAL', `forecast lost the cause of ${artifact.artifactPath}`);
 				}
 				return {
@@ -75,7 +77,7 @@ export function forecastUpgrade(options: ForecastOptions): ForecastResult {
 					layer: artifact.layer,
 					target: artifact.targetPath,
 					outcome: artifact.outcome,
-					cause: artifact.cause
+					cause: artifact.cause ?? { sha, approx: true }
 				};
 			});
 		return artifacts.length === 0 ? [] : [{ owner: group.owner, artifacts }];

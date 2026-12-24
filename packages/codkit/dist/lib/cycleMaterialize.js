@@ -30,6 +30,7 @@ import { deliveredExtensionTargets } from './cycleOwnedDirt.js';
 import { deliveredInputTargets, inputTreePaths } from './inputsTree.js';
 import { assertTreeLineEndings } from './treeLineEndings.js';
 import { assertCycleOwnPreflight } from './cycleMaterializeOwn.js';
+import { effectiveChildPinMap, ensureUpstreamBase, resolveEffectivePinContext } from './upstreamBase.js';
 /** Materialize the complete target-pin classification onto a private cycle ref. */
 export function materializeCycleApply(options) {
     const tree = options.resolution.path;
@@ -44,9 +45,14 @@ export function materializeCycleApply(options) {
     const inputs = options.config.inputs ?? [];
     const warn = (text) => options.out.warn(text);
     const patchSetCommit = patchSetCommitId(options.patchesDir);
-    const prepared = prepare(options, patchSetCommit);
+    const targetBase = options.type.upstreamBase === undefined
+        ? null
+        : ensureUpstreamBase({ treeDir: tree, rawPinSha: options.config.pin.sha, type: options.type, writeStamp: false });
+    const prepared = prepare(options, patchSetCommit, targetBase);
     const sourceHead = provisionalMoveSource(options.patchesDir, tree);
-    const prospective = buildProspective(options, prepared.stages, patchSetCommit, sourceHead);
+    const prospective = buildProspective(options, prepared.stages, patchSetCommit, sourceHead, targetBase);
+    const externalRepos = new Set(targetBase?.externalRepos ?? []);
+    const excludedExternals = [...externalRepos].map(repoRelPath);
     try {
         const moveOptions = {
             patchesDir: options.patchesDir,
@@ -80,7 +86,7 @@ export function materializeCycleApply(options) {
         }
         // The block is written as load writes it (##INPUTS-LOAD): the cycle leaves
         // the directories of the inputs in place, so git must keep not seeing them.
-        writeExclude(tree, ownedRootsOf(options.type, options.config.typeConfig, { treeDir: tree, pinSha: options.config.pin.sha }), undefined, inputTreePaths(tree, inputs, warn));
+        writeExclude(tree, ownedRootsOf(options.type, options.config.typeConfig, { treeDir: tree, pinSha: options.config.pin.sha }), undefined, [...inputTreePaths(tree, inputs, warn), ...excludedExternals]);
         const own = syncAllOwnCode(options.patchesDir, tree, ownedRootsOf(options.type, options.config.typeConfig, { treeDir: options.resolution.path, pinSha: options.config.pin.sha }));
         for (const blocker of prepared.blockers) {
             options.out.info(`cycle blocker ${blocker.outcome}: ${blocker.artifactPath} -> ${blocker.targetPath}`);
@@ -92,9 +98,15 @@ export function materializeCycleApply(options) {
         rmSync(prospective.root, { recursive: true, force: true });
     }
 }
-function prepare(options, patchSetCommit) {
+function prepare(options, patchSetCommit, targetBase) {
     assertSourcePin(options);
-    const loaded = loadCurrent(options);
+    const sourceCtx = resolveEffectivePinContext(options.resolution.path, options.sourcePin.sha, options.type);
+    const effectiveTargetPin = targetBase?.rootTip ?? options.config.pin.sha;
+    const targetChildPins = targetBase === null ? undefined : effectiveChildPinMap(targetBase);
+    const extraChildRepos = [
+        ...new Set([...sourceCtx.extraChildRepos, ...(targetBase?.touchedChildRepos ?? []), ...(targetBase?.externalRepos ?? [])])
+    ];
+    const loaded = loadCurrent(options, sourceCtx.effectiveRootPin, sourceCtx.effectiveChildPins, extraChildRepos);
     const supplied = classificationMap(options.classifications);
     const rebound = bindRenameTargets(loaded.artifacts, supplied, options.renames ?? []);
     const recomputed = multiRepoClassifyArtifacts({
@@ -102,7 +114,10 @@ function prepare(options, patchSetCommit) {
         treeDir: options.resolution.path,
         artifacts: rebound,
         oldPin: loaded.oldPin,
-        newRef: options.config.pin.sha
+        newRef: effectiveTargetPin,
+        ...(extraChildRepos.length === 0 ? {} : { extraChildRepos }),
+        ...(sourceCtx.effectiveChildPins.size === 0 ? {} : { oldChildPins: sourceCtx.effectiveChildPins }),
+        ...(targetChildPins === undefined ? {} : { newChildPins: targetChildPins })
     });
     assertClassificationsEqual(recomputed, supplied);
     const roots = ownedRootsOf(options.type, options.config.typeConfig, { treeDir: options.resolution.path, pinSha: options.config.pin.sha });
@@ -112,22 +127,25 @@ function prepare(options, patchSetCommit) {
     const conflicts = [];
     const blockers = [];
     const addPatches = new Set(loaded.artifacts.flatMap((artifact) => (artifact.kind === 'patch' && artifact.patch.isAddFile ? [artifact.artifactPath] : [])));
-    const childRepos = activeChildRepos(options.type, loaded.artifacts
-        .filter((artifact) => artifact.kind === 'patch')
-        .map((artifact) => artifact.patch.header.repo));
+    const childRepos = activeChildRepos(options.type, [
+        ...loaded.artifacts
+            .filter((artifact) => artifact.kind === 'patch')
+            .map((artifact) => artifact.patch.header.repo),
+        ...extraChildRepos
+    ]);
     for (const item of recomputed) {
         if (item.kind === 'patch')
-            preparePatch(options, item, addPatches.has(item.artifactPath), childRepos, stages, conflicts, blockers);
+            preparePatch(options, item, addPatches.has(item.artifactPath), childRepos, effectiveTargetPin, targetChildPins, stages, conflicts, blockers);
         else
-            strictBlob(options.resolution.path, options.config.pin.sha, item.targetPath, item.outcome === 'target-deleted', childRepos);
+            strictBlob(options.resolution.path, effectiveTargetPin, item.targetPath, item.outcome === 'target-deleted', childRepos, targetChildPins);
     }
-    prepareOverlays(options, loaded.overlays, recomputed, childRepos, stages, blockers, patchSetCommit);
+    prepareOverlays(options, loaded.overlays, recomputed, childRepos, effectiveTargetPin, targetChildPins, stages, blockers, patchSetCommit);
     for (const item of recomputed) {
         if (item.kind === 'rule' && item.outcome !== 'clean')
             blockers.push(blocker(item));
     }
     for (const resource of loaded.resources)
-        stages.push(resourceStage(options, resource, childRepos));
+        stages.push(resourceStage(options, resource, childRepos, effectiveTargetPin, targetChildPins));
     return {
         stages,
         conflicts,
@@ -135,7 +153,7 @@ function prepare(options, patchSetCommit) {
         allowedOwnPaths: ownEvidence.ownTargets
     };
 }
-function loadCurrent(options) {
+function loadCurrent(options, effectiveOldPin, oldChildPins, extraChildRepos) {
     const conventions = loadConventions(options.type, options.patchesDir);
     strictLayerDirectory(options.patchesDir, RULES_DIR);
     strictLayerDirectory(options.patchesDir, OVERLAYS_DIR);
@@ -159,12 +177,12 @@ function loadCurrent(options) {
         if (pin !== expectedPin)
             throw broken(`${artifact}: pin ${pin} does not match cycle source ${expectedPin}`);
     }
-    const oldPin = options.sourcePin.sha;
-    const loadedChildRepos = activeChildRepos(options.type, patches.map((entry) => entry.patch.header.repo));
+    const oldPin = effectiveOldPin;
+    const loadedChildRepos = activeChildRepos(options.type, [...patches.map((entry) => entry.patch.header.repo), ...extraChildRepos]);
     for (const entry of patches) {
         const baseTarget = options.renames?.find((rename) => rename.to === entry.patch.targetPath)?.from ?? entry.patch.targetPath;
         if (!entry.patch.isAddFile)
-            strictBlob(options.resolution.path, oldPin, baseTarget, false, loadedChildRepos);
+            strictBlob(options.resolution.path, oldPin, baseTarget, false, loadedChildRepos, oldChildPins);
     }
     const artifacts = [
         ...patches.map((entry) => {
@@ -217,8 +235,8 @@ function assertClassificationsEqual(recomputed, supplied) {
 function comparable(item) {
     return JSON.stringify(item, (_key, value) => value instanceof Uint8Array ? { bytes: Buffer.from(value).toString('base64') } : value);
 }
-function preparePatch(options, item, isAddFile, childRepos, stages, conflicts, blockers) {
-    const atPin = strictBlob(options.resolution.path, options.config.pin.sha, item.targetPath, item.outcome === 'target-deleted' || isAddFile, childRepos);
+function preparePatch(options, item, isAddFile, childRepos, targetPinSha, targetChildPins, stages, conflicts, blockers) {
+    const atPin = strictBlob(options.resolution.path, targetPinSha, item.targetPath, item.outcome === 'target-deleted' || isAddFile, childRepos, targetChildPins);
     if (item.outcome === 'target-deleted') {
         if (atPin !== null)
             throw broken(`${item.artifactPath}: deleted target unexpectedly exists`);
@@ -233,7 +251,7 @@ function preparePatch(options, item, isAddFile, childRepos, stages, conflicts, b
         blockers.push(blocker(item));
     }
 }
-function prepareOverlays(options, overlays, classifications, childRepos, stages, blockers, patchSetCommit) {
+function prepareOverlays(options, overlays, classifications, childRepos, targetPinSha, targetChildPins, stages, blockers, patchSetCommit) {
     const classified = new Map(classifications.filter((item) => item.kind === 'overlay').map((item) => [item.artifactPath, item]));
     const byTarget = new Map();
     for (const overlay of overlays) {
@@ -253,10 +271,10 @@ function prepareOverlays(options, overlays, classifications, childRepos, stages,
         const group = byTarget.get(target) ?? [];
         if (group.some((overlay) => classified.get(overlay.artifactPath)?.outcome !== 'clean'))
             continue;
-        const pin = strictBlob(options.resolution.path, options.config.pin.sha, target, false, childRepos);
+        const pin = strictBlob(options.resolution.path, targetPinSha, target, false, childRepos, targetChildPins);
         if (pin === null)
             throw broken(`${target}: clean overlay target is absent`);
-        const rendered = renderOverlayTarget(group, options.resolution.path, options.config.pin.sha, context);
+        const rendered = renderOverlayTarget(group, options.resolution.path, targetPinSha, context);
         stages.push({
             kind: 'overlay',
             artifactIds: group.map((overlay) => overlay.id),
@@ -267,8 +285,8 @@ function prepareOverlays(options, overlays, classifications, childRepos, stages,
         });
     }
 }
-function resourceStage(options, entry, childRepos) {
-    const pin = strictBlob(options.resolution.path, options.config.pin.sha, entry.target, false, childRepos);
+function resourceStage(options, entry, childRepos, targetPinSha, targetChildPins) {
+    const pin = strictBlob(options.resolution.path, targetPinSha, entry.target, false, childRepos, targetChildPins);
     if (pin === null)
         throw broken(`${entry.id}: resource target ${entry.target} is absent at target pin`);
     return {
@@ -315,7 +333,7 @@ function generatedLayerTargets(classifications, resources) {
     }
     return targets;
 }
-function buildProspective(options, stages, patchSetCommit, sourceHead) {
+function buildProspective(options, stages, patchSetCommit, sourceHead, targetBase) {
     const tree = options.resolution.path;
     const root = mkdtempSync(join(tmpdir(), 'codkit-cycle-apply-'));
     const gitDir = join(root, 'objects.git');
@@ -336,9 +354,13 @@ function buildProspective(options, stages, patchSetCommit, sourceHead) {
         GIT_AUTHOR_EMAIL: COMMIT_AUTHOR_EMAIL,
         GIT_COMMITTER_EMAIL: COMMIT_AUTHOR_EMAIL
     };
-    const childRepos = activeChildRepos(options.type);
-    mustGit(tree, ['read-tree', options.config.pin.sha], indexEnv, 'read target pin');
-    let parent = options.config.pin.sha;
+    const extraChildRepos = [...(targetBase?.touchedChildRepos ?? []), ...(targetBase?.externalRepos ?? [])];
+    const externalRepos = new Set(targetBase?.externalRepos ?? []);
+    const targetChildPins = targetBase === null ? undefined : effectiveChildPinMap(targetBase);
+    const childRepos = activeChildRepos(options.type, extraChildRepos);
+    const baseParent = targetBase?.rootTip ?? options.config.pin.sha;
+    mustGit(tree, ['read-tree', baseParent], indexEnv, 'read target pin');
+    let parent = baseParent;
     const childStageGroups = new Map();
     for (const stage of stages) {
         const routed = childRepos.length === 0 ? null : routeTargetPath(tree, stage.targetPath, childRepos);
@@ -360,7 +382,7 @@ function buildProspective(options, stages, patchSetCommit, sourceHead) {
     for (const [repo, group] of childStageGroups.entries()) {
         const rel = repoRelPath(repo);
         const childDir = join(tree, ...rel.split('/'));
-        const childPin = tryResolveChildPinSha(tree, options.config.pin.sha, rel);
+        const childPin = tryResolveChildPinSha(tree, baseParent, rel, targetChildPins);
         if (childPin === null)
             continue;
         const shas = writeHistory({
@@ -376,9 +398,11 @@ function buildProspective(options, stages, patchSetCommit, sourceHead) {
         });
         const childTip = shas.at(-1) ?? childPin;
         childCheckouts.push({ repo, childDir, tip: childTip });
-        mustGit(tree, ['update-index', '--add', '--cacheinfo', `160000,${childTip},${rel}`], indexEnv, `stage gitlink ${rel}`);
-        const treeSha = mustGit(tree, ['write-tree'], indexEnv, `write gitlink ${rel}`);
-        parent = mustGit(tree, ['commit-tree', treeSha, '-p', parent, '-m', `codkit: update subrepo gitlinks\n\nCodkit-Subrepo: ${repo}@${childTip}`], commitEnv, `commit gitlink ${rel}`);
+        if (!externalRepos.has(repo)) {
+            mustGit(tree, ['update-index', '--add', '--cacheinfo', `160000,${childTip},${rel}`], indexEnv, `stage gitlink ${rel}`);
+            const treeSha = mustGit(tree, ['write-tree'], indexEnv, `write gitlink ${rel}`);
+            parent = mustGit(tree, ['commit-tree', treeSha, '-p', parent, '-m', `codkit: update subrepo gitlinks\n\nCodkit-Subrepo: ${repo}@${childTip}`], commitEnv, `commit gitlink ${rel}`);
+        }
     }
     const changedPaths = prospectiveBlobPaths(tree, gitDir, sourceHead, parent, options.type.layout.protectNestedGitRepos === true);
     return { root, gitDir, tip: parent, changedPaths: byteSorted(changedPaths), childCheckouts };
@@ -451,10 +475,10 @@ function importProspectiveObjects(tree, prospectiveGitDir) {
         }
     }
 }
-function strictBlob(tree, ref, path, allowAbsent, childRepos = []) {
+function strictBlob(tree, ref, path, allowAbsent, childRepos = [], childPins) {
     const routed = childRepos.length === 0 ? null : routeTargetPath(tree, path, childRepos);
     if (routed !== null && routed.isChild) {
-        const childPin = tryResolveChildPinSha(tree, ref, routed.repoRelPath);
+        const childPin = tryResolveChildPinSha(tree, ref, routed.repoRelPath, childPins);
         if (childPin === null) {
             if (!allowAbsent)
                 throw broken(`${path}: cannot resolve sub-repository pin for ${routed.repo} at ${ref}`);

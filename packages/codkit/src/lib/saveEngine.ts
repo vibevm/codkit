@@ -95,6 +95,7 @@ import {
 	repoHeaderForTarget
 } from './subrepoSave.ts';
 import { checkTree, formatCheckLine, localPinShaOf, resolveTreePin } from './treeIdentity.ts';
+import { resolveEffectivePinContext } from './upstreamBase.ts';
 import { isGitattributesPath } from './hydratedTree.ts';
 import { assertGeneratedRefExclusive } from './worktrees.ts';
 import type { ProjectType } from '@codkit/type-api';
@@ -269,7 +270,10 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 	// are the same kind of fact. A HEAD outside the generated branch while
 	// carrying work still refuses first (D8): extracting from the wrong line
 	// has no honest meaning.
-	const treeState = foreignCommits(tree, localPinSha, branch);
+	const pinCtx = resolveEffectivePinContext(tree, localPinSha, options.type);
+	const effectivePinSha = pinCtx.effectiveRootPin;
+	const extraBaseRepos = pinCtx.extraChildRepos;
+	const treeState = foreignCommits(tree, effectivePinSha, branch);
 	const head = treeHeadError(treeState, branch);
 	if (head !== null) {
 		out.addError(head.toPayload());
@@ -294,7 +298,7 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 	if (options.skipPatchsetMovedCheck !== true) {
 		// D17 first: the lineage is a question about commits, answered without
 		// the mark's byte map and independent of it.
-		const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
+		const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: effectivePinSha, mark });
 		if (loaded.kind === 'sha') {
 			const lineage = checkLineage(patchesDir, loaded.sha);
 			if (!lineage.ok) {
@@ -316,12 +320,14 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 		const classes = classifyTargets({
 			patchesDir,
 			treeDir: tree,
-			pinSha: localPinSha,
+			pinSha: effectivePinSha,
 			type: options.type,
 			base: treeState.base,
 			mark,
 			roots,
-			commits: treeState.commits
+			commits: treeState.commits,
+			extraRepos: extraBaseRepos,
+			effectiveChildPins: pinCtx.effectiveChildPins
 		});
 		if (classes.unknown) {
 			// R13: a mark without the artifact map cannot answer by bytes. A
@@ -391,12 +397,13 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 			multiRepoChangesSince({
 				treeDir: tree,
 				base: treeState.base,
-				pinSha: localPinSha,
+				pinSha: effectivePinSha,
 				branch,
 				state: selection,
 				roots,
 				type: options.type,
-				extraRepos: discoveredPromotedRepos,
+				extraRepos: [...discoveredPromotedRepos, ...extraBaseRepos],
+				effectiveChildPins: pinCtx.effectiveChildPins,
 				forcedPaths,
 				ownedPrefixes,
 				...(config.workspace?.record === undefined ? {} : { workspace: config.workspace.record })
@@ -547,12 +554,13 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 		const changed = multiRepoChangesSince({
 			treeDir: tree,
 			base: treeState.base,
-			pinSha: localPinSha,
+			pinSha: effectivePinSha,
 			branch,
 			state: selection,
 			roots,
 			type: options.type,
-			extraRepos: discoveredPromotedRepos,
+			extraRepos: [...discoveredPromotedRepos, ...extraBaseRepos],
+			effectiveChildPins: pinCtx.effectiveChildPins,
 			forcedPaths,
 			ownedPrefixes,
 			...(config.workspace?.record === undefined ? {} : { workspace: config.workspace.record })
@@ -660,7 +668,7 @@ export function runSave(options: SaveEngineOptions): SaveResult {
 		// that appeared in between would be buried by the very rebuild that is
 		// supposed to rescue it (D6), so the set is re-read and compared before
 		// any ref or work-tree byte moves.
-		assertCommitsHeld(treeState, foreignCommits(tree, localPinSha, branch));
+		assertCommitsHeld(treeState, foreignCommits(tree, effectivePinSha, branch));
 		const rebuilt = runSync({
 			patchesDir,
 			resolution,
@@ -912,11 +920,13 @@ function planFile(
 	// Whether the file is new is decided by the pin, not by the index: a file an
 	// earlier add-file patch introduced is tracked in the tree and still absent
 	// from the pin, and it must keep producing an add-file patch.
+	const pinCtx = resolveEffectivePinContext(tree, resolvedPin?.localSha ?? config.pin.sha, options.type);
 	const pinRepos = activeChildRepos(options.type, [
 		...extraRepos,
+		...pinCtx.extraChildRepos,
 		...(existing?.header.repoExplicit === true ? [existing.header.repo] : [])
 	]);
-	const pinBytes = multiRepoBytesAtPin(tree, resolvedPin?.localSha ?? config.pin.sha, target, pinRepos);
+	const pinBytes = multiRepoBytesAtPin(tree, pinCtx.effectiveRootPin, target, pinRepos, pinCtx.effectiveChildPins);
 	const isAddFile = pinBytes === null;
 	if (isAddFile && !allowNewFile.includes(target) && existing?.isAddFile !== true) {
 		throw ckError(

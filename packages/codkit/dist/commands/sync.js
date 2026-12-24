@@ -35,6 +35,7 @@ import { PATCHES_DIR, generatedBranchName, runSync } from '../lib/syncEngine.js'
 import { SYNC_TEST_CRASH_ENV, openSyncTransaction, refuseOverLiveSyncTransaction, retireSyncTransaction, saveSyncTransaction, syncCrashCheckpoint } from '../lib/syncTransaction.js';
 import { readTreeMark, revParse } from '../lib/treeCache.js';
 import { foreignCommits, treeHeadError } from '../lib/treeCommits.js';
+import { resolveEffectivePinContext } from '../lib/upstreamBase.js';
 import { changesSince } from '../lib/treeState.js';
 import { checkTree } from '../lib/treeIdentity.js';
 import { assertGeneratedRefExclusive } from '../lib/worktrees.js';
@@ -140,10 +141,12 @@ function runTwoWay(input) {
         }
     }
     const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
+    const pinCtx = resolveEffectivePinContext(tree, localPinSha, type);
+    const effectivePinSha = pinCtx.effectiveRootPin;
     const roots = ownedRootsOf(type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
     // 2. Commits made in the tree are work, and the wrong line is a position
     // to correct, not a fact to extract from (D8).
-    const treeState = foreignCommits(tree, localPinSha, branch);
+    const treeState = foreignCommits(tree, effectivePinSha, branch);
     const head = treeHeadError(treeState, branch);
     if (head !== null) {
         out.addError(head.toPayload());
@@ -155,7 +158,7 @@ function runTwoWay(input) {
     const mark = readTreeMark(tree, (text) => {
         out.warn(text);
     });
-    const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
+    const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: effectivePinSha, mark });
     const patchsetHead = revParse(patchesDir, 'HEAD') ?? 'HEAD';
     const restoreRef = loaded.kind === 'sha' ? loaded.sha : patchsetHead;
     if (loaded.kind === 'sha') {
@@ -176,12 +179,14 @@ function runTwoWay(input) {
     const classes = classifyTargets({
         patchesDir,
         treeDir: tree,
-        pinSha: localPinSha,
+        pinSha: effectivePinSha,
         type: type,
         base: treeState.base,
         mark,
         roots,
-        commits: treeState.commits
+        commits: treeState.commits,
+        extraRepos: pinCtx.extraChildRepos,
+        effectiveChildPins: pinCtx.effectiveChildPins
     });
     if (classes.unknown) {
         out.addError(ckError('PATCHSET-MOVED', 'the apply mark carries no delta artifact map, so sync cannot tell which side moved which artifact', 'run codkit load once to record the loaded state (every load writes the map), then codkit sync').toPayload());

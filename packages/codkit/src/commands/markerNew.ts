@@ -50,6 +50,7 @@ import { multiRepoBytesAtPin, repoHeaderForTarget } from '../lib/subrepoSave.ts'
 import { resolveContainedPath } from '../lib/pathSafety.ts';
 import { PATCHES_DIR, toPosix } from '../lib/syncEngine.ts';
 import { checkTree, localPinShaOf } from '../lib/treeIdentity.ts';
+import { resolveEffectivePinContext } from '../lib/upstreamBase.ts';
 
 const ID = '--id';
 const TYPE = '--type';
@@ -204,9 +205,13 @@ function locateTarget(
 			target
 		);
 	}
-	const repo = repoHeaderForTarget(treeDir, target, type);
-	const pinRepos = repo === ROOT_REPO ? type.layout.patchedRepos : [...(type.layout.patchedRepos ?? []), repo];
-	if (newFile && multiRepoBytesAtPin(treeDir, localPinShaOf(treeDir, config), target, pinRepos) !== null) {
+	const pinCtx = resolveEffectivePinContext(treeDir, localPinShaOf(treeDir, config), type);
+	const repo = repoHeaderForTarget(treeDir, target, type, pinCtx.extraChildRepos);
+	const pinRepos =
+		repo === ROOT_REPO
+			? [...(type.layout.patchedRepos ?? []), ...pinCtx.extraChildRepos]
+			: [...(type.layout.patchedRepos ?? []), ...pinCtx.extraChildRepos, repo];
+	if (newFile && multiRepoBytesAtPin(treeDir, pinCtx.effectiveRootPin, target, pinRepos, pinCtx.effectiveChildPins) !== null) {
 		throw ckError(
 			'FORBIDDEN-TARGET',
 			'exists at the pin, so it is not a new file',

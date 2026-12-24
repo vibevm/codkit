@@ -39,7 +39,8 @@ export function multiRepoBytesAtPin(
 	treeDir: string,
 	localPinSha: string,
 	targetPath: string,
-	patchedRepos: readonly string[] | undefined
+	patchedRepos: readonly string[] | undefined,
+	effectiveChildPins?: ReadonlyMap<string, string>
 ): Uint8Array | null {
 	const routed = routeTargetPath(treeDir, targetPath, patchedRepos);
 	if (!routed.isChild) {
@@ -48,7 +49,7 @@ export function multiRepoBytesAtPin(
 	if (resolveGitDir(routed.repoDir) === null) {
 		return null;
 	}
-	const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath);
+	const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath, effectiveChildPins);
 	if (childPin === null) {
 		return null;
 	}
@@ -60,7 +61,8 @@ export function multiRepoUpstreamExists(
 	treeDir: string,
 	localPinSha: string,
 	targetPath: string,
-	patchedRepos: readonly string[] | undefined
+	patchedRepos: readonly string[] | undefined,
+	effectiveChildPins?: ReadonlyMap<string, string>
 ): boolean {
 	const routed = routeTargetPath(treeDir, targetPath, patchedRepos);
 	if (!routed.isChild) {
@@ -69,7 +71,7 @@ export function multiRepoUpstreamExists(
 	if (resolveGitDir(routed.repoDir) === null) {
 		return false;
 	}
-	const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath);
+	const childPin = tryResolveChildPinSha(treeDir, localPinSha, routed.repoRelPath, effectiveChildPins);
 	if (childPin === null) {
 		return false;
 	}
@@ -91,6 +93,7 @@ export function multiRepoChangesSince(options: {
 	readonly roots: readonly OwnedRoot[];
 	readonly type: ProjectType;
 	readonly extraRepos?: readonly string[];
+	readonly effectiveChildPins?: ReadonlyMap<string, string>;
 	readonly forcedPaths?: readonly string[];
 	readonly ownedPrefixes?: readonly string[];
 	readonly workspace?: WorkspaceRecord;
@@ -120,7 +123,7 @@ export function multiRepoChangesSince(options: {
 		const rel = repoRelPath(repo);
 		const childDir = join(options.treeDir, ...rel.split('/'));
 		if (resolveGitDir(childDir) === null) continue;
-		const childPin = tryResolveChildPinSha(options.treeDir, options.pinSha, rel);
+		const childPin = tryResolveChildPinSha(options.treeDir, options.pinSha, rel, options.effectiveChildPins);
 		const childBase =
 			childPin !== null && options.branch !== undefined
 				? foreignCommits(childDir, childPin, options.branch).base
@@ -229,10 +232,13 @@ export function collectSubrepoBranchChanges(
 	treeDir: string,
 	localPinSha: string,
 	branch: string,
-	childRepos: readonly string[]
+	childRepos: readonly string[],
+	effectiveChildPins?: ReadonlyMap<string, string>,
+	externalRepos?: ReadonlySet<string>
 ): { readonly changed: readonly string[]; readonly updatedGitlinks: ReadonlySet<string> } {
 	const expanded = new Set<string>(childRepos);
 	for (const repo of childRepos) {
+		if (externalRepos?.has(repo)) continue;
 		for (const ancestorRel of enclosingRepoChain(treeDir, repoRelPath(repo))) {
 			if (ancestorRel !== '') expanded.add(repoPrefixFromRelPath(ancestorRel));
 		}
@@ -243,10 +249,10 @@ export function collectSubrepoBranchChanges(
 		const rel = repoRelPath(repo);
 		const childDir = join(treeDir, ...rel.split('/'));
 		if (resolveGitDir(childDir) === null) continue;
-		const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel);
+		const childPin = tryResolveChildPinSha(treeDir, localPinSha, rel, effectiveChildPins);
 		const childTip = revParse(childDir, `refs/heads/${branch}`);
 		if (childPin === null || childTip === null) continue;
-		if (childTip !== childPin) {
+		if (childTip !== childPin && !externalRepos?.has(repo)) {
 			updatedGitlinks.add(rel);
 		}
 		const diff = runGit({ args: ['diff', '--name-only', '-z', '--ignore-submodules=all', childPin, childTip], cwd: childDir });

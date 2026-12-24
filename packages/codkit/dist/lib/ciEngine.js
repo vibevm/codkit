@@ -52,6 +52,7 @@ import { configureProjectType } from '../types/configure.js';
 import { loadOverlays } from './layers/overlay.js';
 import { treeHeadError } from './treeCommits.js';
 import { checkTree, formatCheckLine, localPinShaOf } from './treeIdentity.js';
+import { resolveEffectivePinContext } from './upstreamBase.js';
 import { runVerify } from './verifyEngine.js';
 import { assertGeneratedRefExclusive } from './worktrees.js';
 import { materializerOf } from './layers/ownExtensions.js';
@@ -258,10 +259,11 @@ export async function runCi(options) {
         return done(EXIT_CHECK_FAILED);
     }
     if (options.type.layout.protectNestedGitRepos === true) {
+        const pinCtx = resolveEffectivePinContext(tree, localPinShaOf(tree, config), options.type);
         const dormant = scanDormantSubrepos({
             patchesDir,
             treeDir: tree,
-            patchedRepos: options.type.layout.patchedRepos,
+            patchedRepos: [...(options.type.layout.patchedRepos ?? []), ...pinCtx.extraChildRepos],
             deep: true
         });
         if (dormant.dirtyPaths.length > 0) {
@@ -711,10 +713,17 @@ function effectiveDiffStep(options, tip, currentSubrepoTips = {}) {
         }
         // The inputs are reviewed in their own repositories, and the base tip is
         // built without them: the diff leaves their directories out (##INPUTS-GENERATED).
+        const baseLocalPin = localPinShaOf(resolution.path, baseConfig);
+        const curLocalPin = localPinShaOf(resolution.path, options.config);
+        const basePinCtx = resolveEffectivePinContext(resolution.path, baseLocalPin, baseType);
+        const curPinCtx = resolveEffectivePinContext(resolution.path, curLocalPin, options.type);
+        const unionExternalRepos = new Set([...basePinCtx.externalRepos, ...curPinCtx.externalRepos]);
         const unionChildRepos = [
             ...new Set([
                 ...declaredChildRepos(baseType),
                 ...declaredChildRepos(options.type),
+                ...basePinCtx.extraChildRepos,
+                ...curPinCtx.extraChildRepos,
                 ...Object.keys(baseSubrepoTips),
                 ...Object.keys(currentSubrepoTips)
             ])
@@ -722,6 +731,8 @@ function effectiveDiffStep(options, tip, currentSubrepoTips = {}) {
         const inputScope = inputDiffScope([...(options.config.inputs ?? []), ...(baseConfig.inputs ?? [])]);
         const childExcludeSet = new Set();
         for (const repo of unionChildRepos) {
+            if (unionExternalRepos.has(repo))
+                continue;
             for (const rel of enclosingRepoChain(resolution.path, repoRelPath(repo))) {
                 if (rel !== '')
                     childExcludeSet.add(rel);
@@ -739,15 +750,13 @@ function effectiveDiffStep(options, tip, currentSubrepoTips = {}) {
             };
         }
         const patchChunks = rootPatch === '' ? [] : [rootPatch];
-        const baseLocalPin = localPinShaOf(resolution.path, baseConfig);
-        const curLocalPin = localPinShaOf(resolution.path, options.config);
         for (const repo of unionChildRepos) {
             const rel = repoRelPath(repo);
             const childDir = join(resolution.path, ...rel.split('/'));
             if (resolveGitDir(childDir) === null)
                 continue;
-            const childBase = baseSubrepoTips[repo] ?? tryResolveChildPinSha(resolution.path, baseLocalPin, rel);
-            const childCur = currentSubrepoTips[repo] ?? tryResolveChildPinSha(resolution.path, curLocalPin, rel);
+            const childBase = baseSubrepoTips[repo] ?? tryResolveChildPinSha(resolution.path, baseLocalPin, rel, basePinCtx.effectiveChildPins);
+            const childCur = currentSubrepoTips[repo] ?? tryResolveChildPinSha(resolution.path, curLocalPin, rel, curPinCtx.effectiveChildPins);
             if (childBase === null || childCur === null || childBase === childCur)
                 continue;
             const childPatch = gitOutput(childDir, [

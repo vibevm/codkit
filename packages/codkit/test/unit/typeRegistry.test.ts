@@ -51,7 +51,7 @@ describe('the registry', () => {
 
 	it('prints one row per registered type, with its package, version and capabilities', async () => {
 		const rows = await registeredTypes();
-		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package', 'chromium']);
+		expect(rows.map((row) => row.id)).toEqual(['vscode', 'generic', 'theia', 'vscode-extension', 'npm-package', 'chromium', 'brave']);
 		expect(rows.every((row) => row.installed)).toBe(true);
 		expect(rows.every((row) => row.version === '1.3.0')).toBe(true);
 		expect(rows[0]?.capabilities).toContain('brand-images');
@@ -61,6 +61,9 @@ describe('the registry', () => {
 		expect(rows[5]?.package).toBe('@codkit/type-chromium');
 		expect(rows[5]?.capabilities).toEqual(['licensing', 'upgrade-advisory']);
 		expect(rows[5]?.configurableCapabilities).toEqual(['build-channels']);
+		expect(rows[6]?.package).toBe('@codkit/type-brave');
+		expect(rows[6]?.capabilities).toEqual(['licensing', 'upgrade-advisory']);
+		expect(rows[6]?.configurableCapabilities).toEqual(['build-channels']);
 	});
 
 	it('says which abilities a type declares only for a patch set that asks for them', async () => {

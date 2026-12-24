@@ -31,8 +31,8 @@ export function multiRepoDetectRenames(options) {
         const childDir = join(options.treeDir, ...rel.split('/'));
         if (resolveGitDir(childDir) === null)
             continue;
-        const oldChildPin = tryResolveChildPinSha(options.treeDir, options.oldPin, rel);
-        const newChildPin = tryResolveChildPinSha(options.treeDir, options.newPin, rel);
+        const oldChildPin = tryResolveChildPinSha(options.treeDir, options.oldPin, rel, options.oldChildPins);
+        const newChildPin = tryResolveChildPinSha(options.treeDir, options.newPin, rel, options.newChildPins);
         if (oldChildPin === null || newChildPin === null || oldChildPin === newChildPin)
             continue;
         if (revParse(childDir, oldChildPin) === null || revParse(childDir, newChildPin) === null)
@@ -63,7 +63,7 @@ export function multiRepoClassifyArtifacts(options) {
         .filter((item) => item.kind === 'patch')
         .map((item) => item.patch.header.repo)
         .filter((repo) => repo !== ROOT_REPO);
-    const childRepos = activeChildRepos(options.type, patchRepos);
+    const childRepos = activeChildRepos(options.type, [...patchRepos, ...(options.extraChildRepos ?? [])]);
     if (childRepos.length === 0) {
         return classifyArtifacts(options);
     }
@@ -97,8 +97,8 @@ export function multiRepoClassifyArtifacts(options) {
         if (resolveGitDir(childDir) === null) {
             throw ckError('PIN-UNREACHABLE', `sub-repository ${repo} is not hydrated at ${childDir}`, 'run gclient sync before forecasting');
         }
-        const oldChildPin = resolveChildPinSha(options.treeDir, options.oldPin, rel);
-        const newChildPin = resolveChildPinSha(options.treeDir, options.newRef, rel);
+        const oldChildPin = resolveChildPinSha(options.treeDir, options.oldPin, rel, options.oldChildPins);
+        const newChildPin = resolveChildPinSha(options.treeDir, options.newRef, rel, options.newChildPins);
         if (revParse(childDir, oldChildPin) === null) {
             throw ckError('PIN-UNREACHABLE', `sub-repository ${repo} does not contain old pin ${oldChildPin.slice(0, 8)}`, 'run gclient sync');
         }
@@ -133,14 +133,18 @@ export function findSubrepoCause(options) {
     const rel = repoRelPath(options.repo);
     const childDir = join(options.treeDir, ...rel.split('/'));
     const innerPath = options.targetPath.startsWith(`${rel}/`) ? options.targetPath.slice(rel.length + 1) : options.targetPath;
-    const oldChildPin = tryResolveChildPinSha(options.treeDir, options.oldPin, rel);
-    const newChildPin = tryResolveChildPinSha(options.treeDir, options.newRef, rel);
+    const oldChildPin = tryResolveChildPinSha(options.treeDir, options.oldPin, rel, options.oldChildPins);
+    const newChildPin = tryResolveChildPinSha(options.treeDir, options.newRef, rel, options.newChildPins);
     if (oldChildPin === null || newChildPin === null || oldChildPin === newChildPin) {
-        return { cause: null, shallowSubrepo: true };
+        return options.allowNonAncestorFallback === true && newChildPin !== null
+            ? { cause: { sha: newChildPin, approx: true }, shallowSubrepo: false }
+            : { cause: null, shallowSubrepo: true };
     }
     const isAncestor = runGit({ args: ['merge-base', '--is-ancestor', oldChildPin, newChildPin], cwd: childDir }).status === 0;
     if (!isAncestor) {
-        return { cause: null, shallowSubrepo: true };
+        return options.allowNonAncestorFallback === true
+            ? { cause: { sha: newChildPin, approx: true }, shallowSubrepo: false }
+            : { cause: null, shallowSubrepo: true };
     }
     try {
         const cause = findCause({
@@ -148,22 +152,25 @@ export function findSubrepoCause(options) {
             oldPin: oldChildPin,
             newPin: newChildPin,
             target: innerPath,
-            ranges: options.ranges ?? []
+            ranges: options.ranges ?? [],
+            ...(options.allowNonAncestorFallback === true ? { allowNonAncestorFallback: true } : {})
         });
         return { cause, shallowSubrepo: false };
     }
     catch {
-        return { cause: null, shallowSubrepo: true };
+        return options.allowNonAncestorFallback === true
+            ? { cause: { sha: newChildPin, approx: true }, shallowSubrepo: false }
+            : { cause: null, shallowSubrepo: true };
     }
 }
 /** Read a blob from `src` or its owning child repository for `cycleMaterialize` / `cycleResolve`. */
-export function multiRepoShowBlob(treeDir, srcCommitSha, targetPath, childRepos) {
+export function multiRepoShowBlob(treeDir, srcCommitSha, targetPath, childRepos, childPins) {
     const routed = routeTargetPath(treeDir, targetPath, childRepos);
     if (!routed.isChild) {
         const shown = runGitBytes({ args: ['show', `${srcCommitSha}:${targetPath}`], cwd: treeDir });
         return shown.status === 0 ? shown.stdout : null;
     }
-    const childPin = tryResolveChildPinSha(treeDir, srcCommitSha, routed.repoRelPath);
+    const childPin = tryResolveChildPinSha(treeDir, srcCommitSha, routed.repoRelPath, childPins);
     if (childPin === null)
         return null;
     const shown = runGitBytes({ args: ['show', `${childPin}:${routed.innerPath}`], cwd: routed.repoDir });

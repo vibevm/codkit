@@ -38,6 +38,8 @@ export type TreeCache = {
 	/** Tip of the generated branch when the cache was written. */
 	readonly branchTip: string;
 	readonly updatedAt: string;
+	/** Optional upstream-base tip SHA for fork-over-fork types; omitted for single-layer types. */
+	readonly upstreamBaseSha?: string | undefined;
 };
 
 export type SubrepoMarkEntry = {
@@ -93,6 +95,8 @@ export type TreeMark = {
 	 * (`patchedRepos`). Omitted for single-repo trees.
 	 */
 	readonly subrepos?: Readonly<Record<string, SubrepoMarkEntry>> | undefined;
+	/** Optional upstream-base tip SHA for fork-over-fork types; omitted for single-layer types. */
+	readonly upstreamBaseSha?: string | undefined;
 };
 
 export type WarnSink = (text: string) => void;
@@ -104,7 +108,8 @@ const treeCacheSchema = z.object({
 	pinSha: z.string().min(1),
 	deltaFingerprint: z.string().min(1),
 	branchTip: z.string().min(1),
-	updatedAt: z.string().min(1)
+	updatedAt: z.string().min(1),
+	upstreamBaseSha: z.string().min(1).optional()
 });
 
 const treeMarkSchema = z.object({
@@ -117,7 +122,8 @@ const treeMarkSchema = z.object({
 	ownRootFiles: z.record(z.string(), z.record(z.string(), z.string().min(1))).optional(),
 	artifacts: z.record(z.string(), z.string().min(1)).optional(),
 	patchSetCommit: z.string().min(1).optional(),
-	subrepos: z.record(z.string(), z.object({ pinSha: z.string().min(1), branchTip: z.string().min(1) })).optional()
+	subrepos: z.record(z.string(), z.object({ pinSha: z.string().min(1), branchTip: z.string().min(1) })).optional(),
+	upstreamBaseSha: z.string().min(1).optional()
 });
 
 export function treeCachePath(patchesDir: string, treeId: string): string {
@@ -266,6 +272,12 @@ export type FastPathInput = {
 	readonly deltaFingerprint: string;
 	/** Optional child-repository checks in multi-repo mode (omitted in single-repo mode). */
 	readonly subrepoChecks?: readonly SubrepoFastPathCheck[] | undefined;
+	/**
+	 * When the project type uses an upstream-base layer: the fresh upstream-base
+	 * tip SHA, or `null` when the base is unmaterialized/stale (forces rebuild).
+	 * Omitted for single-layer project types.
+	 */
+	readonly expectedUpstreamBaseSha?: string | null | undefined;
 };
 
 /** One condition of ##FAST-PATH-RULE, in the order the spec lists them. */
@@ -293,12 +305,31 @@ export function fastPathConditions(input: FastPathInput): readonly FastPathCondi
 	const tip = revParse(input.treeDir, ref);
 	const head = symbolicHead(input.treeDir);
 
+	const baseRequired = input.expectedUpstreamBaseSha !== undefined;
+	const baseFresh =
+		!baseRequired ||
+		(input.expectedUpstreamBaseSha !== null &&
+			cache !== null &&
+			cache.upstreamBaseSha === input.expectedUpstreamBaseSha &&
+			mark !== null &&
+			mark.upstreamBaseSha === input.expectedUpstreamBaseSha);
+	const baseReason =
+		input.expectedUpstreamBaseSha === null
+			? 'upstream base is not materialized or is stale; reload needed'
+			: 'upstream base changed since the last apply; reload needed';
+
 	const conditions: FastPathCondition[] = [
 		condition('cache', cache !== null, noCache),
 		condition(
 			'pin',
-			cache !== null && cache.pinSha === input.pinSha,
-			cache === null ? noCache : `the cache was written for pin ${cache.pinSha}, the config now pins ${input.pinSha}`
+			cache !== null &&
+				cache.pinSha === input.pinSha &&
+				(!baseRequired || (input.expectedUpstreamBaseSha !== null && cache.upstreamBaseSha === input.expectedUpstreamBaseSha)),
+			cache === null
+				? noCache
+				: cache.pinSha !== input.pinSha
+					? `the cache was written for pin ${cache.pinSha}, the config now pins ${input.pinSha}`
+					: baseReason
 		),
 		condition(
 			'fingerprint',
@@ -322,16 +353,20 @@ export function fastPathConditions(input: FastPathInput): readonly FastPathCondi
 		),
 		condition(
 			'mark',
-			input.subrepoChecks !== undefined && input.subrepoChecks.length > 0
-				? mark !== null &&
+			!baseFresh
+				? false
+				: input.subrepoChecks !== undefined && input.subrepoChecks.length > 0
+					? mark !== null &&
 						mark.pinSha === input.pinSha &&
 						mark.deltaFingerprint === input.deltaFingerprint &&
 						mark.branchTip === cache?.branchTip &&
 						input.subrepoChecks.every((entry) => entry.ok)
-				: mark === null ||
+					: mark === null ||
 						(mark.pinSha === input.pinSha && mark.deltaFingerprint === input.deltaFingerprint && mark.branchTip === cache?.branchTip),
-			input.subrepoChecks?.find((entry) => !entry.ok)?.reason ??
-				'the mark inside the tree disagrees with the cache; the tree was changed by something else'
+			!baseFresh
+				? baseReason
+				: (input.subrepoChecks?.find((entry) => !entry.ok)?.reason ??
+						'the mark inside the tree disagrees with the cache; the tree was changed by something else')
 		)
 	];
 	return conditions;

@@ -154,7 +154,7 @@ describe('Phase 2 multi-repo DEPS patching and progressive indexing', () => {
 		expect(explainJson.data.repoPinSha).toBe(fx.v8PinSha);
 		expect(explainJson.data.blameAvailable).toBe(true);
 		expect(explainJson.data.blameRanges.some((r: { layer: string }) => r.layer === 'upstream')).toBe(true);
-		expect(explainJson.data.blameRanges.some((r: { layer: string }) => r.layer === 'codkit-generated')).toBe(true);
+		expect(explainJson.data.blameRanges.some((r: { layer: string }) => r.layer === 'patch')).toBe(true);
 
 		// 6. O(1) promotion of dormant child third_party/dormant1 via explicit codkit save <path> --commit!
 		const m3 = cli(fx.patchset, [

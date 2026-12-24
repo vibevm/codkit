@@ -58,7 +58,15 @@ export const FAMILY_DICTIONARY: readonly string[] = [
 	// (PROP-016 ##TYPE-AREA-PREVIEW).
 	'extensionDevelopmentPath',
 	'vsce',
-	'\\.vsix'
+	'\\.vsix',
+	// The Brave fork-over-fork family: its repository name, shadow override
+	// directory, semantic rewriter, commercial decommercialization flag, and
+	// patched-repos config file belong strictly in `@codkit/type-brave`.
+	'brave-core',
+	'chromium_src',
+	'plaster',
+	'is_brave_origin_branded',
+	'\\.repositories\\.cfg'
 ];
 
 const dictionary = new RegExp(FAMILY_DICTIONARY.join('|'), 'u');

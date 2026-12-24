@@ -18,6 +18,7 @@ import { ownedRootsOf, ownedTreePrefixes } from './ownedRoots.js';
 import { deliveredExtensionTargets } from './cycleOwnedDirt.js';
 import { deliveredInputTargets } from './inputsTree.js';
 import { pinKey } from './pinIdentity.js';
+import { createUpstreamBaseContext } from './upstreamBase.js';
 const hydratedResolutionCache = new Map();
 /** First bytes of a git-lfs pointer file (PROP-008 ##ID-CHECK-LFS). */
 export const LFS_POINTER_MARKER = 'version https://git-lfs.github.com/spec/v1';
@@ -28,6 +29,7 @@ const CHECK_NAMES = {
     upstream: 'upstream origin',
     pin: 'pin reachable',
     fingerprints: 'family fingerprints',
+    'upstream-base': 'upstream base layer',
     lfs: 'git-lfs content',
     write: 'write access',
     clean: 'clean working tree'
@@ -232,6 +234,19 @@ export function checkTree(resolution, config, options) {
     const familyFatal = checkFingerprints(repo.topLevel, options.type, checks);
     if (familyFatal !== null) {
         return { checks, fatal: familyFatal };
+    }
+    // 4b. Secondary upstream-base verification (fork-over-fork types only).
+    if (options.type?.upstreamBase?.verifyTree !== undefined) {
+        const baseChecks = options.type.upstreamBase.verifyTree(createUpstreamBaseContext(repo.topLevel, resolvedPin.localSha));
+        for (const item of baseChecks) {
+            checks.push(makeCheck('upstream-base', item.ok, `${item.name}: ${item.detail}`));
+            if (!item.ok) {
+                return {
+                    checks,
+                    fatal: ckError(item.errorCode ?? 'NOT-UPSTREAM', `${item.name}: ${item.detail}`, item.hint)
+                };
+            }
+        }
     }
     // 5. git-lfs: pointer files must never be mistaken for real content.
     const lfsFatal = checkLfs(repo.topLevel, resolvedPin.localSha, checks);

@@ -32,7 +32,7 @@ import type { CodkitConfig } from './configFile.ts';
 import { loadConventions } from './conventionsFile.ts';
 import type { Conventions } from './conventionsFile.ts';
 import { runGit } from './gitx.ts';
-import { activeChildRepos, declaredChildRepos, repoRelPath, routeTargetPath } from './subrepoMap.ts';
+import { activeChildRepos, declaredChildRepos, repoRelPath, ROOT_REPO, routeTargetPath } from './subrepoMap.ts';
 import { resolveGitDir, tryResolveChildPinSha } from './subrepoPin.ts';
 import { collectSubrepoBranchChanges, multiRepoBytesAtPin, multiRepoUpstreamExists } from './subrepoSave.ts';
 import { readTreeEntries } from './gitHistory.ts';
@@ -108,6 +108,7 @@ import type { ForkDirResolution } from './paths.ts';
 import { PATCHES_DIR, generatedBranchName, toPosix } from './syncEngine.ts';
 import { revParse } from './treeCache.ts';
 import { checkTree, localPinShaOf, resolveTreePin } from './treeIdentity.ts';
+import { createUpstreamBaseContext, readUpstreamBaseBlob, resolveEffectivePinContext } from './upstreamBase.ts';
 import { isGitattributesPath } from './hydratedTree.ts';
 import { licensingDocumentPaths, preservingLicenceDocumentPaths } from './licensingSurfaces.ts';
 import { checkLicensing } from './verifyLicensing.ts';
@@ -249,6 +250,10 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 	// nobody maintains, wherever the delta keeps it.
 	const resolvedPin = resolveTreePin(tree, config);
 	const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
+	const pinCtx = resolveEffectivePinContext(tree, localPinSha, options.type);
+	for (const warning of pinCtx.state.warnings) {
+		warnings.push(warning);
+	}
 	if (resolvedPin?.mode === 'hydrated-mirror') {
 		for (const patch of patches) {
 			if (isGitattributesPath(patch.patch.targetPath)) {
@@ -324,22 +329,41 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 		}
 	}
 
-	// (h3c) Family-specific own-code verification (e.g. Chromium shadowRoot checks).
-	if (options.type.layers.verifyOwn !== undefined) {
+	// (h3c) Family-specific own-code & upstream-base delta verification.
+	if (options.type.layers.verifyOwn !== undefined || options.type.upstreamBase?.verifyDelta !== undefined) {
 		const ownRootDir = ownSourceRoot(patchesDir);
 		const ownFiles = existsSync(ownRootDir) ? listOwnFiles(ownRootDir, { refuseSymlinks: true }) : [];
 		const patchedTargets = new Set(patches.map((entry) => entry.patch.targetPath));
-		const upstreamCache = new Map<string, boolean>();
-		const upstreamExists = (path: string): boolean => {
-			let present = upstreamCache.get(path);
-			if (present === undefined) {
-				present = multiRepoUpstreamExists(tree, localPinSha, path, options.type.layout.patchedRepos);
-				upstreamCache.set(path, present);
+		if (options.type.layers.verifyOwn !== undefined) {
+			const upstreamCache = new Map<string, boolean>();
+			const activeRepos = activeChildRepos(options.type, pinCtx.extraChildRepos);
+			const upstreamExists = (path: string): boolean => {
+				let present = upstreamCache.get(path);
+				if (present === undefined) {
+					present = multiRepoUpstreamExists(tree, pinCtx.effectiveRootPin, path, activeRepos, pinCtx.effectiveChildPins);
+					upstreamCache.set(path, present);
+				}
+				return present;
+			};
+			for (const problem of options.type.layers.verifyOwn({ ownFiles, upstreamExists, patchedTargets })) {
+				findings.push(finding('ARTIFACT-BROKEN', problem.detail, problem.hint, problem.path));
 			}
-			return present;
-		};
-		for (const problem of options.type.layers.verifyOwn({ ownFiles, upstreamExists, patchedTargets })) {
-			findings.push(finding('ARTIFACT-BROKEN', problem.detail, problem.hint, problem.path));
+		}
+		if (options.type.upstreamBase?.verifyDelta !== undefined) {
+			for (const problem of options.type.upstreamBase.verifyDelta({
+				...createUpstreamBaseContext(tree, localPinSha),
+				ownFiles,
+				patchedTargets
+			})) {
+				findings.push(
+					finding(
+						'ARTIFACT-BROKEN',
+						problem.code === undefined ? problem.detail : `[${problem.code}] ${problem.detail}`,
+						problem.hint,
+						problem.path
+					)
+				);
+			}
 		}
 	}
 
@@ -726,7 +750,10 @@ function checkOnePatchMarkers(
 ): void {
 	const { patch, artifact } = entry;
 	const ext = markerKeyOf(patch.targetPath);
-	if (patch.header.repoExplicit && !declaredChildRepos(type).includes(patch.header.repo)) {
+	const localPinSha = localPinShaOf(treeDir, config);
+	const pinCtx = resolveEffectivePinContext(treeDir, localPinSha, type);
+	const allowedChildRepos = new Set([...declaredChildRepos(type), ...pinCtx.extraChildRepos]);
+	if (patch.header.repoExplicit && !allowedChildRepos.has(patch.header.repo)) {
 		findings.push(
 			finding(
 				'CONFIG',
@@ -751,8 +778,19 @@ function checkOnePatchMarkers(
 			}
 			return;
 		}
-		const repos = activeChildRepos(type, patch.header.repoExplicit ? [patch.header.repo] : []);
-		const pinBytes = multiRepoBytesAtPin(treeDir, localPinShaOf(treeDir, config), patch.targetPath, repos);
+		const repos = activeChildRepos(type, [...pinCtx.extraChildRepos, ...(patch.header.repoExplicit ? [patch.header.repo] : [])]);
+		const routed = routeTargetPath(treeDir, patch.targetPath, repos);
+		const pinBytes =
+			pinCtx.state.active && !pinCtx.state.fresh
+				? readUpstreamBaseBlob({
+						treeDir,
+						rawPinSha: localPinSha,
+						type,
+						repo: routed.isChild ? routed.repo : ROOT_REPO,
+						innerPath: routed.innerPath,
+						state: pinCtx.state
+					})
+				: multiRepoBytesAtPin(treeDir, pinCtx.effectiveRootPin, patch.targetPath, repos, pinCtx.effectiveChildPins);
 		if (pinBytes === null) {
 			findings.push(
 				finding(
@@ -855,8 +893,21 @@ function reportGuard(
 
 function checkRules(type: ProjectType, treeDir: string, config: CodkitConfig, rules: readonly Rule[], findings: Finding[]): void {
 	const localPinSha = localPinShaOf(treeDir, config);
+	const pinCtx = resolveEffectivePinContext(treeDir, localPinSha, type);
+	const ruleRepos = activeChildRepos(type, pinCtx.extraChildRepos);
 	for (const rule of rules) {
-		const pinBytes = multiRepoBytesAtPin(treeDir, localPinSha, rule.target, type.layout.patchedRepos);
+		const routed = routeTargetPath(treeDir, rule.target, ruleRepos);
+		const pinBytes =
+			pinCtx.state.active && !pinCtx.state.fresh
+				? readUpstreamBaseBlob({
+						treeDir,
+						rawPinSha: localPinSha,
+						type,
+						repo: routed.isChild ? routed.repo : ROOT_REPO,
+						innerPath: routed.innerPath,
+						state: pinCtx.state
+					})
+				: multiRepoBytesAtPin(treeDir, pinCtx.effectiveRootPin, rule.target, ruleRepos, pinCtx.effectiveChildPins);
 		if (pinBytes === null) {
 			findings.push(
 				finding(
@@ -1526,19 +1577,17 @@ function checkCompleteness(
 	}
 
 	const localPinSha = localPinShaOf(treeDir, config);
-	const rootChanged = changedPaths(treeDir, localPinSha, tip);
+	const pinCtx = resolveEffectivePinContext(treeDir, localPinSha, type);
+	const rootChanged = changedPaths(treeDir, pinCtx.effectiveRootPin, tip);
 	if (rootChanged === null) {
 		warnings.push(`cannot diff ${pinKey(config.pin)} against ${branch}, so completeness was not checked`);
 		return;
 	}
-	const childRepos = activeChildRepos(
-		type,
-		patches.map((entry) => entry.patch.header.repo)
-	);
+	const childRepos = activeChildRepos(type, [...patches.map((entry) => entry.patch.header.repo), ...pinCtx.extraChildRepos]);
 	const subrepoChanges =
 		childRepos.length === 0
 			? { changed: [] as readonly string[], updatedGitlinks: new Set<string>() }
-			: collectSubrepoBranchChanges(treeDir, localPinSha, branch, childRepos);
+			: collectSubrepoBranchChanges(treeDir, pinCtx.effectiveRootPin, branch, childRepos, pinCtx.effectiveChildPins, pinCtx.externalRepos);
 	const changed = new Set<string>([...rootChanged, ...subrepoChanges.changed]);
 	for (const gitlinkPath of subrepoChanges.updatedGitlinks) {
 		changed.delete(gitlinkPath);

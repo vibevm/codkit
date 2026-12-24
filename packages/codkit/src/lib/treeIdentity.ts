@@ -24,6 +24,7 @@ import { deliveredInputTargets } from './inputsTree.ts';
 import type { OwnedRoot } from './ownedRoots.ts';
 import type { ForkDirResolution } from './paths.ts';
 import { pinKey } from './pinIdentity.ts';
+import { createUpstreamBaseContext } from './upstreamBase.ts';
 
 export type PinResolutionMode = 'canonical' | 'hydrated-mirror';
 
@@ -40,7 +41,7 @@ type HydratedMirrorLookup = { readonly ok: true; readonly resolved: ResolvedTree
 
 const hydratedResolutionCache = new Map<string, HydratedMirrorLookup>();
 
-export type TreeCheckId = 'repo' | 'upstream' | 'pin' | 'fingerprints' | 'lfs' | 'write' | 'clean';
+export type TreeCheckId = 'repo' | 'upstream' | 'pin' | 'fingerprints' | 'upstream-base' | 'lfs' | 'write' | 'clean';
 
 export type TreeCheck = {
 	readonly id: TreeCheckId;
@@ -103,6 +104,7 @@ const CHECK_NAMES: Readonly<Record<TreeCheckId, string>> = {
 	upstream: 'upstream origin',
 	pin: 'pin reachable',
 	fingerprints: 'family fingerprints',
+	'upstream-base': 'upstream base layer',
 	lfs: 'git-lfs content',
 	write: 'write access',
 	clean: 'clean working tree'
@@ -353,6 +355,20 @@ export function checkTree(resolution: ForkDirResolution, config: CodkitConfig, o
 	const familyFatal = checkFingerprints(repo.topLevel, options.type, checks);
 	if (familyFatal !== null) {
 		return { checks, fatal: familyFatal };
+	}
+
+	// 4b. Secondary upstream-base verification (fork-over-fork types only).
+	if (options.type?.upstreamBase?.verifyTree !== undefined) {
+		const baseChecks = options.type.upstreamBase.verifyTree(createUpstreamBaseContext(repo.topLevel, resolvedPin.localSha));
+		for (const item of baseChecks) {
+			checks.push(makeCheck('upstream-base', item.ok, `${item.name}: ${item.detail}`));
+			if (!item.ok) {
+				return {
+					checks,
+					fatal: ckError(item.errorCode ?? 'NOT-UPSTREAM', `${item.name}: ${item.detail}`, item.hint)
+				};
+			}
+		}
 	}
 
 	// 5. git-lfs: pointer files must never be mistaken for real content.

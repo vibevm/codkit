@@ -83,7 +83,7 @@ export function driftDirty(materializer, treeDir, roots, patchesDir, options) {
         const childDir = join(treeDir, ...rel.split('/'));
         if (resolveGitDir(childDir) === null)
             continue;
-        const childPin = tryResolveChildPinSha(treeDir, options.generated.pinSha, rel);
+        const childPin = tryResolveChildPinSha(treeDir, options.generated.pinSha, rel, options.effectiveChildBaseShas);
         if (childPin === null)
             continue;
         const sub = foreignCommits(childDir, childPin, options.generated.branch);

@@ -41,6 +41,7 @@ test('npm distribution builds a self-contained @vibevm/codkit tarball with bundl
 		assert.equal(pkgJson.dependencies.typescript, '7.0.2', 'typescript must stay pinned to 7.0.2 for typescript/unstable/ast');
 		assert.deepEqual(pkgJson.bundleDependencies, [
 			'@codkit/type-api',
+			'@codkit/type-brave',
 			'@codkit/type-chromium',
 			'@codkit/type-generic',
 			'@codkit/type-npm-package',

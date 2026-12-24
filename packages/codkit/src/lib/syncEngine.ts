@@ -132,8 +132,10 @@ import {
 	restoreMultiRepoDeltaBytes
 } from './subrepoSync.ts';
 import type { BuiltChildRepo } from './subrepoSync.ts';
-import { activeChildRepos, isMultiRepoType, normalizePatchedRepos, routeTargetPath } from './subrepoMap.ts';
+import { activeChildRepos, isMultiRepoType, normalizePatchedRepos, repoRelPath, ROOT_REPO, routeTargetPath } from './subrepoMap.ts';
 import type { SubrepoMarkEntry } from './treeCache.ts';
+import { effectiveChildPinMap, ensureUpstreamBase, readUpstreamBaseBlob, readUpstreamBaseContext } from './upstreamBase.ts';
+import type { UpstreamBaseState } from './upstreamBase.ts';
 import { acquireCommonRepositoryLock, assertGeneratedRefExclusive, listWorktrees } from './worktrees.ts';
 import { acquireWorkspaceRepositoryLock } from './workspaceRepositoryLock.ts';
 
@@ -470,12 +472,21 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 			throw error;
 		}
 	}
+	const upstreamBase = readUpstreamBaseContext(tree, localPinSha, options.type);
+	for (const warning of upstreamBase.warnings) {
+		out.warn(warning);
+	}
+	const extraBaseRepos = [...upstreamBase.touchedChildRepos, ...upstreamBase.externalRepos];
+	const baseChildPins = effectiveChildPinMap(upstreamBase);
+	const effectiveRootForDrift = upstreamBase.active ? (upstreamBase.rootTip ?? localPinSha) : localPinSha;
+
 	if (options.forceApply === true) {
 		const drift = driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
 			workspace: config.workspace?.record,
-			generated: { pinSha: localPinSha, branch },
-			patchedRepos: options.type.layout.patchedRepos,
-			protectNestedGitRepos: options.type.layout.protectNestedGitRepos
+			generated: { pinSha: effectiveRootForDrift, branch },
+			patchedRepos: activeChildRepos(options.type, extraBaseRepos),
+			protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
+			effectiveChildBaseShas: baseChildPins
 		});
 		const head = treeHeadError(drift.treeCommits, branch);
 		if (head !== null) {
@@ -528,13 +539,14 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		throw ckError('INTERNAL', 'a generated branch takes the inputs from their pinned commits only');
 	}
 	const inputPaths = inputTreePaths(tree, declaredInputs, (text) => out.warn(text));
+	const externalExcludePaths = [...upstreamBase.externalRepos].map(repoRelPath);
 
 	// A shared file is classified before any mutation. A malformed managed
 	// block is a human decision: load must not repair it after moving refs or
 	// rewriting work-tree files.
 	let excludePlan: ExcludePlan;
 	try {
-		excludePlan = planExclude(tree, roots, undefined, inputPaths);
+		excludePlan = planExclude(tree, roots, undefined, [...inputPaths, ...externalExcludePaths]);
 	} catch (error) {
 		return reportBroken(out, error, branch);
 	}
@@ -643,12 +655,13 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		const drift = driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
 			untrackedIsDirt: !options.fresh,
 			workspace: config.workspace?.record,
-			generated: { pinSha: localPinSha, branch },
-			patchedRepos: activeChildRepos(
-				options.type,
-				prebuiltPlan.filter((item) => item.kind === 'patch').map((item) => item.patch.header.repo)
-			),
+			generated: { pinSha: effectiveRootForDrift, branch },
+			patchedRepos: activeChildRepos(options.type, [
+				...prebuiltPlan.filter((item) => item.kind === 'patch').map((item) => item.patch.header.repo),
+				...extraBaseRepos
+			]),
 			protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
+			effectiveChildBaseShas: baseChildPins,
 			...(options.fresh
 				? { isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, materialized) }
 				: {}),
@@ -788,12 +801,13 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		driftDirty(materializerOf(options.type), tree, roots, patchesDir, {
 			untrackedIsDirt: false,
 			workspace: config.workspace?.record,
-			generated: { pinSha: localPinSha, branch },
-			patchedRepos: activeChildRepos(
-				options.type,
-				prebuiltPlan.filter((item) => item.kind === 'patch').map((item) => item.patch.header.repo)
-			),
+			generated: { pinSha: effectiveRootForDrift, branch },
+			patchedRepos: activeChildRepos(options.type, [
+				...prebuiltPlan.filter((item) => item.kind === 'patch').map((item) => item.patch.header.repo),
+				...extraBaseRepos
+			]),
 			protectNestedGitRepos: options.type.layout.protectNestedGitRepos,
+			effectiveChildBaseShas: baseChildPins,
 			isKnownMaterialization: overlayMaterializationClassifier(overlays, tree, localPinSha, context, []),
 			isDiscardable: worktreeDiscardClassifier(tree, prebuiltConventions, worktreePlan)
 		});
@@ -826,8 +840,8 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 	// 5. The fast path.
 	// --fresh is an explicit request for a from-scratch pass: it must not be
 	// answered with "up to date", or the cleanup it asks for would never run.
-	const planChildRepos = collectPlanChildRepos(tree, options.type, prebuiltPlan);
-	const subrepoChecks = buildSubrepoFastPathChecks(tree, localPinSha, branch, mark, planChildRepos);
+	const planChildRepos = collectPlanChildRepos(tree, options.type, prebuiltPlan, extraBaseRepos);
+	const subrepoChecks = buildSubrepoFastPathChecks(tree, localPinSha, branch, mark, planChildRepos, baseChildPins);
 	const verdict =
 		completedRebase !== null
 			? ({ ok: false, reason: 'completed rebase receipt requires exact reconciliation' } as const)
@@ -842,7 +856,8 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 							mark,
 							pinSha: localPinSha,
 							deltaFingerprint: fingerprint,
-							...(subrepoChecks.length === 0 ? {} : { subrepoChecks })
+							...(subrepoChecks.length === 0 ? {} : { subrepoChecks }),
+							...(upstreamBase.active ? { expectedUpstreamBaseSha: upstreamBase.fresh ? upstreamBase.rootTip : null } : {})
 						});
 	if (verdict.ok) {
 		const fastSubrepoTips =
@@ -921,7 +936,7 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 	}
 
 	if (dryRun) {
-		return dryRunPlan(options, plan, context, branch);
+		return dryRunPlan(options, plan, context, branch, upstreamBase);
 	}
 
 	// 8. Build the commits in a temporary index; the work tree is not touched.
@@ -939,14 +954,17 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 				verbose: options.verbose
 			})
 		: [];
+	let ensuredBase: UpstreamBaseState;
 	let built: BuildOutcome;
 	try {
+		ensuredBase = ensureUpstreamBase({ treeDir: tree, rawPinSha: localPinSha, type: options.type, onWarn: warnFrom(out) });
 		built = buildBranch(
 			completedRebase === null ? options : { ...options, generatedBranch: true, materializeOverlays: true },
 			plan,
 			context,
 			id,
-			committedInputs
+			committedInputs,
+			ensuredBase
 		);
 	} catch (error) {
 		return reportBroken(out, error, branch);
@@ -976,7 +994,7 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		// appeared in between would be buried by the very rebuild asked to drop
 		// only the named work. Checked before any ref or worktree byte moves.
 		if (discard !== null) {
-			assertDiscardSetHeld(discard, foreignCommits(tree, localPinSha, branch));
+			assertDiscardSetHeld(discard, foreignCommits(tree, effectiveRootForDrift, branch));
 			// The consumed ref goes FIRST - before the rebuild makes the commits
 			// unreachable from HEAD - because here it is the only keeper: unlike
 			// `save`, nothing was replayed into patchset, so a crash before this
@@ -1112,7 +1130,8 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 			...(ownState.ownRootFiles === undefined ? {} : { ownRootFiles: ownState.ownRootFiles }),
 			artifacts: deltaArtifactMap(deltaState.files),
 			patchSetCommit: built.patchSetCommit,
-			...(Object.keys(built.markSubrepos).length === 0 ? {} : { subrepos: built.markSubrepos })
+			...(Object.keys(built.markSubrepos).length === 0 ? {} : { subrepos: built.markSubrepos }),
+			...(ensuredBase.rootTip === null ? {} : { upstreamBaseSha: ensuredBase.rootTip })
 		},
 		(text) => {
 			out.warn(text, 'MARK-RO');
@@ -1126,7 +1145,8 @@ export function runSync(options: SyncEngineOptions): SyncResult {
 		pinSha: localPinSha,
 		deltaFingerprint: fingerprint,
 		branchTip: built.top,
-		updatedAt: new Date().toISOString()
+		updatedAt: new Date().toISOString(),
+		...(ensuredBase.rootTip === null ? {} : { upstreamBaseSha: ensuredBase.rootTip })
 	});
 	if (completedRebase !== null) {
 		const builtTree = runGit({ args: ['rev-parse', '--verify', `${built.top}^{tree}`], cwd: tree });
@@ -1384,12 +1404,16 @@ function buildBranch(
 	plan: readonly Artifact[],
 	context: OverlayVarContext,
 	id: string,
-	inputs: readonly ProducedInput[] = []
+	inputs: readonly ProducedInput[] = [],
+	upstreamBase?: UpstreamBaseState
 ): BuildOutcome {
 	const { patchesDir, config, out } = options;
 	const tree = options.resolution.path;
 	const resolvedPin = resolveTreePin(tree, config);
 	const localPinSha = resolvedPin?.localSha ?? config.pin.sha;
+	const effectiveRootPin = upstreamBase?.active && upstreamBase.rootTip !== null ? upstreamBase.rootTip : localPinSha;
+	const effectiveChildPins = upstreamBase?.active ? effectiveChildPinMap(upstreamBase) : undefined;
+	const extraBaseRepos = upstreamBase?.active ? [...upstreamBase.touchedChildRepos, ...upstreamBase.externalRepos] : [];
 	const roots = ownedRootsOf(options.type, config.typeConfig, { treeDir: tree, pinSha: localPinSha });
 	assertGeneratedTargetOwnership(patchesDir, options.type, roots, layerTargets(plan));
 	const pinDateIso = context.buildDate;
@@ -1406,10 +1430,13 @@ function buildBranch(
 		context,
 		commitMessage: (artifact) => commitMessage(artifact as Artifact, config, patchSetCommit, resolvedPin),
 		out,
-		verbose: options.verbose
+		verbose: options.verbose,
+		...(effectiveChildPins === undefined ? {} : { effectiveChildBaseShas: effectiveChildPins }),
+		...(upstreamBase?.active ? { externalRepos: upstreamBase.externalRepos } : {}),
+		...(extraBaseRepos.length === 0 ? {} : { extraChildRepos: extraBaseRepos })
 	});
 	const rootPlan = subrepos.rootArtifacts as readonly Artifact[];
-	const pinEntries = readTreeEntries(tree, localPinSha);
+	const pinEntries = readTreeEntries(tree, effectiveRootPin);
 	const pinBlobs = readBlobs(
 		tree,
 		rootPlan.flatMap((artifact) => {
@@ -1467,7 +1494,7 @@ function buildBranch(
 			continue;
 		}
 		const path = toPosix(artifact.target);
-		const bytes = materializeArtifact(artifact, options, context, localPinSha, pinEntries, pinBlobs);
+		const bytes = materializeArtifact(artifact, options, context, effectiveRootPin, pinEntries, pinBlobs);
 		commits.push({
 			message: commitMessage(artifact, config, patchSetCommit, resolvedPin),
 			changes: [{ path, mode: pinEntries.get(path)?.mode ?? '100644', bytes }]
@@ -1483,14 +1510,14 @@ function buildBranch(
 	}
 	const shas = writeHistory({
 		treeDir: tree,
-		parent: localPinSha,
+		parent: effectiveRootPin,
 		dateIso: pinDateIso,
 		authorName: COMMIT_AUTHOR_NAME,
 		authorEmail: COMMIT_AUTHOR_EMAIL,
 		commits
 	});
 	if (options.verbose) shas.forEach((sha, index) => out.diag(`  ${labels[index] ?? ''} -> ${sha.slice(0, 8)}`));
-	let parent = shas.at(-1) ?? localPinSha;
+	let parent = shas.at(-1) ?? effectiveRootPin;
 	if (inputs.length > 0) {
 		const scratch = join(patchesDir, '.codkit', 'tmp');
 		mkdirSync(scratch, { recursive: true });
@@ -1629,7 +1656,14 @@ export function buildAppliedTips(options: AppliedTipOptions): {
 		pinCommitDate(tree, localPinSha),
 		options.patchSetCommit ?? patchSetCommitId(options.patchesDir)
 	);
-	const built = buildBranch(engine, plan, context, treeId(tree));
+	const historicalBase = ensureUpstreamBase({
+		treeDir: tree,
+		rawPinSha: localPinSha,
+		type: options.type,
+		writeStamp: false,
+		onWarn: warn
+	});
+	const built = buildBranch(engine, plan, context, treeId(tree), [], historicalBase);
 	return { tip: built.top, subrepoTips: built.subrepoTips };
 }
 
@@ -2705,13 +2739,24 @@ export function isLinkedGitLayout(gitDir: string, commonDir: string, platform: N
 // Reporting
 // ---------------------------------------------------------------------------
 
-function dryRunPlan(options: SyncEngineOptions, plan: readonly Artifact[], context: OverlayVarContext, branch: string): SyncResult {
+function dryRunPlan(
+	options: SyncEngineOptions,
+	plan: readonly Artifact[],
+	context: OverlayVarContext,
+	branch: string,
+	upstreamBase?: UpstreamBaseState
+): SyncResult {
 	const { out } = options;
 	const broken: string[] = [];
 	const localPinSha = localPinShaOf(options.resolution.path, options.config);
-	const childRepos = collectPlanChildRepos(options.resolution.path, options.type, plan);
+	const effectiveRootPin = upstreamBase?.active && upstreamBase.fresh && upstreamBase.rootTip !== null ? upstreamBase.rootTip : localPinSha;
+	const effectiveChildPins = upstreamBase?.active ? effectiveChildPinMap(upstreamBase) : undefined;
+	const extraBaseRepos = upstreamBase?.active ? [...upstreamBase.touchedChildRepos, ...upstreamBase.externalRepos] : [];
+	const childRepos = collectPlanChildRepos(options.resolution.path, options.type, plan, extraBaseRepos);
 	const allRepos = normalizePatchedRepos(childRepos);
-	const pinEntries = plan.some((artifact) => artifact.kind === 'removed') ? readTreeEntries(options.resolution.path, localPinSha) : null;
+	const pinEntries = plan.some((artifact) => artifact.kind === 'removed')
+		? readTreeEntries(options.resolution.path, effectiveRootPin)
+		: null;
 	const pinFiles = pinEntries === null ? [] : [...pinEntries].filter(([, entry]) => entry.mode !== '040000').map(([path]) => path);
 	for (const artifact of plan) {
 		try {
@@ -2724,12 +2769,37 @@ function dryRunPlan(options: SyncEngineOptions, plan: readonly Artifact[], conte
 					config: options.config,
 					localPinSha,
 					repo: routed.repo,
-					context
+					context,
+					...(effectiveChildPins === undefined ? {} : { effectiveChildBaseShas: effectiveChildPins }),
+					...(upstreamBase?.active && !upstreamBase.fresh
+						? {
+								readBaseBytes: (innerPath: string) =>
+									readUpstreamBaseBlob({
+										treeDir: options.resolution.path,
+										rawPinSha: localPinSha,
+										type: options.type,
+										repo: routed.repo,
+										innerPath,
+										state: upstreamBase
+									})
+							}
+						: {})
 				});
 			} else if (artifact.kind === 'patch') {
-				applyPatchAtPin(artifact, options, localPinSha);
+				const baseBytes =
+					upstreamBase?.active && !upstreamBase.fresh
+						? (readUpstreamBaseBlob({
+								treeDir: options.resolution.path,
+								rawPinSha: localPinSha,
+								type: options.type,
+								repo: ROOT_REPO,
+								innerPath: toPosix(artifact.target),
+								state: upstreamBase
+							}) ?? undefined)
+						: undefined;
+				applyPatchAtPin(artifact, options, effectiveRootPin, baseBytes);
 			} else if (artifact.kind === 'overlay') {
-				renderOverlayTarget(artifact.overlays, options.resolution.path, localPinSha, context);
+				renderOverlayTarget(artifact.overlays, options.resolution.path, effectiveRootPin, context);
 			} else if (artifact.kind === 'removed') {
 				if (expandRemovedTargets([artifact.entry], pinFiles).length === 0) {
 					throw ckError(
@@ -2740,7 +2810,7 @@ function dryRunPlan(options: SyncEngineOptions, plan: readonly Artifact[], conte
 					);
 				}
 			} else {
-				assertTargetAtPin(options.resolution.path, localPinSha, artifact.entry);
+				assertTargetAtPin(options.resolution.path, effectiveRootPin, artifact.entry);
 			}
 		} catch (error) {
 			if (!isCkError(error)) {

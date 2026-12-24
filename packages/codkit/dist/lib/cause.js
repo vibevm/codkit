@@ -29,6 +29,9 @@ export function findCause(options, git = runGit) {
     }
     const fileCommits = uniqueShas(fileLog.stdout);
     if (fileCommits.length === 0) {
+        if (options.allowNonAncestorFallback === true) {
+            return { sha: options.newPin, approx: true };
+        }
         throw ckError('ARTIFACT-BROKEN', `cannot find a cause for ${options.target}: no commits touched it in ${revisionRange}`, 'check the old and new pins and make sure the artifact target is the upstream path at the old pin', options.target);
     }
     if (fileCommits.length === 1) {
@@ -103,6 +106,9 @@ function findLifecycleCause(options, revisionRange, git) {
     }
     const cause = uniqueShas(lifecycleLog.stdout)[0];
     if (cause === undefined) {
+        if (options.allowNonAncestorFallback === true) {
+            return { sha: options.newPin, approx: true };
+        }
         throw ckError('ARTIFACT-BROKEN', `cannot find the ${lifecycle.outcome === 'target-renamed' ? 'rename' : 'deletion'} commit for ${target} in ${revisionRange}`, 'check that the lifecycle outcome and both pins describe the same upstream history', target);
     }
     return { sha: cause, approx: false };

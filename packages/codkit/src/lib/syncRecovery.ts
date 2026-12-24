@@ -59,6 +59,7 @@ import { foreignCommits, treeHeadError } from './treeCommits.ts';
 import type { TreeCommits } from './treeCommits.ts';
 import { changesSince } from './treeState.ts';
 import { checkTree, localPinShaOf } from './treeIdentity.ts';
+import { resolveEffectivePinContext } from './upstreamBase.ts';
 import type { ProjectType } from '@codkit/type-api';
 import { assertGeneratedRefExclusive } from './worktrees.ts';
 
@@ -394,7 +395,8 @@ function continueStoppedSync(input: TwoWayInput, record: SyncTransaction): TwoWa
 	// conflicts are exempt from the both-sides refusal, because their
 	// resolution in the tree file IS the answer.
 	const localPinSha = identity.resolvedPin?.localSha ?? config.pin.sha;
-	const treeState = foreignCommits(tree, localPinSha, branch);
+	const pinCtx = resolveEffectivePinContext(tree, localPinSha, input.type);
+	const treeState = foreignCommits(tree, pinCtx.effectiveRootPin, branch);
 	const head = treeHeadError(treeState, branch);
 	if (head !== null) {
 		out.addError(head.toPayload());
@@ -403,7 +405,7 @@ function continueStoppedSync(input: TwoWayInput, record: SyncTransaction): TwoWa
 	const mark = readTreeMark(tree, (text) => {
 		out.warn(text);
 	});
-	const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: localPinSha, mark });
+	const loaded = loadedFrom({ treeDir: tree, base: treeState.base, pinSha: pinCtx.effectiveRootPin, mark });
 	if (loaded.kind === 'sha' && !checkLineage(patchesDir, loaded.sha).ok) {
 		out.addError(
 			patchsetMovedError({
@@ -575,15 +577,18 @@ function classifySides(
 	treeState: TreeCommits
 ): { readonly classes: TargetClasses; readonly error: CkError | null } {
 	const localPinSha = localPinShaOf(input.resolution.path, input.config);
+	const pinCtx = resolveEffectivePinContext(input.resolution.path, localPinSha, input.type);
 	const classes = classifyTargets({
 		patchesDir: input.patchesDir,
 		treeDir: input.resolution.path,
-		pinSha: localPinSha,
+		pinSha: pinCtx.effectiveRootPin,
 		type: input.type,
 		base: treeState.base,
 		mark,
 		roots: ownedRootsOf(input.type, input.config.typeConfig, { treeDir: input.resolution.path, pinSha: localPinSha }),
-		commits: treeState.commits
+		commits: treeState.commits,
+		extraRepos: pinCtx.extraChildRepos,
+		effectiveChildPins: pinCtx.effectiveChildPins
 	});
 	if (classes.unknown) {
 		return {

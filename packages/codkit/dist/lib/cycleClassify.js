@@ -40,16 +40,26 @@ export function applyCycleClassification(options) {
 export function classifyUpgradeInventory(options) {
     const { treeDir, oldPin, newRef, mergeFile } = options;
     const inventory = loadCycleClassificationInventory(options.patchesDir, options.type, options.expectedPin, options.layerRuntime);
-    const childRepos = activeChildRepos(options.type, inventory.patches.map((entry) => entry.patch.header.repo));
+    const childRepos = activeChildRepos(options.type, [
+        ...inventory.patches.map((entry) => entry.patch.header.repo),
+        ...(options.extraChildRepos ?? [])
+    ]);
     const detected = multiRepoDetectRenames({
         treeDir,
         oldPin,
         newPin: newRef,
         childRepos,
+        ...(options.oldChildPins === undefined ? {} : { oldChildPins: options.oldChildPins }),
+        ...(options.newChildPins === undefined ? {} : { newChildPins: options.newChildPins }),
         ...(options.similarity === undefined ? {} : { threshold: options.similarity })
     });
     const patchRenames = relevantPatchRenames(inventory, detected);
-    const classified = classifyLoadedUpgrade(options.type, treeDir, oldPin, newRef, inventory, detected, patchRenames, mergeFile);
+    const classified = classifyLoadedUpgrade(options.type, treeDir, oldPin, newRef, inventory, detected, patchRenames, mergeFile, {
+        ...(options.extraChildRepos === undefined ? {} : { extraChildRepos: options.extraChildRepos }),
+        ...(options.oldChildPins === undefined ? {} : { oldChildPins: options.oldChildPins }),
+        ...(options.newChildPins === undefined ? {} : { newChildPins: options.newChildPins }),
+        ...(options.allowNonAncestorCause === undefined ? {} : { allowNonAncestorCause: options.allowNonAncestorCause })
+    });
     return {
         inventory,
         renames: relevantCycleRenames(inventory, detected).map(({ from, to, similarity }) => ({ from, to, similarity })),
@@ -113,7 +123,7 @@ function completeResult(options, loaded, detected, relevantRenames, patchRenames
         upstreamResourceChanges: resourceUpstreamChanges(options.treeDir, sourcePin.sha, targetPin.sha, classified.classifications.filter((item) => item.kind === 'resource'))
     };
 }
-function classifyLoadedUpgrade(type, treeDir, oldPin, newRef, loaded, detected, patchRenames, mergeFile) {
+function classifyLoadedUpgrade(type, treeDir, oldPin, newRef, loaded, detected, patchRenames, mergeFile, extra) {
     const mapped = mapPatchTargets(loaded.artifacts, patchRenames);
     const artifactClassifications = multiRepoClassifyArtifacts({
         type,
@@ -121,6 +131,9 @@ function classifyLoadedUpgrade(type, treeDir, oldPin, newRef, loaded, detected, 
         artifacts: mapped,
         oldPin,
         newRef,
+        ...(extra?.extraChildRepos === undefined ? {} : { extraChildRepos: extra.extraChildRepos }),
+        ...(extra?.oldChildPins === undefined ? {} : { oldChildPins: extra.oldChildPins }),
+        ...(extra?.newChildPins === undefined ? {} : { newChildPins: extra.newChildPins }),
         ...(mergeFile === undefined ? {} : { mergeFile })
     });
     const renameByOld = new Map(detected.map((rename) => [rename.from, rename]));
@@ -130,8 +143,8 @@ function classifyLoadedUpgrade(type, treeDir, oldPin, newRef, loaded, detected, 
     const targets = renameTargets(patchRenames);
     const buckets = buildBuckets(classifications, targets);
     const ranges = new Map(loaded.patches.map((artifact) => [artifact.artifactPath, patchRanges(artifact.patch)]));
-    const childRepos = activeChildRepos(type, loaded.patches.map((entry) => entry.patch.header.repo));
-    const causes = findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, targets, renameByOld, ranges, childRepos);
+    const childRepos = activeChildRepos(type, [...loaded.patches.map((entry) => entry.patch.header.repo), ...(extra?.extraChildRepos ?? [])]);
+    const causes = findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, targets, renameByOld, ranges, childRepos, extra);
     return { classifications, buckets, causes };
 }
 function buildRenameBatch(options, loaded, pending) {
@@ -217,7 +230,7 @@ function buildBuckets(classifications, patchRenameByTarget) {
         buckets[outcome].sort(compareText);
     return buckets;
 }
-function findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, patchRenameByTarget, resourceRenameByOld, rangesByArtifact, childRepos = []) {
+function findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, patchRenameByTarget, resourceRenameByOld, rangesByArtifact, childRepos = [], extra) {
     const outcomeByPath = new Map(CYCLE_ARTIFACT_OUTCOMES.flatMap((outcome) => buckets[outcome].map((path) => [path, outcome])));
     return classifications.flatMap((item) => {
         const outcome = outcomeByPath.get(item.artifactPath);
@@ -237,7 +250,10 @@ function findClassificationCauses(treeDir, oldPin, newRef, classifications, buck
                 newRef,
                 repo: routed.repo,
                 targetPath: target,
-                ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : []
+                ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : [],
+                ...(extra?.oldChildPins === undefined ? {} : { oldChildPins: extra.oldChildPins }),
+                ...(extra?.newChildPins === undefined ? {} : { newChildPins: extra.newChildPins }),
+                ...(extra?.allowNonAncestorCause === true ? { allowNonAncestorFallback: true } : {})
             });
             return [
                 {
@@ -261,7 +277,8 @@ function findClassificationCauses(treeDir, oldPin, newRef, classifications, buck
             newPin: newRef,
             target,
             ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : [],
-            ...(lifecycle === undefined ? {} : { lifecycle })
+            ...(lifecycle === undefined ? {} : { lifecycle }),
+            ...(extra?.allowNonAncestorCause === true ? { allowNonAncestorFallback: true } : {})
         });
         return [{ artifactPath: item.artifactPath, artifactId: item.artifactId, targetPath: item.targetPath, outcome, cause }];
     });

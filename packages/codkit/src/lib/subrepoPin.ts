@@ -197,10 +197,16 @@ function extractShaFromDepsExpr(expr: string, vars: ReadonlyMap<string, string>)
 
 /**
  * Resolve the upstream pin SHA of nested child repository `repoRelPath` at
- * `srcCommitSha`, walking enclosing parent repos when gitlinks are nested.
+ * `srcCommitSha`, checking `externalPins` first (for excluded nested repos or
+ * upstream-base child tips) before walking enclosing `160000` gitlink chains.
  */
-export function resolveChildPinSha(treeDir: string, srcCommitSha: string, repoRelPath: string): string {
-	const resolved = tryResolveChildPinSha(treeDir, srcCommitSha, repoRelPath);
+export function resolveChildPinSha(
+	treeDir: string,
+	srcCommitSha: string,
+	repoRelPath: string,
+	externalPins?: ReadonlyMap<string, string>
+): string {
+	const resolved = tryResolveChildPinSha(treeDir, srcCommitSha, repoRelPath, externalPins);
 	if (resolved === null) {
 		throw ckError(
 			'PIN-UNREACHABLE',
@@ -212,7 +218,16 @@ export function resolveChildPinSha(treeDir: string, srcCommitSha: string, repoRe
 }
 
 /** Non-throwing variant of `resolveChildPinSha`. */
-export function tryResolveChildPinSha(treeDir: string, srcCommitSha: string, repoRelPath: string): string | null {
+export function tryResolveChildPinSha(
+	treeDir: string,
+	srcCommitSha: string,
+	repoRelPath: string,
+	externalPins?: ReadonlyMap<string, string>
+): string | null {
+	const override = externalPins?.get(`//${repoRelPath}`);
+	if (override !== undefined) {
+		return override;
+	}
 	const chain = enclosingRepoChain(treeDir, repoRelPath);
 	let parentCommit = srcCommitSha;
 	for (let index = 0; index < chain.length - 1; index += 1) {

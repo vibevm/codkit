@@ -203,17 +203,22 @@ function extractShaFromDepsExpr(expr, vars) {
 }
 /**
  * Resolve the upstream pin SHA of nested child repository `repoRelPath` at
- * `srcCommitSha`, walking enclosing parent repos when gitlinks are nested.
+ * `srcCommitSha`, checking `externalPins` first (for excluded nested repos or
+ * upstream-base child tips) before walking enclosing `160000` gitlink chains.
  */
-export function resolveChildPinSha(treeDir, srcCommitSha, repoRelPath) {
-    const resolved = tryResolveChildPinSha(treeDir, srcCommitSha, repoRelPath);
+export function resolveChildPinSha(treeDir, srcCommitSha, repoRelPath, externalPins) {
+    const resolved = tryResolveChildPinSha(treeDir, srcCommitSha, repoRelPath, externalPins);
     if (resolved === null) {
         throw ckError('PIN-UNREACHABLE', `cannot resolve upstream pin for sub-repository //${repoRelPath} at ${srcCommitSha.slice(0, 8)}`, 'ensure the sub-repository is pinned as a gitlink or DEPS entry at the current pin and hydrated via gclient sync');
     }
     return resolved;
 }
 /** Non-throwing variant of `resolveChildPinSha`. */
-export function tryResolveChildPinSha(treeDir, srcCommitSha, repoRelPath) {
+export function tryResolveChildPinSha(treeDir, srcCommitSha, repoRelPath, externalPins) {
+    const override = externalPins?.get(`//${repoRelPath}`);
+    if (override !== undefined) {
+        return override;
+    }
     const chain = enclosingRepoChain(treeDir, repoRelPath);
     let parentCommit = srcCommitSha;
     for (let index = 0; index < chain.length - 1; index += 1) {

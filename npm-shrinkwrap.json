@@ -25,6 +25,10 @@
 			"resolved": "packages/type-api",
 			"link": true
 		},
+		"node_modules/@codkit/type-brave": {
+			"resolved": "packages/type-brave",
+			"link": true
+		},
 		"node_modules/@codkit/type-chromium": {
 			"resolved": "packages/type-chromium",
 			"link": true
@@ -1925,6 +1929,7 @@
 			"license": "UPL-1.0",
 			"dependencies": {
 				"@codkit/type-api": "1.3.0",
+				"@codkit/type-brave": "1.3.0",
 				"@codkit/type-chromium": "1.3.0",
 				"@codkit/type-generic": "1.3.0",
 				"@codkit/type-npm-package": "1.3.0",
@@ -1955,6 +1960,18 @@
 			},
 			"bin": {
 				"codkit-type-conform": "bin/conform.mjs"
+			},
+			"engines": {
+				"node": ">=22.6.0"
+			}
+		},
+		"packages/type-brave": {
+			"name": "@codkit/type-brave",
+			"version": "1.3.0",
+			"license": "UPL-1.0",
+			"dependencies": {
+				"@codkit/type-api": "1.3.0",
+				"zod": "^4.5.4"
 			},
 			"engines": {
 				"node": ">=22.6.0"

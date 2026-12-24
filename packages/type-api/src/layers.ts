@@ -195,6 +195,12 @@ export type ExplainPathContext = {
 	readonly path: string;
 	readonly ownFiles: readonly string[];
 	readonly ownRoot: string;
+	/** Fork tree root directory when available (read-only). */
+	readonly treeDir?: string | null;
+	/** Read raw file bytes from a Git commit inside a repository (read-only). */
+	readonly readGitFile?: (repoDir: string, ref: string, path: string) => Uint8Array | null;
+	/** Test whether a path exists at a Git commit inside a repository (read-only). */
+	readonly gitPathExists?: (repoDir: string, ref: string, path: string) => boolean;
 };
 
 /** Context passed to `LayersArea.verifyOwn` for family-specific own-code checks. */

@@ -116,6 +116,10 @@ export type UpgradeInventoryClassifyOptions = Pick<
 	readonly oldPin: string;
 	readonly newRef: string;
 	readonly mergeFile?: MergeFileRunner;
+	readonly extraChildRepos?: readonly string[];
+	readonly oldChildPins?: ReadonlyMap<string, string>;
+	readonly newChildPins?: ReadonlyMap<string, string>;
+	readonly allowNonAncestorCause?: boolean;
 };
 
 export type UpgradeInventoryClassifyResult = Pick<CycleClassifyResult, 'classifications' | 'buckets' | 'causes'> & {
@@ -146,19 +150,26 @@ export function applyCycleClassification(options: CycleClassifyApplyOptions): Cy
 export function classifyUpgradeInventory(options: UpgradeInventoryClassifyOptions): UpgradeInventoryClassifyResult {
 	const { treeDir, oldPin, newRef, mergeFile } = options;
 	const inventory = loadCycleClassificationInventory(options.patchesDir, options.type, options.expectedPin, options.layerRuntime);
-	const childRepos = activeChildRepos(
-		options.type,
-		inventory.patches.map((entry) => entry.patch.header.repo)
-	);
+	const childRepos = activeChildRepos(options.type, [
+		...inventory.patches.map((entry) => entry.patch.header.repo),
+		...(options.extraChildRepos ?? [])
+	]);
 	const detected = multiRepoDetectRenames({
 		treeDir,
 		oldPin,
 		newPin: newRef,
 		childRepos,
+		...(options.oldChildPins === undefined ? {} : { oldChildPins: options.oldChildPins }),
+		...(options.newChildPins === undefined ? {} : { newChildPins: options.newChildPins }),
 		...(options.similarity === undefined ? {} : { threshold: options.similarity })
 	});
 	const patchRenames = relevantPatchRenames(inventory, detected);
-	const classified = classifyLoadedUpgrade(options.type, treeDir, oldPin, newRef, inventory, detected, patchRenames, mergeFile);
+	const classified = classifyLoadedUpgrade(options.type, treeDir, oldPin, newRef, inventory, detected, patchRenames, mergeFile, {
+		...(options.extraChildRepos === undefined ? {} : { extraChildRepos: options.extraChildRepos }),
+		...(options.oldChildPins === undefined ? {} : { oldChildPins: options.oldChildPins }),
+		...(options.newChildPins === undefined ? {} : { newChildPins: options.newChildPins }),
+		...(options.allowNonAncestorCause === undefined ? {} : { allowNonAncestorCause: options.allowNonAncestorCause })
+	});
 	return {
 		inventory,
 		renames: relevantCycleRenames(inventory, detected).map(({ from, to, similarity }) => ({ from, to, similarity })),
@@ -251,7 +262,13 @@ function classifyLoadedUpgrade(
 	loaded: LoadedCycleInventory,
 	detected: readonly UpstreamRename[],
 	patchRenames: readonly UpstreamRename[],
-	mergeFile?: MergeFileRunner
+	mergeFile?: MergeFileRunner,
+	extra?: {
+		readonly extraChildRepos?: readonly string[];
+		readonly oldChildPins?: ReadonlyMap<string, string>;
+		readonly newChildPins?: ReadonlyMap<string, string>;
+		readonly allowNonAncestorCause?: boolean;
+	}
 ): Pick<UpgradeInventoryClassifyResult, 'classifications' | 'buckets' | 'causes'> {
 	const mapped = mapPatchTargets(loaded.artifacts, patchRenames);
 	const artifactClassifications = multiRepoClassifyArtifacts({
@@ -260,6 +277,9 @@ function classifyLoadedUpgrade(
 		artifacts: mapped,
 		oldPin,
 		newRef,
+		...(extra?.extraChildRepos === undefined ? {} : { extraChildRepos: extra.extraChildRepos }),
+		...(extra?.oldChildPins === undefined ? {} : { oldChildPins: extra.oldChildPins }),
+		...(extra?.newChildPins === undefined ? {} : { newChildPins: extra.newChildPins }),
 		...(mergeFile === undefined ? {} : { mergeFile })
 	});
 	const renameByOld = new Map(detected.map((rename) => [rename.from, rename]));
@@ -269,11 +289,19 @@ function classifyLoadedUpgrade(
 	const targets = renameTargets(patchRenames);
 	const buckets = buildBuckets(classifications, targets);
 	const ranges = new Map(loaded.patches.map((artifact) => [artifact.artifactPath, patchRanges(artifact.patch)] as const));
-	const childRepos = activeChildRepos(
-		type,
-		loaded.patches.map((entry) => entry.patch.header.repo)
+	const childRepos = activeChildRepos(type, [...loaded.patches.map((entry) => entry.patch.header.repo), ...(extra?.extraChildRepos ?? [])]);
+	const causes = findClassificationCauses(
+		treeDir,
+		oldPin,
+		newRef,
+		classifications,
+		buckets,
+		targets,
+		renameByOld,
+		ranges,
+		childRepos,
+		extra
 	);
-	const causes = findClassificationCauses(treeDir, oldPin, newRef, classifications, buckets, targets, renameByOld, ranges, childRepos);
 	return { classifications, buckets, causes };
 }
 
@@ -390,7 +418,12 @@ function findClassificationCauses(
 	patchRenameByTarget: ReadonlyMap<string, UpstreamRename>,
 	resourceRenameByOld: ReadonlyMap<string, UpstreamRename>,
 	rangesByArtifact: ReadonlyMap<string, readonly { readonly start: number; readonly end: number }[]>,
-	childRepos: readonly string[] = []
+	childRepos: readonly string[] = [],
+	extra?: {
+		readonly oldChildPins?: ReadonlyMap<string, string>;
+		readonly newChildPins?: ReadonlyMap<string, string>;
+		readonly allowNonAncestorCause?: boolean;
+	}
 ): readonly CycleClassificationCause[] {
 	const outcomeByPath = new Map<string, ClassificationOutcome>(
 		CYCLE_ARTIFACT_OUTCOMES.flatMap((outcome) => buckets[outcome].map((path) => [path, outcome] as const))
@@ -412,7 +445,10 @@ function findClassificationCauses(
 				newRef,
 				repo: routed.repo,
 				targetPath: target,
-				ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : []
+				ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : [],
+				...(extra?.oldChildPins === undefined ? {} : { oldChildPins: extra.oldChildPins }),
+				...(extra?.newChildPins === undefined ? {} : { newChildPins: extra.newChildPins }),
+				...(extra?.allowNonAncestorCause === true ? { allowNonAncestorFallback: true } : {})
 			});
 			return [
 				{
@@ -437,7 +473,8 @@ function findClassificationCauses(
 			newPin: newRef,
 			target,
 			ranges: item.kind === 'patch' ? (rangesByArtifact.get(item.artifactPath) ?? []) : [],
-			...(lifecycle === undefined ? {} : { lifecycle })
+			...(lifecycle === undefined ? {} : { lifecycle }),
+			...(extra?.allowNonAncestorCause === true ? { allowNonAncestorFallback: true } : {})
 		});
 		return [{ artifactPath: item.artifactPath, artifactId: item.artifactId, targetPath: item.targetPath, outcome, cause }];
 	});
